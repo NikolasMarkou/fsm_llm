@@ -71,8 +71,8 @@ class TestUnknownToolIsNotEvidence:
         ctx = {"tool_name": "made_up", "tool_input": {}, "should_terminate": False}
 
         first = handlers.execute_tool(ctx)
-        assert "made_up" in first["tool_result"]
-        assert "add_numbers" in first["tool_result"]
+        assert "made_up" in first["agent_feedback"]
+        assert "add_numbers" in first["agent_feedback"]
         assert "observations" not in first
         assert "observation_count" not in first
         handlers.execute_tool(ctx)

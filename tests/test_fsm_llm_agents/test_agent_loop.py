@@ -56,7 +56,7 @@ class TestStepTools:
         result = handlers.execute_tool(context)
         # An unknown name is a no-tool turn: feedback only, no observation.
         assert result[ContextKeys.TOOL_STATUS] == "skipped"
-        assert "nonexistent" in result[ContextKeys.TOOL_RESULT]
+        assert "nonexistent" in result[ContextKeys.AGENT_FEEDBACK]
         assert ContextKeys.OBSERVATIONS not in result
 
     def test_execute_tool_builds_trace(self):
