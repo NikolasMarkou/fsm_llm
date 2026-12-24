@@ -113,8 +113,8 @@ def test_a_stopped_run_names_the_tools_it_ran() -> None:
 
 
 def test_a_run_refused_before_its_first_step_did_nothing() -> None:
-    budget = RunBudget(max_seconds=1e-9)
-    time.sleep(0.02)
+    budget = RunBudget(max_steps=1)  # steps, not seconds: a clock tick may be 15 ms
+    budget.charge()
     result = _run("native_fc", lambda to: to, context=RunContext(budget=budget))
     assert result.status is Status.ABORTED
     assert (result.detail["iterations_used"], result.detail["tools_used"]) == (0, [])
