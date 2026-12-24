@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import BaseModel
 
 from fsm_llm.core.definitions import FieldExtractionConfig, FSMDefinition, FSMError
 from fsm_llm.core.loaders import load_fsm_definition
@@ -66,15 +64,6 @@ class TestValidationRuleBoundsAreTypedAtLoad:
                         )
 
 
-_REPO = Path(__file__).resolve().parents[2]
-
-
-# The ids of the 14 example FSMs, computed with this rule over the models
-# of e1f63a9 (the iteration-1 close, before `completion` existed): the
-# same ids as at HEAD, so the fields this plan added changed none.
-#
-
-
 def _nested(depth: int, leaf: Any = "a") -> Any:
     node = leaf
     for _ in range(depth):
@@ -117,10 +106,6 @@ def _fsm_with_data_list(data: Any) -> dict[str, Any]:
             },
         },
     }
-
-
-class _Model(BaseModel):
-    n: int = 0
 
 
 class TestDeeplyNestedDataNeverRaisesRecursionError:

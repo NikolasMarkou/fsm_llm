@@ -40,7 +40,6 @@ from tests.test_fsm_llm.test_executable_adapters import (
     _needs_user,
 )
 
-_ENVELOPE = {"v", "seq", "ts", "conversation_id", "frame", "type", "lvl"}
 _BOUND = 20  # seconds: a wait that would hang fails instead
 
 
@@ -70,10 +69,6 @@ def _context(log: Any, llm: Any = None, **kw: Any) -> RunContext:
 
 def _run_events(log: EventLog, handle: str) -> list[dict[str, Any]]:
     return [e for e in log.read(handle) if e["type"].startswith("run/")]
-
-
-def _fields(event: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in event.items() if k not in _ENVELOPE}
 
 
 # ---- API.detach -------------------------------------------------------------------------------

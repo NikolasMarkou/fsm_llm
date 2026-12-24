@@ -516,6 +516,19 @@ def _chain(op: str, n: int, *, violation_at: int | None = None) -> dict:
     return {op: values}
 
 
+class TestLongChainsAreLengthSafe:
+    """A chained comparison that recursed once per argument would end a long chain in a
+    ``RecursionError``, which reads as False."""
+
+    @pytest.mark.parametrize("op", ["<", "<=", ">", ">="])
+    def test_a_long_chain_is_judged_to_its_end_with_no_warning(self, op):
+        with _captured_fsm_llm_warnings() as records:
+            assert evaluate_logic(_chain(op, 5000)) is True
+            for at in (1, 4999):
+                assert evaluate_logic(_chain(op, 5000, violation_at=at)) is False
+        assert records == []
+
+
 _ARITHMETIC_CALLS = {
     "+": lambda x, y: {"+": [x, y]},
     "-": lambda x, y: {"-": [x, y]},

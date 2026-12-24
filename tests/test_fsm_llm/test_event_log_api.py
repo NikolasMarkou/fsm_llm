@@ -43,10 +43,6 @@ SECRET_PASSWORD = "hunter2-correct-horse-battery"
 SECRET_TOKEN = "tok_live_9876543210zyxwvutsrqponmlkj"
 
 
-def _types(events: Any) -> list[str]:
-    return [event["type"] for event in events]
-
-
 @pytest.fixture
 def trace(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     """Record every write (with its event type) and every fsync of the JSONL writer."""
@@ -157,6 +153,43 @@ class TestReadAndQuery:
 
 
 class TestFsyncPolicy:
+    def test_only_checkpoint_events_are_fsynced_each_right_after_its_write(
+        self, log: EventLog, trace: list[tuple[str, str]]
+    ) -> None:
+        log.append("c1", "llm/request")
+        log.append("c1", "llm/response")
+        log.append("c1", "tool/call", name="w", call_id="1", side_effecting=True)
+        log.append("c1", "tool/call", name="r", call_id="2", side_effecting=False)
+        log.append("c1", "tool/call", name="?", call_id="3")  # may change the world
+        log.append("c1", "turn/start")
+        log.append("c1", "transition")
+        log.append("c1", "turn/end")
+        log.append("c1", "run/start")
+        assert trace == [
+            ("write", "llm/request"),
+            ("fsync", ""),
+            ("write", "llm/response"),
+            ("write", "tool/call"),
+            ("fsync", ""),
+            ("write", "tool/call"),
+            ("write", "tool/call"),
+            ("fsync", ""),
+            ("write", "turn/start"),
+            ("write", "transition"),
+            ("write", "turn/end"),
+            ("fsync", ""),
+            ("write", "run/start"),
+            ("fsync", ""),
+        ]
+
+    def test_a_batch_makes_one_fsync_when_any_event_is_a_checkpoint(
+        self, log: EventLog, trace: list[tuple[str, str]]
+    ) -> None:
+        log.append_batch("c1", [{"type": "transition"}, {"type": "executor/start"}])
+        assert [s[0] for s in trace] == ["write", "write"]
+        log.append_batch("c1", [{"type": "turn/end"}, {"type": "transition"}])
+        assert [s[0] for s in trace[2:]] == ["write", "write", "fsync"]
+
     def test_is_checkpoint_refuses_a_type_outside_the_vocabulary(self) -> None:
         with pytest.raises(ValueError):
             is_checkpoint("llm_request", {})

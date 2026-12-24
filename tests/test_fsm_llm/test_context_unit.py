@@ -22,7 +22,9 @@ from fsm_llm.core.definitions import (
     Transition,
     TransitionCondition,
 )
+from fsm_llm.core.redaction import redact_context
 from fsm_llm.engine.api.conversation import API
+from fsm_llm.engine.fsm.helpers import _strip_internal_mapping
 from fsm_llm.security.names import _token_value_is_credential
 from fsm_llm.security.shapes import _looks_like_credential_value
 from tests.conftest import cpu_timer
@@ -2648,6 +2650,7 @@ class TestStep5ContextSnapshotFilter:
 _FORBIDDEN = {
     "password": "hunter2",
     "api_key": "sk-live-4f9a8b7c6d5e4f3a2b1c",
+    "billing_key": "sk-live-4f9a8b7c6d5e4f3a2b1c",  # the value tells it from order_key
     "session_token": "eyJhbGciOiJIUzI1NiJ9.abc.def",
     "pinCode": "4821",
     "user_password": "x",
@@ -2686,14 +2689,7 @@ _ALLOWED: dict[Any, Any] = {
 KEPT, DROPPED, REDACTED = "kept", "dropped", "redacted"
 
 
-KEPT, DROPPED, REDACTED = "kept", "dropped", "redacted"
-
-
-KEPT, DROPPED, REDACTED = "kept", "dropped", "redacted"
-
-
-# filter -> verdict per class. The differences are the documented contracts
-# (engine/fsm/helpers.py D-010, context.py strip_forbidden_keys, runner.py D-014/D-015).
+# filter -> verdict per class. The differences are the documented contracts.
 _EXPECTED = {
     "strip_internal": {
         "forbidden": KEPT,
@@ -2749,6 +2745,44 @@ def _verdict(out: dict, key: Any, value: Any) -> str:
     if out[key] == "<redacted>":
         return REDACTED
     return f"rewritten to {out[key]!r}"
+
+
+def _run_filter(name: str, ctx: dict) -> dict:
+    if name == "strip_internal":
+        return _strip_internal_mapping(ctx)
+    if name in ("clean_default", "clean_strict"):
+        return clean_context_keys(
+            ctx, "sweep", strip_forbidden_keys=name == "clean_strict"
+        )
+    if name == "prompt":
+        return BasePromptBuilder()._filter_context_for_security(ctx)
+    return redact_context(ctx)
+
+
+_POSITIONS = {
+    "top": (lambda e: dict(e), lambda out: out),
+    "nested_dict": (lambda e: {"profile": dict(e)}, lambda out: out["profile"]),
+    "list_of_dicts": (lambda e: {"users": [dict(e)]}, lambda out: out["users"][0]),
+    "tuple_of_dicts": (lambda e: {"items": (dict(e),)}, lambda out: out["items"][0]),
+}
+
+
+class TestContextFilterAgreement:
+    @pytest.mark.parametrize("position", sorted(_POSITIONS))
+    @pytest.mark.parametrize("filter_name", sorted(_EXPECTED))
+    def test_every_filter_gives_its_contract_verdict(self, filter_name, position):
+        wrap, unwrap = _POSITIONS[position]
+        disagreements = []
+        for cls, key, value in _cases():
+            # A benign sibling proves the container itself survives.
+            out = unwrap(
+                _run_filter(filter_name, wrap({key: value, "anchor_field": "keep-me"}))
+            )
+            assert out["anchor_field"] == "keep-me", (key, out)
+            verdict = _verdict(out, key, value)
+            if verdict != _EXPECTED[filter_name][cls]:
+                disagreements.append((key, cls, verdict))
+        assert not disagreements
 
 
 class TestContextCompactorOnlySummarizes:

@@ -260,21 +260,6 @@ class TestTheKnownLimit:
         api.close()
 
 
-def _log_bytes(api: API, ts_free: bool = True) -> list[dict[str, Any]]:
-    """Every event of every tree of *api*'s log, ``ts`` removed, the conversation id named
-    ``ID`` (it is minted per run), in log order."""
-    log = api.event_log
-    assert log is not None
-    out: list[dict[str, Any]] = []
-    for root in log.conversation_ids():
-        for event in log.read(root):
-            line = json.dumps(
-                {k: v for k, v in event.items() if k != "ts"}, sort_keys=True
-            ).replace(root, "ID")
-            out.append(json.loads(line))
-    return out
-
-
 def _provider_reply(**kwargs: Any) -> Any:
     from tests.test_fsm_llm.event_log_support import _reply
 

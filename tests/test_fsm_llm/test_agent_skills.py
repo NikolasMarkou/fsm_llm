@@ -85,6 +85,9 @@ _SHAPES = {
     "big-string": "x" * 100_000,
     "mid-string": "x" * 9_000,
     "control": '"' + _escape("a" + _ESC + "[31m" + chr(7) + "b" + _BIDI + "c") + '"',
+    "int-keyed-dict": "{1: a}",
+    "control-in-list": f'["a{_escape(_ESC)}"]',
+    "control-in-dict": f'{{"a{_escape(_ESC)}": "b{_escape(_BIDI)}"}}',
     "lone-surrogate": '"a\\ud800b"',
     "nested-list": "[[[a]], [b, [c, [d]]]]",
     "binary": "!!binary aGVsbG8=",
@@ -93,7 +96,14 @@ _SHAPES = {
 }
 
 
-_TAGS = sorted(t for t in yaml.SafeLoader.yaml_constructors if t)
+_VALUES = {
+    **_SHAPES,
+    **{
+        f"{tag}{body}": f"!<{tag}>{body}"
+        for tag in sorted(t for t in yaml.SafeLoader.yaml_constructors if t)
+        for body in ("", " zz!@#", " [a, 1, [b]]", " {a: 1, b: [c]}")
+    },
+}
 
 
 def _doc(front: str, body: str = "Body.\n") -> str:
@@ -193,9 +203,18 @@ class TestEveryFrontmatterValueIsTotal:
         skill, issues = _parse(f"{_OK}k: {'1' + '0' * 5000}\n")
         assert skill is None and _codes(issues) == {"frontmatter-invalid": "error"}
 
-    def test_the_fuzz_covers_the_whole_constructor_table(self) -> None:
-        assert len(_TAGS) >= 10
-        assert set(_TAGS) == {t for t in yaml.SafeLoader.yaml_constructors if t}
+    @pytest.mark.parametrize("key", _KEYS)
+    def test_a_known_key_takes_every_value_shape_and_every_yaml_tag(
+        self, key: str
+    ) -> None:
+        front = _OK.replace(f"{key}:", "ignored:")
+        for value in _VALUES.values():
+            self._check(_doc(f"{front}{key}: {value}\n"))
+
+    def test_a_yaml_tag_as_a_key_or_the_whole_document_is_total(self) -> None:
+        for value in _VALUES.values():
+            self._check(_doc(f"{_OK}{value}: x\n"))
+            self._check(_doc(value))
 
     def test_hostile_text_around_the_frontmatter_is_total(self) -> None:
         for text in (

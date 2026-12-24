@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from fsm_llm import API
 from fsm_llm.core.definitions import (
     FSMDefinition,
     definition_digest,
 )
-from tests import executables_corpus as corpus
 from tests.test_fsm_llm import kind_corpus as kc
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
-_CORPUS = corpus.fsm_cases()
 
 
 def _two_states(name: str, **definition_fields: Any) -> dict[str, Any]:
@@ -36,7 +38,17 @@ _DEFINITIONS = {
 }
 
 
-_ALL = {**_DEFINITIONS, **_CORPUS}  # the five shapes, then every built-in
+class TestOneIdPerDefinition:
+    @pytest.mark.parametrize("name", sorted(_DEFINITIONS))
+    def test_a_dict_an_object_and_a_file_give_one_id(self, name: str, tmp_path: Path):
+        data = _DEFINITIONS[name]
+        path = tmp_path / "fsm.json"
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        ids = {
+            API.process_fsm_definition(shape)[1]
+            for shape in (data, FSMDefinition(**data), str(path))
+        }
+        assert len(ids) == 1
 
 
 class TestDefaultsAreNotHashed:

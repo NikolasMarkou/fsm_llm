@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,6 @@ from tests.test_fsm_llm import event_log_parity_cells as cells
 from tests.test_fsm_llm.event_log_support import tree_bytes, tree_files
 
 LEVELS = ("off", "values", "shape")
-GOLDEN = json.loads(cells.GOLDEN_PATH.read_text(encoding="utf-8"))
 #: the types the product writes; the one declared type nothing writes yet
 PRODUCED_FINAL = frozenset(
     {

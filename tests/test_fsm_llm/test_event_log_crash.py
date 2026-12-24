@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,13 +23,12 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.runtime import EventLog, is_checkpoint, unresolved_tool_calls
-from fsm_llm.runtime.stores import JsonlWriter, jsonl, read_events
+from fsm_llm.runtime.stores import jsonl, read_events
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm import event_log_parity_cells as cells
 from tests.test_fsm_llm.event_log_support import (
     _Dead,
-    reopen_after_kill,
     writer_bound,  # noqa: F401  (autouse: every test runs at bound None and 0)
 )
 from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
@@ -313,6 +313,21 @@ _PRODUCT_TYPES = {
 }  # fmt: skip
 
 
+class TestEveryDeathOffset:
+    def test_a_death_at_any_event_restores_the_last_whole_state(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # the death is a dropped write, so a real disk flush proves nothing and costs seconds
+        monkeypatch.setattr(os, "fsync", lambda fd: None)
+        monkeypatch.setattr(jsonl, "_fsync", lambda fd: None)
+        for index, scenario in enumerate((TOOLS, CHAT, BUDGET)):
+            for torn in (False, True):
+                root = tmp_path / f"{index}-{torn}"
+                _, unknown = _sweep(scenario, root, torn=torn)
+                # the one offset between a tool/call and its tool/result
+                assert unknown == (scenario is TOOLS), scenario.name
+
+
 class TestTheProductPaths:
     """Every death offset of a run through the producers of plan 3f4530d3: a registry tool, an
     approval, the extraction family, a host write and the greeting, through the sync and the async
@@ -369,15 +384,6 @@ class TestTheKilledChild:
 
         # Unverified until the Windows run: msvcrt lock release and a readable log after
         # TerminateProcess; the Linux run proves the shape.
-
-
-def _last_seq(path: Path) -> int:
-    """Open a writer on the log (this takes its lock) and close it again."""
-    writer = reopen_after_kill(lambda: JsonlWriter(path))
-    try:
-        return writer.last_seq
-    finally:
-        writer.close()
 
 
 class TestThisFile:

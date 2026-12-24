@@ -479,6 +479,56 @@ def _role_fsm(*, table: bool = True, role: bool = True) -> dict[str, Any]:
     return fsm
 
 
+class TestModelOriginRefusesTheHostSettings:
+    @pytest.mark.parametrize(
+        ("fields", "word"),
+        [
+            (
+                {
+                    "classification_extractions": [
+                        {**_CLASSIFY, "model": "gpt-SECRET-evil"}
+                    ]
+                },
+                "model",
+            ),
+            (
+                {
+                    "classification_extractions": [
+                        {**_CLASSIFY, "prompt_config": {"a": "SECRET"}}
+                    ]
+                },
+                "prompt_config",
+            ),
+            ({"synthesize": {"goal": "SECRET", "return_keys": ["k"]}}, "synthesize"),
+            (
+                {
+                    "field_extractions": [
+                        {
+                            "field_name": "f",
+                            "field_type": "str",
+                            "extraction_instructions": "x",
+                            "validation_rules": {"pattern": "(SECRET+)+$"},
+                        }
+                    ]
+                },
+                "pattern",
+            ),
+        ],
+        ids=["model", "prompt_config", "synthesize", "pattern"],
+    )
+    def test_a_setting_only_a_host_may_write_is_refused_by_name_never_by_value(
+        self, fields: dict[str, Any], word: str
+    ):
+        document = _doc(_with_state(**fields))
+
+        envelope, result = load_executable(document, origin="model", allow={})
+
+        assert envelope is None
+        assert any(word in m for m in _errors(result, "model")), result.errors
+        assert not any("SECRET" in m for m in _errors(result, "model"))
+        assert _tagged(load_executable(document, allow={})[1], "model") == []
+
+
 class TestModelOriginRefusesRoles:
     """Roles per phase: a role names a connection, tools and an
     approval object of the host, so a model-written body may carry neither a `roles` table nor

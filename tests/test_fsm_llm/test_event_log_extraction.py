@@ -123,6 +123,15 @@ def _of(log: EventLog, cid: str, *types: str) -> list[dict[str, Any]]:
 
 
 class TestExtraction:
+    def test_the_text_of_the_user_message_is_in_no_event_field(self, log: EventLog):
+        cid = _turn(log, _llm(data={}))
+        events = _of(log, cid, *FAMILY)
+        assert {e["type"] for e in events} == set(FAMILY)
+        for event in events:
+            assert "my private words" not in json.dumps(event)
+            # a field the producer adds later (a model's reasoning text) fails here
+            assert set(event) <= _ALLOWED[event["type"]] | _ENVELOPE, event
+
     def test_it_names_the_state_and_the_extracted_keys_and_holds_the_delta_by_reference(
         self, log: EventLog
     ):

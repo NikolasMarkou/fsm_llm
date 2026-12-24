@@ -231,6 +231,16 @@ class TestPassThroughGate:
         )
         assert _pass_through(check_fsm(fsm)) == []
 
+    def test_a_live_build_that_collects_one_key_twice_is_repaired_and_a_good_one_is_not(
+        self,
+    ):
+        report = check_fsm(_build("pizza_9b_cli"))
+        assert _pass_through(report) == ["ask_size"]
+        assert report.is_valid and report.needs_repair
+        assert "Delete state 'ask_size'." in report.repair_text()
+        for name in ("ticket_9b_cli", "appointment_9b_cli", "pizza_27b_cli"):
+            assert _pass_through(check_fsm(_build(name))) == []
+
 
 class TestAsVerdict:
     """``as_verdict``: the verdict of ``fsm-llm-validate`` with the check's own findings
@@ -262,15 +272,13 @@ class TestAsVerdict:
         assert verdict["errors"] == check_fsm(data).load_errors
 
 
-def _route(**extra: Any) -> dict[str, Any]:
+def _route() -> dict[str, Any]:
     """A non-terminal state with no reply text whose every edge tests a value."""
     edges = [
         _edge("a", logic=_COLOR_IS_RED, priority=1),
         _edge("b", logic={"!=": [{"var": "color"}, "red"]}, priority=2),
     ]
-    return _fsm(
-        {**_state("route", reply=None, edges=edges), **extra}, _state("a"), _state("b")
-    )
+    return _fsm(_state("route", reply=None, edges=edges), _state("a"), _state("b"))
 
 
 def _silent_at(report: CheckReport) -> list[str]:
@@ -278,7 +286,16 @@ def _silent_at(report: CheckReport) -> list[str]:
 
 
 class TestRouterIsNotSilent:
-    """Review 11 of iteration 1: a state that only routes is silent by design (no Pass 2)."""
+    """A state that only routes is silent by design (no Pass 2)."""
+
+    def test_a_silent_state_is_reported_unless_every_edge_tests_a_value(self):
+        router = _route()
+        assert check_fsm(router, inputs=("color",)).findings == ()
+        reads = _route()
+        reads["states"]["route"]["conversation"]["extraction_instructions"] = "Read it"
+        assert _silent_at(check_fsm(reads, inputs=("color",))) == ["route"]
+        router["states"]["route"]["transitions"][1] = _edge("b", priority=2)
+        assert _silent_at(check_fsm(router, inputs=("color",))) == ["route"]
 
     def test_the_shipped_approval_router_is_not_silent(self):
         path = REPO / "tests/fixtures/executables/agents/react_approval.json"
@@ -287,6 +304,26 @@ class TestRouterIsNotSilent:
 
 
 _NOT_HIGH = {"!": [{"var": "urgency"}, "high"]}  # the 9b's wrong "low or medium"
+
+
+class TestNegationOperands:
+    """``!`` reads its first operand only, so a second one never means what the author wrote."""
+
+    def test_a_negation_with_two_operands_is_a_repairable_warning(self):
+        high = {"==": [{"var": "urgency"}, "high"]}
+        edges = [
+            _edge("a", "urgency", priority=1, logic=high),
+            _edge("b", "urgency", priority=2, logic=_NOT_HIGH),
+        ]
+        report = check_fsm(
+            _fsm(
+                _state("ask", keys=("urgency",), edges=edges), _state("a"), _state("b")
+            )
+        )
+        (found,) = [f for f in report.findings if f.code == "negation-operands"]
+        assert (found.severity, found.state) == ("warning", "ask")
+        assert "'ask' -> 'b'" in found.message
+        assert report.is_valid and report.needs_repair
 
 
 def _narrates(report: CheckReport) -> list[str]:
