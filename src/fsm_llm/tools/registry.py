@@ -565,13 +565,6 @@ class ToolRegistry:
             "confidence_threshold": Defaults.TOOL_CONFIDENCE_THRESHOLD,
         }
 
-    def register_python_tool(self, tool: Any, *, replace: bool = False) -> ToolRegistry:
-        """Register ``tool.to_tool_definition()`` (a ``PythonToolDefinition``).
-
-        ``replace`` is that of ``register``. Returns self for chaining.
-        """
-        return self.register(tool.to_tool_definition(), replace=replace)
-
 
 def registry_from(tools: Iterable[Any]) -> ToolRegistry:
     """A new ``ToolRegistry`` holding *tools*, however each one is given.

@@ -18,7 +18,6 @@ from .core import (
 )
 from .keys import (
     FRAMEWORK_ONLY_KEYS,
-    MISPLACED_AGENT_KWARGS,
     RESULT_DROPPED_CONTEXT_KEYS,
     RUN_OUTPUT_KEYS,
     ReasoningIntegrationKeys,
@@ -39,7 +38,6 @@ __all__ = [
     "ErrorMessages",
     "FRAMEWORK_ONLY_KEYS",
     "LogMessages",
-    "MISPLACED_AGENT_KWARGS",
     "NATIVE_FC_HANDLER_ONLY_KEYS",
     "NativeFCContextKeys",
     "NativeFCStates",

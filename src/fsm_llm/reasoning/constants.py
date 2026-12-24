@@ -88,22 +88,6 @@ class ContextKeys:
     PREFERRED_REASONING_TYPE = "preferred_reasoning_type"
 
 
-# Orchestrator keys only code writes (core ``handler_only_keys``): no extraction, bulk or
-# per-field, may set them, so a model reply can never open the validation gate or pick the
-# strategy.
-ORCHESTRATOR_HANDLER_ONLY_KEYS: tuple[str, ...] = (
-    ContextKeys.VALIDATION_RESULT,
-    ContextKeys.VALIDATION_CHECKS,
-    ContextKeys.MAX_RETRIES_REACHED,
-    ContextKeys.RETRY_COUNT,
-    ContextKeys.SOLUTION_CONFIDENCE,
-    ContextKeys.REASONING_TYPE_SELECTED,
-    ContextKeys.CLASSIFIED_PROBLEM_TYPE,
-    ContextKeys.CALCULATION_RESULT,
-    ContextKeys.CALCULATION_ERROR_DETAILS,
-    ContextKeys.PREFERRED_REASONING_TYPE,
-)
-
 # Dropped from a caller's context: the choice of the strategy is the solve's own, and a
 # forged final call record would answer a call of the graph before it runs.
 SOLVE_DRIVER_KEYS: tuple[str, ...] = (

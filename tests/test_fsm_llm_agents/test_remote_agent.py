@@ -69,22 +69,3 @@ def _has_httpx():
     import importlib.util
 
     return importlib.util.find_spec("httpx") is not None
-
-
-class TestRemoteAgentTool:
-    """Tests for RemoteAgentTool."""
-
-    @pytest.mark.skipif(
-        not _has_httpx(),
-        reason="httpx not installed",
-    )
-    def test_health_check_failure(self):
-        """health_check returns False when server unreachable."""
-        from fsm_llm.agents.remote import RemoteAgentTool
-
-        tool = RemoteAgentTool(
-            url="http://localhost:99999",
-            name="unreachable",
-            description="Unreachable agent",
-        )
-        assert not tool.health_check()

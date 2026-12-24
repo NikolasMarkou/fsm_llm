@@ -5,7 +5,6 @@ The status of a run is its document's own (``State.result``); ``stop_reason_of``
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Collection, Mapping, Set
 from dataclasses import dataclass, field
 from typing import Any
@@ -13,7 +12,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from fsm_llm.agents.constants import (
-    MISPLACED_AGENT_KWARGS,
     RUN_OUTPUT_KEYS,
     ContextKeys,
     ErrorMessages,
@@ -26,7 +24,6 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
-from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolCall
 
 #: The value shown for each input key of a graph trace entry (the graph never records the value).
@@ -244,14 +241,6 @@ def run_owned_keys(*key_sets: Set[str]) -> frozenset[str]:
     return RUN_OUTPUT_KEYS.union(*key_sets)
 
 
-def pattern_run_output_keys(agent: Any) -> frozenset[str]:
-    """The ``_run_output_keys`` of *agent* as a frozenset, empty when it has none."""
-    keys = getattr(agent, "_run_output_keys", None)
-    if not isinstance(keys, (set, frozenset)):
-        return frozenset()
-    return frozenset(k for k in keys if isinstance(k, str))
-
-
 def caller_prompt_keys(
     context: Mapping[str, Any] | None, exclude: Collection[str] = ()
 ) -> tuple[str, ...]:
@@ -270,32 +259,6 @@ def caller_prompt_keys(
         and key != ContextKeys.AGENT_TRACE
         and key not in exclude
     )
-
-
-# Every HumanInTheLoop constructor name (approval_policy, on_escalation, ...):
-# given to an agent they mean "HITL wanted" and must never reach litellm with
-# the gate silently absent. Derived from the signature so a new HumanInTheLoop
-# parameter is covered without a hand-kept list.
-_HITL_CTOR_KWARGS: frozenset[str] = frozenset(
-    name
-    for name, param in inspect.signature(HumanInTheLoop.__init__).parameters.items()
-    if name != "self"
-    and param.kind
-    not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
-)
-
-
-def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None:
-    """Raise ``TypeError`` for a keyword that only lands in *api_kwargs* by mistake."""
-    # A denylist, not a whitelist: refuse only misplaced agent keywords, because unknown kwargs (`seed`, `timeout`, ...) are legitimate API/litellm passthrough.
-    misplaced = sorted(
-        k for k in api_kwargs if k in MISPLACED_AGENT_KWARGS or k in _HITL_CTOR_KWARGS
-    )
-    if misplaced:
-        raise TypeError(
-            f"{pattern} does not accept {misplaced}; this pattern cannot use "
-            f"them and they would be forwarded to the LLM provider unchecked"
-        )
 
 
 # `context=` gives an agent the interface, log, cancel token, shared budget and `max_seconds` of a `RunContext` and NOTHING else: never its `callables`, a grant or a `max_steps`.

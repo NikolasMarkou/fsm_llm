@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.tools import normalize_tool_input, register_agent
+from fsm_llm.agents.tools import normalize_tool_input
 from fsm_llm.core.codes import Status
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
@@ -165,21 +165,6 @@ class TestRegisterAgent:
         assert "could not finish" in result.error
         assert "helper" in result.error
 
-    def test_module_register_agent_propagates_failure(self):
-        registry = ToolRegistry()
-        register_agent(
-            registry,
-            self._agent_returning(answer="nope", success=False),
-            name="helper",
-            description="A helper agent",
-        )
-
-        result = registry.execute(
-            ToolCall(tool_name="helper", parameters={"task": "x"})
-        )
-
-        assert result.success is False
-
 
 @pytest.fixture
 def fine_grained_gil():
@@ -307,8 +292,8 @@ _EMBEDDING_DIMS = 256
 def _stub_embedding(text):
     """Deterministic offline embedding backend, injected as ``embed_fn``.
 
-    Every embedding path (`register`, `retrieve`, the batched
-    `rebuild_embeddings`) goes through it, so no test here reaches a provider.
+    Every embedding path (`register`, `retrieve`) goes through it, so no test here
+    reaches a provider.
     """
     seed = sum(map(ord, text))
     return [float((seed + i) % 13) + 1.0 for i in range(_EMBEDDING_DIMS)]
@@ -363,7 +348,6 @@ class TestSemanticToolRegistryConcurrency:
                     while not done.is_set():
                         registry.retrieve("find something")
                         registry.to_prompt_description(query="find something")
-                        registry.rebuild_embeddings()
                 except BaseException as exc:  # recorded for the assertion
                     errors.append(exc)
 
@@ -380,8 +364,6 @@ class TestSemanticToolRegistryConcurrency:
 
             names = {t.name for t in registry.list_tools()}
             assert names == {f"tool_{i}" for i in range(self.TOOLS_PER_TRIAL)}
-            assert registry.rebuild_embeddings() == self.TOOLS_PER_TRIAL
-            assert registry.embedded_tool_count == self.TOOLS_PER_TRIAL
 
 
 class _EmbeddingProvider:
@@ -423,53 +405,6 @@ def _patch_embedding(monkeypatch, provider: _EmbeddingProvider) -> None:
 
     monkeypatch.setattr(fsm_llm.llm.providers.embedder, "embedding", provider)
     monkeypatch.setattr(litellm, "embedding", provider)
-
-
-class TestSemanticToolRegistryEmbedding:
-    """Plan 944e2692 step 8: the registry embeds through core's
-    ``LiteLLMEmbedder`` or an injected ``embed_fn``; a rebuild is one batch.
-    """
-
-    def test_rebuild_of_an_empty_registry_calls_no_backend(self, monkeypatch):
-        from fsm_llm.agents.semantic_tools import SemanticToolRegistry
-
-        # The default backend already answers [] for no text without a request;
-        # a custom batch backend (``_embed_texts``) must not be called at all.
-        provider = _EmbeddingProvider()
-        _patch_embedding(monkeypatch, provider)
-        registry = SemanticToolRegistry(auto_embed=False)
-        batches: list[list[str]] = []
-        monkeypatch.setattr(
-            registry, "_embed_texts", lambda texts: batches.append(list(texts)) or []
-        )
-
-        assert registry.rebuild_embeddings() == 0
-        assert batches == []
-        assert provider.inputs == []
-        assert registry.embedded_tool_count == 0
-
-    def test_failed_rebuild_degrades_to_the_full_list(self, monkeypatch):
-        from fsm_llm.agents.semantic_tools import SemanticToolRegistry
-        from fsm_llm.logging import logger
-
-        provider = _EmbeddingProvider(fail=True)
-        _patch_embedding(monkeypatch, provider)
-        registry = SemanticToolRegistry(auto_embed=False)
-        for i in range(registry.FALLBACK_THRESHOLD):
-            registry.register(_make_tool(i))
-
-        messages: list[str] = []
-        logger.enable("fsm_llm")
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
-            assert registry.rebuild_embeddings() == 0
-        finally:
-            logger.remove(sink)
-            logger.disable("fsm_llm")
-
-        assert registry.embedded_tool_count == 0
-        assert any("Failed to embed 10 tools" in m for m in messages)
-        assert len(registry.retrieve("anything")) == registry.FALLBACK_THRESHOLD
 
 
 class TestNormalizeToolInput:

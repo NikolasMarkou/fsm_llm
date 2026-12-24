@@ -12,10 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import fsm_llm
-from fsm_llm.reasoning import constants, strategy_files
-from fsm_llm.reasoning.strategy_files import (
-    load_fsm,
-)
+from fsm_llm.reasoning import strategy_files
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -23,9 +20,3 @@ REPO = Path(__file__).resolve().parents[2]
 def test_the_module_under_test_is_this_checkout() -> None:
     assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
     assert Path(strategy_files.__file__).resolve().is_relative_to(REPO / "src")
-
-
-class TestTheAnchorMoved:
-    def test_the_handler_only_keys_it_guards_are_in_the_file(self) -> None:
-        keys = load_fsm("orchestrator")["handler_only_keys"]
-        assert list(constants.ORCHESTRATOR_HANDLER_ONLY_KEYS) == keys

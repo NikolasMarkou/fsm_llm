@@ -70,21 +70,6 @@ class TestDuplicateNames:
         result = registry.execute(ToolCall(tool_name="t"))
         assert result.success and result.result == "two"
 
-    def test_register_python_tool_passes_replace_through(self):
-        class _Py:
-            def __init__(self, definition):
-                self._definition = definition
-
-            def to_tool_definition(self):
-                return self._definition
-
-        registry = ToolRegistry()
-        registry.register_python_tool(_Py(_tool("p")))
-        with pytest.raises(NameCollisionError):
-            registry.register_python_tool(_Py(_tool("p")))
-        registry.register_python_tool(_Py(_tool("p", _fn_two)), replace=True)
-        assert registry.execute(ToolCall(tool_name="p")).result == "two"
-
     def test_register_agent_passes_replace_through(self):
         class _Agent:
             def run(self, task):

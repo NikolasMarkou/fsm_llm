@@ -36,20 +36,13 @@ SRC = Path(policy.__file__).resolve().parents[1]
 class TestConstantsKeepOneSource:
     def test_the_policy_values_are_the_documented_ones(self) -> None:
         # a golden copy of what the manager depends on: a change here is a
-        # behaviour change (a default threshold, a log line), not a refactor
-        assert policy_constants.Defaults.CONFIDENCE_THRESHOLD == 0.3
+        # behaviour change (a log line), not a refactor
         assert policy_constants.LogMessages.APPROVAL_REQUESTED == (
             "Requesting approval for: {action}"
         )
         assert policy_constants.LogMessages.APPROVAL_RESULT == (
             "Approval {result} for: {action}"
         )
-        assert policy_constants.LogMessages.ESCALATION == (
-            "Escalating to human: {reason}"
-        )
-
-    def test_the_default_threshold_is_what_a_manager_uses(self) -> None:
-        assert policy.HumanInTheLoop().confidence_threshold == 0.3
 
 
 class TestTheAgentsFacadeReexports:
@@ -164,7 +157,6 @@ class TestTheFacade:
             "ApprovalDeniedError",
             "ApprovalPolicy",
             "ApprovalRequest",
-            "EscalationCallback",
             "HumanInTheLoop",
         ]
 
@@ -180,14 +172,12 @@ class TestLogRecordsCarryTheNewModuleName:
         try:
             hitl = policy.HumanInTheLoop(approval_callback=lambda request: True)
             hitl.request_approval(ToolCall(tool_name="send", parameters={"a": 1}), {})
-            hitl.escalate("low", {})
         finally:
             logger.disable("fsm_llm")
             logger.remove(sink)
         assert records == [
             ("fsm_llm.policy.hitl", "Requesting approval for: send({'a': 1})"),
             ("fsm_llm.policy.hitl", "Approval APPROVED for: send"),
-            ("fsm_llm.policy.hitl", "Escalating to human: low"),
         ]
 
 

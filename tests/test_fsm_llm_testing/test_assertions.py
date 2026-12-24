@@ -437,7 +437,7 @@ class TestAssertResult:
     def test_a_typo_raises_value_error_listing_the_vocabulary(self, subtests) -> None:
         for field, typo, vocabulary in [
             ("kind", "finale", "['calls', 'final', 'malformed']"),
-            ("status", "okay", "['ok', 'failed', 'aborted', 'running', 'abstained']"),
+            ("status", "okay", "['ok', 'failed', 'aborted', 'running']"),
             ("reason", "budget", "'budget_spent'"),
         ]:
             with subtests.test(field=field, typo=typo, vocabulary=vocabulary):

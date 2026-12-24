@@ -164,8 +164,6 @@ class MetaBuilderResult(BaseModel):
         default=0.0, description="Seconds the build call and its repair rounds took."
     )
     conversation_turns: int = 0
-    final_context: dict[str, Any] = Field(default_factory=dict)
-    """The artifact, its type and the verdict of the check, as the session ended with them."""
 
     @property
     def success(self) -> bool:

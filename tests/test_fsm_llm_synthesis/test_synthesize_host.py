@@ -15,7 +15,6 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.core.definitions import LLMResponseError, MissingExecutorError
-from fsm_llm.core.results import RunResult
 from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
@@ -25,7 +24,6 @@ from fsm_llm.synthesis import (
     SynthesisRegistry,
     digest_of,
     run_gates,
-    synthesis_run_result,
 )
 from fsm_llm.synthesis.constants import APPROVAL_UNTRUSTED_LABEL
 from fsm_llm.testing import ScriptedLLM
@@ -101,11 +99,6 @@ class TestAnOkRun:
             "reason": None,
         }
         assert rig.data["answer"] == "42"
-        assert synthesis_run_result(rig.result) == RunResult(
-            status="ok",
-            detail={"version": "1.0"},
-            identity={"instance_identity": digest},
-        )
         assert rig.library is not None
         record = rig.library.get_record(digest)
         assert record.lifecycle == "verified"

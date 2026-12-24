@@ -16,7 +16,7 @@ Purpose: Evaluation tooling and the `fsm-llm-eval` CLI: it runs dataset cases (s
 | `__init__.py` | The import surface (static `__all__`); re-exports `pass_rate` and `wilson_ci` |
 | `__main__.py` | The CLI: `run` (process entry), `main_cli`, the parser, the `run` command |
 | `config.py` | `EvalConfig` (pydantic, `extra="forbid"`), `load_config`, `merge_config` (both take a subclass as `config_type`) |
-| `cases.py` | `Expectations`, `ConversationCase`, `TrialResult`, `CaseReport`, `load_cases`, `check_expectations`, `run_case_trial`, `run_cases`, `run_dataset`, `write_case_report` |
+| `cases.py` | `Expectations`, `ConversationCase`, `TrialResult`, `CaseReport`, `load_cases`, `check_expectations`, `run_case_trial`, `run_cases`, `write_case_report` |
 | `executables.py` | The executable side of a case: `resolve_executable`, `run_executable` (ids from the executable registry) |
 | `records.py` | `append_row`, `write_json`, `git_short_hash`, `model_slug`, `make_run_dir`, `open_run_dir` |
 | `pool.py` | The interruptible thread pool: `run_interruptible`, `sigterm_as_interrupt` |

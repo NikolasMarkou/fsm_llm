@@ -16,7 +16,6 @@ from fsm_llm.core.verify.validator import FSMValidator
 from tests.test_fsm_llm import kind_corpus as kc
 
 _ROOT = Path(__file__).resolve().parents[2]
-_ALL = lambda category, name: True  # noqa: E731  every name resolves
 
 
 def _fsm() -> dict[str, Any]:
@@ -216,7 +215,7 @@ class TestV2LoadsTheDefaultInstance:
         doc["body"]["variants"] = {"approval": copy.deepcopy(_GATE_VARIANT)}
         doc["capabilities"] = ["hitl"]
 
-        _loads(doc, resolver=_ALL)
+        _loads(doc)
 
     def test_the_validators_result_for_a_template_is_the_loaders(
         self, tmp_path, capsys
@@ -239,51 +238,22 @@ class TestV3Names:
     def test_a_template_with_no_name_loads_with_no_resolver(self):
         _loads(_doc())
 
-    def test_names_with_no_resolver_are_not_refused_and_nothing_is_said(self):
+    def test_required_names_are_not_resolved_at_load_and_nothing_is_said(self):
         _, result = load_executable(self._named())
 
         assert result.is_valid, result.errors
         assert not [m for m in result.info if m.startswith("[names]")]
 
-    def test_each_name_goes_through_the_resolver_once_by_category(self):
-        calls: list[tuple[str, str]] = []
-
-        def resolver(category: str, name: str) -> bool:
-            calls.append((category, name))
-            return True
-
-        envelope, result = load_executable(self._named(), resolver=resolver)
-
-        assert envelope is not None and result.is_valid, result.errors
-        assert sorted(calls) == [
-            ("callables", "b"),
-            ("executables", "c"),
-            ("tools", "a"),
-        ]
-
-    def test_a_name_the_resolver_does_not_know_is_refused_by_category(self):
-        known = {("tools", "a"), ("executables", "c")}
-
-        line = _refused(
-            self._named(),
-            "names",
-            "callables name 'b' does not resolve",
-            resolver=lambda c, n: (c, n) in known,
-        )
-
-        assert line.startswith("[names]")
-
-    def test_a_handler_name_is_refused_with_or_without_a_resolver(self):
+    def test_a_handler_name_is_refused(self):
         doc = _doc()
         doc["requires"] = {"handlers": ["agents.after", "agents.before"]}
 
-        for kw in ({}, {"resolver": _ALL}):
-            _, result = load_executable(doc, **kw)
+        _, result = load_executable(doc)
 
-            assert not result.is_valid
-            assert _lines(result, "schema") == [
-                "[schema] requires.handlers: Extra inputs are not permitted"
-            ]
+        assert not result.is_valid
+        assert _lines(result, "schema") == [
+            "[schema] requires.handlers: Extra inputs are not permitted"
+        ]
 
     def test_the_tools_of_an_instance_are_checked_against_requires_tools(self):
         doc = _doc(
@@ -324,19 +294,19 @@ class TestTheHitlRule:
             {"op": "test", "path": "/name", "value": "Pat"}
         ]
 
-        _refused(doc, "names", "claims hitl", resolver=_ALL)
+        _refused(doc, "names", "claims hitl")
 
     def test_a_flag_on_a_state_that_is_no_call_backs_no_claim(self):
         doc = _gate_doc(claim=True, state="none")
         doc["body"]["fsm"]["states"]["start"]["set"] = {"approval_required": True}
 
-        _refused(doc, "names", "claims hitl", resolver=_ALL)
+        _refused(doc, "names", "claims hitl")
 
     def test_an_operator_and_a_model_document_meet_the_same_rule(self):
         doc = _gate_doc(claim=True, state="none")
 
         for origin in ("operator", "model"):
-            _, result = load_executable(doc, origin=origin, resolver=_ALL)
+            _, result = load_executable(doc, origin=origin)
             assert any("claims hitl" in m for m in result.errors)
 
 
@@ -465,7 +435,7 @@ class TestV7RefusesWhatBindsCode:
     def test_no_claim_of_the_document_lifts_the_refusal(self, field, claims):
         doc = _with_field(field, **claims)
 
-        _, result = load_executable(doc, origin="model", resolver=_ALL)
+        _, result = load_executable(doc, origin="model")
 
         assert any(_REFUSED_FIELDS[field][1] in m for m in _lines(result, "model")), (
             result.errors
@@ -481,8 +451,8 @@ class TestV7RefusesWhatBindsCode:
         fsm["roles"] = {"r": {"persona": "x"}}
         fsm["states"]["start"]["role"] = "r"
 
-        _, result = load_executable(doc, origin="model", resolver=_ALL)
-        operator, report = load_executable(doc, origin="operator", resolver=_ALL)
+        _, result = load_executable(doc, origin="model")
+        operator, report = load_executable(doc, origin="operator")
 
         assert _lines(result, "model") == [
             "[model] body.fsm sets a roles table: a model may not",
@@ -497,7 +467,7 @@ class TestV7RefusesWhatBindsCode:
         doc["body"]["roles"] = {"r": {"persona": "x"}}
 
         for origin in ("model", "operator"):
-            envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
+            envelope, result = load_executable(doc, origin=origin)
 
             assert envelope is None
             assert any("body.roles: Extra" in m for m in _lines(result, "schema")), (
@@ -513,7 +483,6 @@ class TestV7RefusesWhatBindsCode:
             "schema",
             "requires.handlers: Extra inputs",
             origin="model",
-            resolver=_ALL,
         )
 
     def test_a_model_document_with_a_non_draft_lifecycle_is_refused_as_before(self):
@@ -526,7 +495,7 @@ class TestV7RefusesWhatBindsCode:
         doc = _plain_doc()
         doc["requires"] = {"evil\x1b[31m" + "x" * 500: []}
 
-        _, result = load_executable(doc, origin="model", resolver=_ALL)
+        _, result = load_executable(doc, origin="model")
 
         line = _lines(result, "schema")[0]
         assert "evil" in line and "\x1b" not in line and len(line) < 400

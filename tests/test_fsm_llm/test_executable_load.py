@@ -100,7 +100,6 @@ class TestAllFailuresAtOnce:
         envelope, result = load_executable(
             self._bad_document(),
             variables={},
-            resolver=lambda category, name: name != "ghost",
         )
 
         assert envelope is None and not result.is_valid
@@ -112,7 +111,6 @@ class TestAllFailuresAtOnce:
             declared_tool_names(FSMDefinition(**kc._tool_fsm()).states.values())
         )
         assert any(tools[0] in m and "requires.tools" in m for m in names)
-        assert any("executables" in m and "ghost" in m for m in names)
         assert _tagged(result, "schema") == []
 
     def test_a_schema_failure_ends_the_call(self):
@@ -249,41 +247,6 @@ class TestInputsNeverRenderIntoInstructions:
         envelope, result = load_executable(_doc(contract=contract))
 
         assert envelope is not None and result.is_valid
-
-
-class TestNames:
-    def test_the_resolver_gets_category_and_name_pairs_and_is_honoured(self):
-        calls: list[tuple[str, str]] = []
-
-        def resolver(category: str, name: str) -> bool:
-            calls.append((category, name))
-            return name != "nope"
-
-        requires = {
-            "tools": ["t1", "nope"],
-            "callables": ["c1"],
-            "executables": ["e1"],
-        }
-        _, result = load_executable(_doc(requires=requires), resolver=resolver)
-
-        assert sorted(calls) == [
-            ("callables", "c1"),
-            ("executables", "e1"),
-            ("tools", "nope"),
-            ("tools", "t1"),
-        ]
-        assert [m for m in _errors(result, "names") if "nope" in m]
-        assert len(_errors(result, "names")) == 1
-
-    def test_a_bare_tools_claim_has_no_names_to_resolve(self):
-        calls: list[tuple[str, str]] = []
-
-        load_executable(
-            _doc(requires={"tools": "some"}),
-            resolver=lambda c, n: calls.append((c, n)) or True,
-        )
-
-        assert calls == []
 
 
 class TestNeverRaises:

@@ -22,15 +22,8 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import Agent
-
-# Try to import the agents package
-try:
-    from fsm_llm.agents import ToolRegistry
-
-    _HAS_AGENT = True
-except ImportError:
-    _HAS_AGENT = False
+from fsm_llm.agents import Agent, ToolRegistry
+from fsm_llm.reasoning.calculator import evaluate_expression
 
 # ──────────────────────────────────────────────
 # Tool Definitions
@@ -56,41 +49,15 @@ def search(params: dict) -> str:
 
 
 def calculate(params: dict) -> str:
-    """Evaluate a math expression safely using AST parsing."""
-    import ast
-    import operator
-
+    """Evaluate a math expression."""
     expression = params.get("expression", "")
     if not expression or not expression.strip():
         return "Error: Empty expression"
 
-    ops = {
-        ast.Add: operator.add,
-        ast.Sub: operator.sub,
-        ast.Mult: operator.mul,
-        ast.Div: operator.truediv,
-        ast.Mod: operator.mod,
-        ast.Pow: operator.pow,
-        ast.USub: operator.neg,
-        ast.UAdd: operator.pos,
-    }
-
-    def _safe_eval(node):
-        if isinstance(node, ast.Expression):
-            return _safe_eval(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-            return node.value
-        if isinstance(node, ast.BinOp) and type(node.op) in ops:
-            return ops[type(node.op)](_safe_eval(node.left), _safe_eval(node.right))
-        if isinstance(node, ast.UnaryOp) and type(node.op) in ops:
-            return ops[type(node.op)](_safe_eval(node.operand))
-        raise ValueError(f"Unsupported expression element: {type(node).__name__}")
-
     try:
-        tree = ast.parse(expression.strip(), mode="eval")
-        result = _safe_eval(tree)
+        result = evaluate_expression(expression)
         return f"{expression} = {result}"
-    except (ValueError, SyntaxError, TypeError, ZeroDivisionError) as e:
+    except ValueError as e:
         return f"Error: {e}"
 
 
@@ -106,16 +73,6 @@ def main() -> None:
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Please set OPENAI_API_KEY or use Ollama (LLM_MODEL=ollama_chat/...)")
-        return
-
-    if not _HAS_AGENT:
-        print("This example requires fsm_llm.agents and fsm_llm.reasoning.")
-        print('Install with: pip install "llm-fsm[agents,reasoning]"')
-        return
 
     # Build tool registry (reason is auto-registered)
     registry = ToolRegistry()

@@ -1,24 +1,20 @@
-"""Which procedures may be served: the one admission check, and the registry source
-that offers the stored ones that pass it.
+"""Which procedures may be served: the one admission check.
 
-The store of a compile asks ``admission`` before the record is written, a reuse asks
-it of each stored hit and ``procedure_source`` of each record.
+The store of a compile asks ``admission`` before the record is written and a reuse asks
+it of each stored hit.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable
 from typing import Any
 
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.state_kinds import kind_of
-from fsm_llm.logging import logger
 
 from .constants import LIFECYCLE_TRUSTED, LIFECYCLE_VERIFIED
-from .exceptions import LibraryError
 from .gates import simulated, verify_stored
-from .library import FSMLibrary, LibraryRecord
 from .policy import SynthesisPolicy, needs_approval
 
 _ALLOWED_LIFECYCLES = {
@@ -98,63 +94,3 @@ def admission(
     if not approved and needs_approval(report.data, policy):
         return Reason.APPROVAL_REQUIRED.value
     return None
-
-
-def _skipped(digest: str) -> None:
-    logger.warning(
-        f"library procedure {digest[:12]!r} cannot be read and is not offered"
-    )
-
-
-def _document(definition: FSMDefinition, record: LibraryRecord) -> dict[str, Any]:
-    short = record.digest[:12]
-    return {
-        "schema": "fsm-llm/executable",
-        "id": f"procedure.{short}",
-        "version": record.version,
-        "description": f"A {record.lifecycle} synthesized procedure ({short}).",
-        "lifecycle": record.lifecycle,
-        "contract": {
-            "inputs": record.signature["inputs_required"],
-            "outputs": record.signature["return_keys"],
-        },
-        "body": {"fsm": definition.model_dump(mode="json", exclude_defaults=True)},
-    }
-
-
-# A stored procedure becomes a callable id only through the checks of a compile's reuse (at least `verified`, an approver where needed, `admission`); never a `draft`, and no stored goal or name in the document.
-def procedure_source(
-    library: FSMLibrary, *, policy: SynthesisPolicy | None = None
-) -> Callable[[], Iterator[dict[str, Any]]]:
-    """A source factory for an ``ExecutableRegistry`` (its ``sources`` namespace).
-
-    Each call reads *library* and yields one envelope document per record that may
-    run, id ``procedure.<first 12 of the digest>``, built from the digest and the
-    signature. A record or definition file that cannot be read is left out with one
-    WARNING; ``LibraryError`` only when the records cannot be listed.
-    """
-    chosen = policy or SynthesisPolicy()
-
-    def documents() -> Iterator[dict[str, Any]]:
-        for record in library._records(skip=_skipped):
-            if record.lifecycle not in _ALLOWED_LIFECYCLES[LIFECYCLE_VERIFIED]:
-                continue
-            try:
-                definition = library.get_definition(record.digest)
-            except LibraryError:
-                _skipped(record.digest)
-                continue
-            refused = admission(
-                definition,
-                policy=chosen,
-                lifecycle=record.lifecycle,
-                min_lifecycle=LIFECYCLE_VERIFIED,
-                inputs=record.signature["inputs_required"],
-                return_keys=record.signature["return_keys"],
-                approved=bool(record.provenance["approved_by"]),
-                gates_passed=record.provenance["gates_passed"],
-            )
-            if refused is None:
-                yield _document(definition, record)
-
-    return documents

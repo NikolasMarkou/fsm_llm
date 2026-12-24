@@ -186,9 +186,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    if not os.environ.get("OPENAI_API_KEY") and "ollama" not in model.lower():
-        print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
-        return
 
     print("=" * 60 + "\nMulti-Level Hand-over (3 Levels Deep)\n" + "=" * 60)
     print(f"Model: {model}\nStack: {' -> '.join(LEVELS)}\n")

@@ -10,7 +10,7 @@ of ``roles`` and the team rules of ``team``. These checks stay outside
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -618,13 +618,12 @@ def check_executable(
     *,
     allow: Mapping[str, Collection[str]] | None = None,
     bases: Any = None,
-    resolver: Callable[[str, str], bool] | None = None,
     origin: str = "model",
     catalog: Any = None,
 ) -> CheckReport:
     """``load_executable`` as one ``CheckReport``.
 
-    ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments; the default
+    ``allow``, ``bases`` and ``origin`` are its arguments; the default
     ``origin="model"`` applies V7, and a preset needs ``bases``. One finding per
     verdict line: ``code`` is the load step (``schema``, ``body``, ``variables``,
     ``inputs``, ``contract``, ``names``, ``model``) and ``state`` is ``""``.
@@ -639,7 +638,7 @@ def check_executable(
 
     facts = read_facts(catalog) if catalog is not None else None
     envelope, result, definition = _load_executable(
-        doc, origin=origin, allow=allow, bases=bases, resolver=resolver
+        doc, origin=origin, allow=allow, bases=bases
     )
     found = [
         CheckFinding(f.severity, f.code, "", f.message)

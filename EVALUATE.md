@@ -55,7 +55,7 @@ find examples/ -name "run.py" | sort
 
 The count will grow over time. The scoring system is ratio-based (percentages), so adding examples doesn't break historical comparisons.
 
-A run is comparable only with a run over the same examples, scorer version and model.
+A run is comparable only with a run over the same examples, scorer version and model. Ten near-duplicate examples left the set after 0.16.0, so a later score does not compare with the runs below.
 
 ### Categories
 
@@ -105,7 +105,7 @@ The runner auto-discovers examples, classifies them as interactive or automated,
 - Known slow examples (e_commerce, reflexion, orchestrator, etc.): 240-360s. The 23 examples whose agents run on the default agent `timeout_seconds` (300 s) are at 360 s (budget + 60 s), so the agent's own timeout (an `Error: Agent timed out after 300.0 seconds` line) always comes before a harness kill; `tests/test_fsm_llm_eval/test_timeout_table.py` scans `examples/` and fails when a harness timeout ties or is below an example's own agent budget.
 - The timeout clock also runs while a request waits for a busy server, so too many workers for the server's slots show up as timeouts (score 1), not as slowness: see `--workers` above.
 
-Stdin scripts (`EXAMPLE_INPUTS` in the same file) are checked against the examples by `tests/test_fsm_llm_eval/test_example_inputs.py`: an example that never reads stdin has none, the `meta/build_*` scripts end without `quit` (the builder reads to EOF and would take `quit` as a message), and `agents/react_hitl_combined` is sent a task that names the gated `publish_report` tool so its `y` answers a real approval prompt (a model that skips the gated tool still turns the `y` into a second task).
+Stdin scripts (`EXAMPLE_INPUTS` in the same file) are checked against the examples by `tests/test_fsm_llm_eval/test_example_inputs.py`: an example that never reads stdin has none, the `meta/build_*` scripts end without `quit` (the builder reads to EOF and would take `quit` as a message), and `agents/hitl_approval` is sent a task that names a gated tool so its `y` answers a real approval prompt (a model that skips the gated tool still turns the `y` into a second task).
 
 A per-example value wins over the category value, which wins over `--timeout`, so `--timeout` cannot shorten a tabled example. To change a tabled value, pass a config file, for example `{"example_timeouts": {"agents/debate": 400}, "category_timeouts": {"agents": 240}}`; table entries in the file are merged over the built-in ones. Settings precedence is built-in defaults < `--config FILE` < flags; unknown keys are an error.
 

@@ -145,7 +145,6 @@ _NAMED = {
     ),
     "required-keys": ({"required_context_keys": ["password"]}, "password"),
     "scope-read": ({"context_scope": {"read_keys": ["password"]}}, "password"),
-    "scope-write": ({"context_scope": {"write_keys": ["_hidden"]}}, "_hidden"),
     "condition-required": (
         {"transitions": [_edge({"requires_context_keys": ["api_key"]})]},
         "api_key",

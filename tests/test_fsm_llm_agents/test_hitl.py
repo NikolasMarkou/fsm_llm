@@ -70,33 +70,6 @@ class TestHumanInTheLoop:
         call = ToolCall(tool_name="delete", parameters={})
         assert hitl.request_approval(call, {}) is False
 
-    def test_escalation_callback(self):
-        escalated = []
-
-        def on_escalation(reason, ctx):
-            escalated.append((reason, ctx))
-
-        hitl = HumanInTheLoop(on_escalation=on_escalation)
-        hitl.escalate("Low confidence", {"task": "test"})
-
-        assert len(escalated) == 1
-        assert escalated[0][0] == "Low confidence"
-
-    def test_escalation_no_callback(self):
-        """Escalation without callback should not raise."""
-        hitl = HumanInTheLoop()
-        hitl.escalate("test", {})  # Should not raise
-
-    def test_confidence_threshold(self):
-        hitl = HumanInTheLoop(confidence_threshold=0.5)
-        assert hitl.should_escalate_on_confidence(0.3) is True
-        assert hitl.should_escalate_on_confidence(0.5) is False
-        assert hitl.should_escalate_on_confidence(0.8) is False
-
-    def test_default_confidence_threshold(self):
-        hitl = HumanInTheLoop()
-        assert hitl.confidence_threshold == 0.3
-
     def test_approval_request_context_filtering(self):
         """Approval request should filter internal keys."""
         hitl = HumanInTheLoop(approval_callback=_always_approve)

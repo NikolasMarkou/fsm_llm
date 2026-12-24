@@ -30,10 +30,10 @@ if TYPE_CHECKING:
     from fsm_llm.engine.executables import ExecutableRegistry
 
 __all__ = [
+    "builtin_choices",
     "ANALYTICAL",
     "PROBLEM_KEYS",
     "StrategyChoice",
-    "builtin_choices",
     "classification_intents",
     "find_choice",
     "get_available_reasoning_types",

@@ -100,12 +100,6 @@ def approval_callback(request: ApprovalRequest) -> bool:
         print("  Please enter 'y' or 'n'.")
 
 
-def on_escalation(reason: str, context: dict) -> None:
-    """Handle escalation to human."""
-    print(f"\n[ESCALATION] Agent needs help: {reason}")
-    print(f"  Current context keys: {list(context.keys())[:5]}")
-
-
 # ──────────────────────────────────────────────
 # Main
 # ──────────────────────────────────────────────
@@ -118,13 +112,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Please set your OPENAI_API_KEY environment variable")
-        print("Example: export OPENAI_API_KEY=your-api-key-here")
-        print("Or use Ollama: export LLM_MODEL=ollama_chat/qwen3.5:9b")
-        return
 
     # Build tool registry (mark sensitive tools)
     registry = ToolRegistry()
@@ -186,8 +173,6 @@ def main():
     hitl = HumanInTheLoop(
         approval_policy=approval_policy,
         approval_callback=approval_callback,
-        on_escalation=on_escalation,
-        confidence_threshold=0.3,
     )
 
     # Create the agent with HITL

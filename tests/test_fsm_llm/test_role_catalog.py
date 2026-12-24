@@ -256,7 +256,7 @@ class TestFacts:
                     approval_callback=lambda request: True,
                 ),
                 "callback_only": HumanInTheLoop(approval_callback=lambda r: True),
-                "neither": HumanInTheLoop(on_escalation=lambda reason, ctx: None),
+                "neither": HumanInTheLoop(),
             }
         )
         assert catalog.facts()["approvals"] == {

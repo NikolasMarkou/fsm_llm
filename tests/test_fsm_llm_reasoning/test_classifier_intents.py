@@ -22,10 +22,10 @@ from fsm_llm.reasoning.strategy_files import (
     STRATEGY_ORDER,
     load_document,
     load_fsm,
-    strategy_facts,
 )
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.text import capped_line
+from tests.executables_corpus import strategy_facts
 from tests.test_fsm_llm_reasoning import classifier_file
 from tests.test_fsm_llm_reasoning.test_engine_scripted import (
     _PROBLEM,

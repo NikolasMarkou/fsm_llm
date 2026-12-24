@@ -39,12 +39,7 @@ def main():
     print(f"Using model: {model}")
     print("=" * 60)
 
-    try:
-        from fsm_llm.meta import MetaBuilderAgent, MetaBuilderConfig
-    except ImportError:
-        print("Error: fsm_llm.agents not installed.")
-        print("Install with: pip install -e '.[agents]'")
-        return
+    from fsm_llm.meta import MetaBuilderAgent, MetaBuilderConfig
 
     config = MetaBuilderConfig(
         model=model,

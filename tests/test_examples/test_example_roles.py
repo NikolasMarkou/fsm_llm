@@ -123,7 +123,7 @@ class TestTriagePersona:
 
 def _models_catalog(cheap: LLMInterface, strong: LLMInterface) -> RoleCatalog:
     """The example's own connection NAMES, bound to scripted interfaces."""
-    names = _script(_MODELS).build_catalog("m", "m", None).facts()["connections"]
+    names = _script(_MODELS).build_catalog("m", "m").facts()["connections"]
     assert sorted(names) == ["cheap", "strong"]
     return RoleCatalog({"cheap": cheap, "strong": strong})
 
@@ -143,14 +143,14 @@ class TestRoleModelsPerPhase:
     def test_the_file_is_clean_alone_and_against_the_examples_own_catalog(self):
         definition = _definition(_MODELS)
         assert check_fsm(definition).errors == []
-        catalog = _script(_MODELS).build_catalog("m", "m", None)
+        catalog = _script(_MODELS).build_catalog("m", "m")
         report = check_fsm(definition, catalog=catalog)
         assert report.errors == [] and report.warnings == []
 
     def test_a_role_naming_a_connection_the_catalog_lacks_is_an_error(self):
         definition = _definition(_MODELS)
         definition["roles"]["reviewer"]["model"] = "stronger"
-        catalog = _script(_MODELS).build_catalog("m", "m", None)
+        catalog = _script(_MODELS).build_catalog("m", "m")
         assert any(
             "stronger" in e for e in check_fsm(definition, catalog=catalog).errors
         )

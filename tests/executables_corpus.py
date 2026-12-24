@@ -21,11 +21,19 @@ from fsm_llm.reasoning.strategy_files import (
     FSM_NAMES,
     STRATEGY_ORDER,
     load_fsm,
-    strategy_facts,
 )
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_fsms as pf
 from tests.host_tools_support import gate_name
+
+
+def strategy_facts(name: str) -> dict[str, Any]:
+    """The ``strategy`` block of a shipped strategy file with its description."""
+    from fsm_llm.reasoning.strategy_files import load_document
+
+    document = load_document(name)
+    return {**document["body"]["strategy"], "description": document["description"]}
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "executables"

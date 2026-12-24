@@ -111,7 +111,7 @@ def _put(d: dict[str, Any], where: str, name: str) -> None:
         ask["transitions"][0]["conditions"][0]["requires_context_keys"] = [name]
     elif where == "var":
         ask["transitions"][0]["conditions"][0]["logic"] = {"!!": [{"var": name}]}
-    elif where in ("read_keys", "write_keys"):
+    elif where == "read_keys":
         ask["context_scope"] = {where: [name]}
     elif where == "handler_only":
         d["handler_only_keys"] = [name]
@@ -390,7 +390,6 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
     },
     "ContextScope": {
         "read_keys": "names judged",
-        "write_keys": "names judged",
     },
     "FieldExtractionConfig": {
         "field_name": "name judged",

@@ -18,7 +18,6 @@ from fsm_llm.core.names import (
     NameNotFoundError,
     NameRegistry,
     NameRegistryError,
-    RegistryFrozenError,
 )
 from tests.test_fsm_llm.support import _isolated
 
@@ -140,7 +139,7 @@ class TestRegisterAndResolve:
         assert len(registry.items()) == 3
 
     def test_the_error_classes_share_one_root_under_fsmerror(self):
-        for error in (NameCollisionError, NameNotFoundError, RegistryFrozenError):
+        for error in (NameCollisionError, NameNotFoundError):
             assert issubclass(error, NameRegistryError)
         assert issubclass(NameRegistryError, FSMError)
 
@@ -212,24 +211,6 @@ class TestNameOf:
 
     def test_unregistered_is_none(self):
         assert NameRegistry("demo").name_of(_Thing()) is None
-
-
-class TestFreeze:
-    def test_register_raises_after_freeze_and_reads_work(self):
-        registry: NameRegistry[_Thing] = NameRegistry("demo")
-        thing = _Thing()
-        registry.register("a", thing)
-        assert registry.frozen is False
-        registry.freeze()
-        assert registry.frozen is True
-        with pytest.raises(RegistryFrozenError):
-            registry.register("b", _Thing())
-        with pytest.raises(RegistryFrozenError):
-            registry.register("a", _Thing(), override=True)
-        assert registry.resolve("a") is thing
-        assert registry.list() == ["a"]
-        registry.freeze()  # idempotent
-        assert registry.frozen is True
 
 
 class TestEntryPoints:
@@ -314,16 +295,6 @@ class TestEntryPoints:
         registry.load_entry_points()
         assert registry.list() == ["plugin"]
         assert entry.loads == 1 and entry_points["calls"] == ["g"]
-
-    def test_freeze_loads_the_pending_entries_then_seals(self, entry_points):
-        entry = _EntryPoint("plugin")
-        entry_points["entries"] = [entry]
-        registry: NameRegistry[Any] = NameRegistry("demo", entry_point_group="g")
-        registry.freeze()
-        assert registry.list() == ["plugin"]
-        with pytest.raises(RegistryFrozenError):
-            registry.register("late", _Thing())
-        assert "late" not in registry and entry_points["calls"] == ["g"]
 
     def test_no_loader_and_no_logger_call_runs_under_the_lock(
         self, entry_points, monkeypatch

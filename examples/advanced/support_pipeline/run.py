@@ -240,10 +240,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    if not os.getenv("OPENAI_API_KEY") and "ollama" not in model.lower():
-        print("Error: OPENAI_API_KEY not set. Export it or use Ollama.")
-        print("       export LLM_MODEL='ollama_chat/<your-model>'")
-        return
 
     print("Support Pipeline (Triage + Hand-over + Event Log)")
     print("=" * 60)

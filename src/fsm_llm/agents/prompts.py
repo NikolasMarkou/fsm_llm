@@ -73,21 +73,13 @@ def tool_list(registry: ToolRegistry, task_description: str | None = None) -> st
 
 def build_think_extraction_instructions(
     registry: ToolRegistry,
-    include_observations: bool = True,
     task_description: str | None = None,
 ) -> str:
     """Build extraction instructions for the think state."""
     tool_list, tools = _get_tool_list(registry, task_description)
 
-    if include_observations:
-        intro = (
-            "Analyze the task and all previous observations to decide your next action."
-        )
-    else:
-        intro = "Analyze the task to decide your next action."
-
     parts = [
-        intro,
+        "Analyze the task and all previous observations to decide your next action.",
         "",
         tool_list,
         "",
@@ -138,15 +130,14 @@ def build_think_extraction_instructions(
         ]
     )
 
-    if include_observations:
-        parts.extend(
-            [
-                "",
-                "IMPORTANT: Review all previous observations carefully before deciding.",
-                "If previous tool calls have provided sufficient information, set should_terminate to true.",
-                "Do NOT repeat the same tool call with the same parameters.",
-            ]
-        )
+    parts.extend(
+        [
+            "",
+            "IMPORTANT: Review all previous observations carefully before deciding.",
+            "If previous tool calls have provided sufficient information, set should_terminate to true.",
+            "Do NOT repeat the same tool call with the same parameters.",
+        ]
+    )
 
     return "\n".join(parts)
 

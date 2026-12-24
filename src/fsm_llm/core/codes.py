@@ -64,15 +64,13 @@ class _Vocabulary(str, Enum):
 class Status(_Vocabulary):
     """How a run, a step or a tool call ended.
 
-    ``ABSTAINED`` is a deliberate non-action (a skipped tool call); it is not a
-    failure. ``RUNNING`` means no outcome yet.
+    ``RUNNING`` means no outcome yet.
     """
 
     OK = "ok"
     FAILED = "failed"
     ABORTED = "aborted"
     RUNNING = "running"
-    ABSTAINED = "abstained"
 
 
 class Reason(_Vocabulary):
@@ -207,16 +205,13 @@ class ToolErrorCode(_Vocabulary):
     ``UNKNOWN_TOOL`` (the name is not registered), ``INVALID_ARGS`` (the arguments
     did not bind to the function), ``EXECUTION_FAILED`` (the body raised, or the
     call could not be logged), ``TIMEOUT`` (the call stopped waiting; the outcome
-    is unknown, never failed). ``DENIED`` and ``SANDBOX_VIOLATION`` are members
-    with no producer yet.
+    is unknown, never failed).
     """
 
     UNKNOWN_TOOL = "unknown_tool"
     INVALID_ARGS = "invalid_args"
     EXECUTION_FAILED = "execution_failed"
     TIMEOUT = "timeout"
-    DENIED = "denied"
-    SANDBOX_VIOLATION = "sandbox_violation"
 
 
 class Purpose(_Vocabulary):

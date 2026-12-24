@@ -15,13 +15,13 @@ Purpose: Structured reasoning as a library written in the graph language (`docs/
 | Path | Holds |
 | --- | --- |
 | `strategies/` | Package data: `orchestrator.json` (id `reasoning.solve`), `classifier.json` (`reasoning.classifier`) and one `<name>.json` per strategy (`reasoning.<name>`). Each is an `fsm-llm/executable` 2.0 envelope with the FSM under `body.fsm`; a strategy adds `body.strategy` = `{aliases, results, solution_key}` |
-| `strategy_files.py` | The one reader of those files: `FSM_NAMES`, `STRATEGY_ORDER`, `load_document`, `load_fsm`, `strategy_facts`, `solution_keys`, `strategy_id`. Imports nothing else of the package. JSON takes no comment, so the rule comments of the files sit above `load_fsm` |
+| `strategy_files.py` | The one reader of those files: `FSM_NAMES`, `STRATEGY_ORDER`, `load_document`, `load_fsm`, `solution_keys`, `strategy_id`. Imports nothing else of the package. JSON takes no comment, so the rule comments of the files sit above `load_fsm` |
 | `solving.py` | `asolve`, `solve`, `solve_graph` (fits the orchestrator and the classifier to a registry), `failed_record`, `final_solution`, `reasoning_summary` |
 | `selection.py` | `strategy_choices` (the one eligibility rule), `StrategyChoice`, `eligible_choices`, `classification_intents`, `find_choice`, `builtin_choices`, `get_available_reasoning_types`, `PROBLEM_KEYS` |
 | `primitives.py` | `private_primitives` (the tools `reasoning_calculate`, `reasoning_select`, `reasoning_validate`), `strategy_for`, `validate_solution`, `execute_calculation`, `is_solution` |
 | `calculator.py` | `evaluate_expression`, `calculate`. Standard library only; imports nothing of `fsm_llm` |
 | `executables.py` | `builtin_executables` (each strategy as a `GraphExecutable`, then `reasoning.solve`), `strategy_builtins`, `strategy_registry` |
-| `constants.py` | `ReasoningType`, `OrchestratorStates`, `ContextKeys`, `Defaults`, `ORCHESTRATOR_HANDLER_ONLY_KEYS`, `SOLVE_DRIVER_KEYS`, the tool and executable ids, `solve_step_budget` |
+| `constants.py` | `ReasoningType`, `OrchestratorStates`, `ContextKeys`, `Defaults`, `SOLVE_DRIVER_KEYS`, the tool and executable ids, `solve_step_budget` |
 | `exceptions.py` | `ReasoningError`, `ReasoningExecutionError`, `ReasoningRegistryError` |
 | `__init__.py` | The static `__all__` and the registration of the `reasoning` executable source |
 
@@ -41,7 +41,7 @@ Selection:
 
 - `selection.strategy_choices` is the one eligibility rule: kind and capability `strategy`, the latest version of its id, a strategy declaration, not `deprecated`, contract inputs within `PROBLEM_KEYS`, a unique ASCII identifier name. Never filter a second time and never list a `procedure` executable.
 - The `choose.targets` list and the intents of the classifier come from the same list in `solve_graph`. Never build one of them separately: a model could be shown a strategy the call refuses.
-- No model reply picks the strategy or opens the validation gate. `ORCHESTRATOR_HANDLER_ONLY_KEYS` are the `handler_only_keys` of the orchestrator: `classified_problem_type` is set only from the `select` record and the verdict only from `validation_record`. Do not remove a key from the list.
+- No model reply picks the strategy or opens the validation gate. They are `handler_only_keys` of the orchestrator: `classified_problem_type` is set only from the `select` record and the verdict only from `validation_record`. Do not remove a key from the list.
 - `SOLVE_DRIVER_KEYS` are dropped from a caller's `initial_context`: a forged call record would answer a call of the graph before it runs.
 - The strategy is the recommendation of the classifier (unknown or missing: `analytical` with a WARNING); a `preferred_reasoning_type` that names an eligible strategy overrides it.
 
@@ -78,12 +78,12 @@ Executables and the entry point:
 - Returned, not raised: a `RunResult` with no answer, `detail["message"]` and `detail["partial_context"]`. A set cancel token is `aborted/cancelled`; a spent step, time or shared budget is `aborted/budget_spent`; a run the loop stopped without ending is `aborted/<suspension reason>` with `detail["suspended"]`; an `LLMResponseError` in the cause chain is `failed/<its reason>` with the exception type name only; a run that ended in `solve_failed` carries the status and reason of the failed call record.
 - `KeyboardInterrupt` and `SystemExit` are not caught by the solve body; the `API` is still closed.
 - A missing or unparsable strategy file raises its own error (a packaging bug, not an input). A file that is no valid executable raises `ExecutableError` from `executables._envelope`.
-- `load_document` and `load_fsm` raise `KeyError` for a name outside `FSM_NAMES`, `strategy_facts` for one outside `STRATEGY_ORDER`.
+- `load_document` and `load_fsm` raise `KeyError` for a name outside `FSM_NAMES`.
 
 ## Testing
 
 - `.venv/bin/python -m pytest tests/test_fsm_llm_reasoning/`. No test calls a real model: whole solves run through the engine on scripted doubles (`test_engine_scripted.py`, `test_orchestrator_call.py`).
 - `tests/fixtures/executables/index.json` pins the hash, the `fsm_id` and the digest of every FSM of `strategies/` (`tests/test_fsm_llm/test_executables_corpus.py`). After an edit of a `body.fsm` run `.venv/bin/python -m tests.executables_corpus --write` and review the diff.
 - `test_classifier_intents.py` holds `classifier.json` equal to its derivation; regenerate with `.venv/bin/python -m tests.test_fsm_llm_reasoning.classifier_file --write`.
-- `test_strategy_files.py` holds the `handler_only_keys` of the orchestrator equal to `ORCHESTRATOR_HANDLER_ONLY_KEYS`; `test_strategy_scopes.py` checks the read scopes against the instruction text.
+- `test_orchestrator_call.py` pins the `handler_only_keys` of the orchestrator; `test_strategy_scopes.py` checks the read scopes against the instruction text.
 - Check one file: `.venv/bin/fsm-llm-validate --fsm src/fsm_llm/reasoning/strategies/<name>.json`.

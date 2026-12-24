@@ -10,7 +10,11 @@ from pathlib import Path
 import pytest
 
 from fsm_llm.agents import ToolRegistry, tool
-from fsm_llm.agents.python_tools import PythonToolLoader, PythonToolLoadReport
+from fsm_llm.agents.python_tools import (
+    PythonToolDefinition,
+    PythonToolLoader,
+    PythonToolLoadReport,
+)
 
 _MODULE_BOTH_SOURCES = textwrap.dedent(
     """
@@ -208,7 +212,11 @@ def test_to_tool_registry_fills_an_empty_caller_registry() -> None:
         """Echo."""
         return text
 
-    tools = PythonToolLoader.from_functions(tool(echo))
+    tools = [
+        PythonToolDefinition._from_tool_definition(
+            tool(echo)._tool_definition, "general"
+        )
+    ]
     registry = ToolRegistry()
     assert PythonToolLoader.to_tool_registry(tools, registry=registry) is registry
     assert len(registry) == 1

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -32,7 +32,7 @@ from fsm_llm.llm import LLMInterface, resolve_model
 from fsm_llm.simulation.driver import play
 from fsm_llm.simulation.stats import pass_rate
 
-from .config import EvalConfig, load_config, merge_config
+from .config import EvalConfig, merge_config
 from .constants import (
     CASES_EVALUATOR_NAME,
     INJECTED_MODEL_LABEL,
@@ -556,48 +556,6 @@ def run_cases(
     )
     write_case_report(report, config, dataset)
     return report
-
-
-def run_dataset(
-    path: str | Path,
-    *,
-    config: EvalConfig | Mapping[str, Any] | str | Path | None = None,
-    llm_interface_factory: LLMInterfaceFactory | None = None,
-    checks: Sequence[TrialCheck] = (),
-    progress: TrialProgressCallback | None = None,
-    **overrides: Any,
-) -> CaseReport:
-    """Load a dataset, run it, write the reports, and return them: one call.
-
-    The Python counterpart of ``fsm-llm-eval run``. Settings layer like the
-    CLI: defaults < the dataset's embedded ``config`` < ``config`` (a JSON file
-    path, a mapping, or an ``EvalConfig`` whose explicitly set fields count) <
-    ``overrides`` (``EvalConfig`` field names, e.g. ``trials=5``). Raises
-    ``EvalDatasetError``/``EvalConfigError`` for a bad dataset or setting and
-    ``EvalError`` when no run directory can be created. Without a factory a
-    missing model raises ``ModelNotConfiguredError`` before a run directory is
-    created.
-    """
-    cases, embedded = load_cases(path)
-    if isinstance(config, EvalConfig):
-        layer: Mapping[str, Any] | None = config.model_dump(exclude_unset=True)
-    elif isinstance(config, (str, Path)):
-        layer = load_config(config)
-    else:
-        layer = config
-    merged = merge_config(embedded, layer, overrides)
-    run_dir = create_run_dir(
-        merged, _run_model_label(merged, llm_interface_factory), path
-    )
-    return run_cases(
-        cases,
-        merged,
-        run_dir,
-        llm_interface_factory=llm_interface_factory,
-        progress=progress,
-        dataset=path,
-        checks=checks,
-    )
 
 
 def _dataset_dir(dataset: str | Path) -> Path:

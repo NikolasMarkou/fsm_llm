@@ -2,7 +2,7 @@
 (live finding D6).
 
 The harness pipes one script per interactive example. A script that does not
-match what the example asks for fails quietly: ``react_hitl_combined`` was sent
+match what the example asks for fails quietly: an example was sent
 ``"Search for weather in Paris\\ny\\n..."``; the task never called a gated tool, no
 approval was asked, and the ``y`` ran as a second task. The scan is static
 (AST over the example source, read only).
@@ -81,7 +81,6 @@ _LOOPS = [n for n in _NAMES if n not in _BUILDER]
 # agent calls a gated tool.
 _GATED = {
     "agents/hitl_approval": r"\bsend\b.*\bemail\b",
-    "agents/react_hitl_combined": r"\bpublish\b|\barchive\b",
 }
 
 

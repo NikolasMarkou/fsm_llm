@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import time
 from collections.abc import Callable, Iterable
 from itertools import count
@@ -16,7 +17,6 @@ from typing import Any
 
 from fsm_llm import API
 from fsm_llm.agents.definitions import config_for_interface
-from fsm_llm.agents.outcome import reject_misplaced_kwargs
 from fsm_llm.aio import aoffload
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import LLMResponseError, RunBudgetExceededError
@@ -32,6 +32,7 @@ from fsm_llm.engine.executables import (
     bases_lookup,
     default_registry,
 )
+from fsm_llm.llm import LLMInterface
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
 from fsm_llm.meta.builders.executables import Target, agent_bases, workflow_targets
@@ -63,6 +64,7 @@ from fsm_llm.meta.prompts import (
     build_welcome_message,
     repair_turn,
 )
+from fsm_llm.runtime import EventLog
 from fsm_llm.tools import READ_ONLY_ANNOTATIONS, ToolDefinition, ToolRegistry
 
 from .hints import _normalize_message, is_build_trigger
@@ -128,41 +130,6 @@ def _presentation(data: dict[str, Any]) -> str:
     return f"The build stands, with these warnings:\n{lines}" if warnings else ""
 
 
-# An ``Agent`` keyword the meta-builder does not read is refused by name at the constructor, never passed to ``api_kwargs``; the lists are no whitelist (``seed``, ``caching``, ``llm_interface`` pass).
-_CONFIG_OWNED = ("model", "temperature", "max_tokens", "timeout_seconds")
-_UNREAD = (
-    "max_iterations",
-    "instructions",
-    "enable_prompt_cache",
-    "max_history_size",
-    "output_schema",
-    "reflect_every_n",
-    "auto_summarize_after",
-    "verification_fn",
-    "force_final_tool",
-)
-
-
-def _refuse_keywords(name: str, api_kwargs: dict[str, Any]) -> None:
-    """Raise ``TypeError`` naming a keyword the meta-builder cannot take (see the comment above).
-
-    The misplaced HITL and tool keywords are refused by the shared ``reject_misplaced_kwargs``
-    after this check.
-    """
-    owned = [k for k in _CONFIG_OWNED if k in api_kwargs]
-    if owned:
-        raise TypeError(
-            f"{name} does not accept {owned} as keyword arguments; set them on "
-            f"MetaBuilderConfig instead, e.g. {name}(config=MetaBuilderConfig({owned[0]}=...))"
-        )
-    unread = [k for k in _UNREAD if k in api_kwargs]
-    if unread:
-        raise TypeError(
-            f"{name} does not accept {unread}: the meta-builder does not read "
-            f"{'it' if len(unread) == 1 else 'them'} and it would reach the provider unchecked"
-        )
-
-
 class MetaBuilderAgent:
     """Meta-builder: collect the requirements of the caller's artifact type, then build.
 
@@ -177,10 +144,8 @@ class MetaBuilderAgent:
             response = agent.send(input("> "))
         result = agent.get_result()
 
-    ``api_kwargs`` go to the core ``API`` (``llm_interface=`` injects the interface every
-    model call goes through). ``model``, ``temperature``, ``max_tokens`` and
-    ``timeout_seconds`` belong on ``MetaBuilderConfig``, and the settings of an ``Agent``
-    it never reads are not accepted: each raises ``TypeError`` naming it.
+    ``llm_interface`` is the interface every model call goes through and ``event_log`` the
+    log of the session's ``API``. The model and its settings belong on ``MetaBuilderConfig``.
     """
 
     def __init__(
@@ -190,25 +155,21 @@ class MetaBuilderAgent:
         registry: ExecutableRegistry | None = None,
         allow_executables: Iterable[str] = (),
         roles: RoleFacts | None = None,
-        **api_kwargs: Any,
+        llm_interface: LLMInterface | None = None,
+        event_log: EventLog | str | os.PathLike[str] | None = None,
     ) -> None:
-        _refuse_keywords(type(self).__name__, api_kwargs)
-        reject_misplaced_kwargs(type(self).__name__, api_kwargs)
-        if api_kwargs.get("context") is not None:  # no step seam to honour it
-            raise TypeError(
-                "MetaBuilderAgent does not accept context= (not a RunContext run)"
-            )
         if config is not None and not isinstance(config, MetaBuilderConfig):
             raise TypeError(
                 f"MetaBuilderAgent(config=) takes a MetaBuilderConfig, got "
                 f"{type(config).__name__}: the settings of an Agent are not its settings"
             )
         self.meta_config = (
-            config_for_interface(MetaBuilderConfig, api_kwargs.get("llm_interface"))
+            config_for_interface(MetaBuilderConfig, llm_interface)
             if config is None
             else config
         )
-        self._api_kwargs = api_kwargs
+        self._llm_interface = llm_interface
+        self._event_log = event_log
         self.stage_hook: Callable[[int, int], None] | None = None
         # The executables a workflow step may run and the patterns an agent may extend come from
         # this registry (the built-ins when none is given, loaded on the first workflow or agent
@@ -607,7 +568,6 @@ class MetaBuilderAgent:
                 is_valid=False,
                 validation_errors=["Builder was not initialized"],
                 conversation_turns=self._turn_count,
-                final_context={},
             )
         errors = list(data.get(_K.VALIDATION_ERRORS) or [])
         # The judge writes the warnings of the check into ``build_progress`` (a public
@@ -629,13 +589,6 @@ class MetaBuilderAgent:
             repair_rounds_used=int(progress.get("repair_rounds_used", 0)),
             repair_seconds=float(progress.get("repair_seconds", 0.0)),
             conversation_turns=self._turn_count,
-            final_context={
-                "artifact_json": artifact,
-                "artifact_type": artifact_type.value,
-                "is_valid": valid,
-                "validation_errors": errors,
-                "validation_warnings": warnings,
-            },
         )
 
     # -- the document and its primitives ---------------------------------------
@@ -676,9 +629,9 @@ class MetaBuilderAgent:
         # settings beside it, so the config timeout applies only to the
         # interface core builds.
         api_kwargs: dict[str, Any] = (
-            dict(self._api_kwargs)
-            if self._api_kwargs.get("llm_interface") is not None
-            else {"timeout": self.meta_config.timeout_seconds, **self._api_kwargs}
+            {"timeout": self.meta_config.timeout_seconds}
+            if self._llm_interface is None
+            else {"llm_interface": self._llm_interface}
         )
         tools = ToolRegistry()
         for name, body, description, properties in (
@@ -718,6 +671,7 @@ class MetaBuilderAgent:
         return API.from_definition(
             build_meta_builder_fsm(),
             tools=tools,
+            event_log=self._event_log,
             **llm_settings_for(
                 api_kwargs,
                 model=self.meta_config.model,

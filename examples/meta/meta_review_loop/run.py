@@ -30,13 +30,9 @@ load_dotenv()
 def main():
     # Import the agents extra lazily so a missing install yields a friendly
     # message (matching the build_* meta examples) instead of an import traceback.
-    try:
-        from fsm_llm.agents import Agent
-        from fsm_llm.meta import MetaBuilderAgent
-        from fsm_llm.meta.definitions import MetaBuilderConfig
-    except ImportError:
-        print('This example requires the agents extra: pip install "llm-fsm[agents]"')
-        return
+    from fsm_llm.agents import Agent
+    from fsm_llm.meta import MetaBuilderAgent
+    from fsm_llm.meta.definitions import MetaBuilderConfig
 
     model = os.environ.get("LLM_MODEL")
     if not (model or "").strip():

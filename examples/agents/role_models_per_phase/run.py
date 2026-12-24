@@ -39,17 +39,17 @@ MESSAGES = [
 ]
 
 
-def connection(model: str, api_key: str | None):
+def connection(model: str):
     """A factory: the interface is built the first time a role uses the connection."""
-    return lambda: LiteLLMInterface(model=model, api_key=api_key, temperature=0.7)
+    return lambda: LiteLLMInterface(model=model, temperature=0.7)
 
 
-def build_catalog(model: str, strong_model: str, api_key: str | None) -> RoleCatalog:
+def build_catalog(model: str, strong_model: str) -> RoleCatalog:
     """The host side of the roles: the names `cheap` and `strong` become interfaces."""
     return RoleCatalog(
         {
-            "cheap": connection(model, api_key),
-            "strong": connection(strong_model, api_key),
+            "cheap": connection(model),
+            "strong": connection(strong_model),
         }
     )
 
@@ -63,17 +63,11 @@ def main():
         )
     # The strong model is optional and falls back to the one model the caller set.
     strong_model = (os.environ.get("LLM_MODEL_STRONG") or "").strip() or model
-    api_key = os.environ.get("OPENAI_API_KEY")
-    if not api_key and "ollama" not in model.lower():
-        print("Please set your OPENAI_API_KEY environment variable")
-        print("Example: export OPENAI_API_KEY=your-api-key-here")
-        print("Or use Ollama: export LLM_MODEL=ollama_chat/<your-model>")
-        return
 
     current_dir = os.path.dirname(os.path.abspath(__file__))
     fsm_path = os.path.join(current_dir, "fsm.json")
 
-    catalog = build_catalog(model, strong_model, api_key)
+    catalog = build_catalog(model, strong_model)
 
     def calls() -> dict[str, int]:
         return {
@@ -87,9 +81,7 @@ def main():
     print(f"strong connection: {strong_model}")
 
     try:
-        fsm = API.from_file(
-            path=fsm_path, model=model, api_key=api_key, temperature=0.7, roles=catalog
-        )
+        fsm = API.from_file(path=fsm_path, model=model, temperature=0.7, roles=catalog)
 
         before = calls()
 

@@ -21,9 +21,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _EXAMPLES = _ROOT / "examples"
 _BONSAI = "bonsai"
 _META = [
-    "build_agent",
     "build_fsm",
-    "build_workflow",
     "meta_from_spec",
     "meta_review_loop",
 ]

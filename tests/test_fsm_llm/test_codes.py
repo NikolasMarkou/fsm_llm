@@ -47,14 +47,12 @@ class TestMembers:
             "FAILED",
             "ABORTED",
             "RUNNING",
-            "ABSTAINED",
         ]
         assert [m.value for m in Status] == [
             "ok",
             "failed",
             "aborted",
             "running",
-            "abstained",
         ]
 
     def test_reason_values(self):
@@ -126,8 +124,6 @@ class TestMembers:
             "invalid_args",
             "execution_failed",
             "timeout",
-            "denied",
-            "sandbox_violation",
         ]
         assert ToolErrorCode.from_string("timeout") is ToolErrorCode.TIMEOUT
         with pytest.raises(ValueError, match="tool error code"):

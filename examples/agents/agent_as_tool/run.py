@@ -2,7 +2,7 @@
 Agent-as-Tool Example -- Nested Agent Composition
 ==================================================
 
-Demonstrates register_agent() to wrap one agent as a tool
+Demonstrates ToolRegistry.register_agent() to wrap one agent as a tool
 callable by another agent, enabling hierarchical agent composition.
 
 Run:
@@ -14,7 +14,6 @@ import os
 import sys
 
 from fsm_llm.agents import Agent, ToolRegistry, tool
-from fsm_llm.agents.tools import register_agent
 
 
 @tool
@@ -50,11 +49,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
-        return
 
     # Create a specialist "research agent" with weather/events tools
     research_registry = ToolRegistry()
@@ -67,8 +61,7 @@ def main():
 
     # Create the main agent's registry and register the research agent as a tool
     main_registry = ToolRegistry()
-    register_agent(
-        main_registry,
+    main_registry.register_agent(
         research_agent,
         name="city_research",
         description="Research a city -- gets weather, events, and local info. Pass the city name as the task.",

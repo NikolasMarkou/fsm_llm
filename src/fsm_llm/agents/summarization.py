@@ -13,8 +13,6 @@ from typing import Any
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.tools import smart_truncate
 
-SummarizeFn = Callable[[list[str]], str]
-
 
 def _default_summary(entries: list[str]) -> str:
     """Deterministic condensation: join, then structure-aware truncation."""
@@ -24,28 +22,16 @@ def _default_summary(entries: list[str]) -> str:
 
 def make_observation_summarizer(
     threshold: int,
-    keep_last: int | None = None,
-    summarize_fn: SummarizeFn | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Build the function that condenses old observations: ``f(context) -> updates``.
 
-    When ``len(observations) > threshold``, all but the most recent *keep_last* entries
-    (default ``max(1, threshold // 2)``) are replaced by one summary entry made by
-    *summarize_fn* (default: deterministic truncation). Raises ``ValueError`` for
-    ``threshold < 1``, ``keep_last < 0`` or ``keep_last >= threshold``.
+    When ``len(observations) > threshold``, all but the most recent
+    ``max(1, threshold // 2)`` entries are replaced by one summary entry. Raises
+    ``ValueError`` for ``threshold < 1``.
     """
     if threshold < 1:
         raise ValueError("threshold must be >= 1")
-    if keep_last is not None and keep_last < 0:
-        raise ValueError("keep_last must be >= 0")  # a negative slice inverts head/tail
-    if keep_last is not None and keep_last >= threshold:
-        raise ValueError("keep_last must be < threshold")
-    keep = (
-        keep_last
-        if keep_last is not None
-        else min(max(1, threshold // 2), threshold - 1)
-    )
-    summarize = summarize_fn or _default_summary
+    keep = min(max(1, threshold // 2), threshold - 1)
 
     def summarizer(context: dict[str, Any]) -> dict[str, Any]:
         obs = context.get(ContextKeys.OBSERVATIONS)
@@ -55,7 +41,7 @@ def make_observation_summarizer(
         tail = obs[-keep:] if keep else []
         if not head:
             return {}
-        summary = summarize(head)
+        summary = _default_summary(head)
         new_obs = [f"[Summary of {len(head)} earlier steps] {summary}", *tail]
         return {
             ContextKeys.OBSERVATIONS: new_obs,

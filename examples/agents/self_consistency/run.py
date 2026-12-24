@@ -29,13 +29,6 @@ def main() -> None:
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Please set your OPENAI_API_KEY environment variable")
-        print("Example: export OPENAI_API_KEY=your-api-key-here")
-        print("Or use Ollama: export LLM_MODEL=ollama_chat/qwen3.5:9b")
-        return
 
     # Create Self-Consistency agent with 5 samples
     agent = Agent(

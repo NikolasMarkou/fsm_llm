@@ -100,7 +100,7 @@ Expressions, seams and libraries:
 - Expansion: `ExpansionError` (`FSMError` and `ValueError`, with a `code`) for a template, a plain `ValueError` for a derived form.
 - Executables: `ExecutableError`, with `ExecutableDocumentError` (`.problems`) and `InstantiationError` (both also `ValueError`), then `TemplateExpansionError` and `InstanceIdentityMismatchError` under the latter. `PatternBodyError` (`FSMError` and `ValueError`) and its subclass `PresetError`. `JsonPatchError` carries a `code` and applies nothing.
 - Libraries: `LibraryError(code)` (also a `ValueError`), under the root `LibraryFailure` it shares with `fsm_llm.synthesis.LibraryError`, a different class.
-- Names: `NameCollisionError`, `NameNotFoundError`, `RegistryFrozenError`, all `NameRegistryError(FSMError)`.
+- Names: `NameCollisionError`, `NameNotFoundError`, both `NameRegistryError(FSMError)`.
 
 ## Testing
 

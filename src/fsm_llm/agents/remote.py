@@ -399,16 +399,6 @@ class RemoteAgentTool:
             response.raise_for_status()
             return self._answer(response.json())
 
-    async def ainvoke(self, task: str, context: dict[str, Any] | None = None) -> str:
-        """The async twin of ``invoke``."""
-        _require_httpx()
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(
-                f"{self._url}/invoke", **self._post_args(task, context)
-            )
-            response.raise_for_status()
-            return self._answer(response.json())
-
     def to_tool_definition(self) -> ToolDefinition:
         """A ``ToolDefinition`` that calls this remote agent; it takes one ``task``."""
 
@@ -434,13 +424,3 @@ class RemoteAgentTool:
     def url(self) -> str:
         """Return the remote agent URL."""
         return self._url
-
-    def health_check(self) -> bool:
-        """Check if the remote agent is healthy."""
-        _require_httpx()
-        try:
-            with httpx.Client(timeout=5.0) as client:
-                response = client.get(f"{self._url}/health")
-                return response.status_code == 200
-        except Exception:
-            return False

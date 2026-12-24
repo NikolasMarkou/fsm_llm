@@ -29,7 +29,6 @@ from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
 from fsm_llm.reasoning import solving
 from fsm_llm.reasoning.constants import (
-    ORCHESTRATOR_HANDLER_ONLY_KEYS,
     ContextKeys,
     Defaults,
     OrchestratorStates,
@@ -117,7 +116,19 @@ class TestTheOrchestratorFile:
         listed = load_fsm("orchestrator")["handler_only_keys"]
         assert ContextKeys.CLASSIFIED_PROBLEM_TYPE in listed
         assert "reasoning_push_pending" not in listed
-        assert listed == list(ORCHESTRATOR_HANDLER_ONLY_KEYS)
+        # a model reply can never open the validation gate or pick the strategy
+        assert listed == [
+            "validation_result",
+            "validation_checks",
+            "max_retries_reached",
+            "retry_count",
+            "solution_confidence",
+            "reasoning_type_selected",
+            "classified_problem_type",
+            "calculation_result",
+            "calculation_error_details",
+            "preferred_reasoning_type",
+        ]
 
     def test_the_rejected_solution_is_cleared_when_the_strategy_runs_again(
         self,

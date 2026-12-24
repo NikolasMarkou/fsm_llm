@@ -20,7 +20,7 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import RUN_OUTPUT_KEYS, ContextKeys
-from fsm_llm.agents.outcome import pattern_run_output_keys, run_owned_keys
+from fsm_llm.agents.outcome import run_owned_keys
 from fsm_llm.core.definitions import (
     AgentError,
     DataExtractionResponse,
@@ -275,10 +275,8 @@ class TestNoAgentCallerSetsARunOwnedKey:
         assert set(_RUN_OWNED) == set(RUN_OUTPUT_KEYS) == set(run_owned_keys())
 
     def test_a_pattern_adds_its_own_keys(self):
-        owned = run_owned_keys(pattern_run_output_keys(_maker_checker_agent()))
-        assert owned == RUN_OUTPUT_KEYS | pattern_run_output_keys(
-            _maker_checker_agent()
-        )
+        owned = run_owned_keys(_maker_checker_agent()._run_output_keys)
+        assert owned == RUN_OUTPUT_KEYS | _maker_checker_agent()._run_output_keys
         assert ContextKeys.DRAFT_OUTPUT in owned
 
 
@@ -754,13 +752,9 @@ class TestPatternRunOutputsUnforgeable:
             {**_MC_FORGERY, "domain": "legal", "_sensitive": True},
             side=InputSide.IN_PROCESS,
             source="test",
-            owned=run_owned_keys(pattern_run_output_keys(_maker_checker_agent())),
+            owned=run_owned_keys(_maker_checker_agent()._run_output_keys),
         )
         assert kept == {"domain": "legal", "_sensitive": True}
-
-    def test_non_agent_has_no_pattern_keys(self):
-        assert pattern_run_output_keys(object()) == frozenset()
-        assert pattern_run_output_keys(Agent) == frozenset()
 
 
 def _security_review_fixes_safe_registry() -> ToolRegistry:
@@ -848,8 +842,6 @@ class TestFlaggedToolsFailClosed:
 _HITL_NAMES = [
     "approval_policy",
     "approval_callback",
-    "on_escalation",
-    "confidence_threshold",
     "approval_timeout",
 ]
 

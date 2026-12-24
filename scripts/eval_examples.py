@@ -119,16 +119,13 @@ EXAMPLE_TIMEOUTS: dict[str, int] = {
     "agents/concurrent_react": 240,
     "agents/agent_as_tool": 360,
     "agents/structured_output": 240,
-    "agents/react_hitl_combined": 240,
     "agents/skill_loader": 240,
     "agents/orchestrator_specialist": 360,
     "agents/hierarchical_orchestrator": 360,
     "agents/pipeline_review": 360,
     "agents/react_structured_pipeline": 360,
     "agents/multi_debate_panel": 360,
-    "agents/agent_memory_chain": 360,
     "agents/eval_opt_structured": 360,
-    "agents/architecture_review": 360,
     # classifies every message: the 10 scripted messages make 26 to 36 model calls (11 replies,
     # 10 classifications, 5 to 15 field extractions); at the old 6.7 s per call (EVALUATE.md,
     # 100.6 s for 15 calls) the worst case is about 241 s, and 1.5 times that is about 362 s
@@ -137,8 +134,6 @@ EXAMPLE_TIMEOUTS: dict[str, int] = {
     "meta/meta_review_loop": 240,
     "meta/meta_from_spec": 240,
     "meta/build_fsm": 240,
-    "meta/build_agent": 240,
-    "meta/build_workflow": 240,
     "workflows/workflow_agent_loop": 360,
     "workflows/loan_processing": 300,
     "workflows/release_management": 360,
@@ -172,10 +167,8 @@ EXAMPLE_INPUTS: dict[str, str] = {
     # gated tool would turn the "y" into a second task. It names the tool: the
     # default model skipped the gated tool on "... and publish a summary report"
     # (3 of 3 live runs, live-runs-3 D2) and claimed the publication in prose.
-    "agents/react_hitl_combined": "Use the publish_report tool to publish a one-paragraph summary of recent AI papers\ny\nquit\n",
     "agents/classified_dispatch": "Search for information about climate change\nquit\n",
     "agents/classified_tools": "Calculate the sum of 15, 23, and 100\nquit\n",
-    "agents/full_pipeline": "Look up the latest news about AI\nquit\n",
     "agents/hierarchical_tools": "What is 15 times 23?\nquit\n",
     "agents/reasoning_stacking": "What is the square root of 144?\nquit\n",
     # reasoning
@@ -183,8 +176,6 @@ EXAMPLE_INPUTS: dict[str, str] = {
     # meta: run_interactive reads until EOF and sends every line to the builder, so
     # no "quit" line (it would cost one more model call)
     "meta/build_fsm": "Build a simple greeting bot\nyes\n",
-    "meta/build_workflow": "Build a workflow for order processing with validation payment and fulfillment\nyes\n",
-    "meta/build_agent": "Build a research agent that can search the web and summarize using ReAct pattern\nyes\n",
 }
 
 

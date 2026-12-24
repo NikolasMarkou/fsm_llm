@@ -766,7 +766,7 @@ def _maximal_fsm_data():
                     "done": {"description": "The name is known."},
                     "confidence_threshold": 0.7,
                 },
-                "context_scope": {"read_keys": ["name"], "write_keys": ["name"]},
+                "context_scope": {"read_keys": ["name"]},
             },
             # A completion state: anchors
             # LLMStateConfig; reached from `start` on a second edge.

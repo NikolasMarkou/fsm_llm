@@ -14,8 +14,8 @@ from fsm_llm.reasoning.strategy_files import (
     STRATEGY_ORDER,
     load_document,
     load_fsm,
-    strategy_facts,
 )
+from tests.executables_corpus import strategy_facts
 
 from .test_executables import _llm, _registry
 

@@ -26,7 +26,6 @@ from fsm_llm.eval import (
     load_cases,
     run_case_trial,
     run_cases,
-    run_dataset,
 )
 from fsm_llm.eval import __main__ as cli
 from fsm_llm.eval import cases as cases_mod
@@ -315,13 +314,6 @@ class TestChecksHook:
         assert result.error == "ValueError: bad check"
 
 
-class TestRunDataset:
-    def test_unknown_override_is_a_config_error(self, tmp_path: Path):
-        dataset = _write(tmp_path / "d.json", [_case().model_dump()])
-        with pytest.raises(EvalConfigError):
-            run_dataset(dataset, trails=2)
-
-
 class TestRunsNeedNoModelWithAFactory:
     """Review gate 1, concern 2: an injected factory needs no ``LLM_MODEL``."""
 
@@ -339,18 +331,6 @@ class TestRunsNeedNoModelWithAFactory:
             run_cases([_case()], EvalConfig(trials=1, workers=1), tmp_path)
         assert _CapturingAPI.seen == []
         assert list(tmp_path.iterdir()) == []
-
-    def test_run_dataset_without_a_factory_or_a_model_raises_before_a_directory(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setattr(cases_mod, "API", _CapturingAPI)
-        _CapturingAPI.seen = []
-        dataset = _write(tmp_path / "d.json", [_case().model_dump()])
-        out = tmp_path / "out"
-        with pytest.raises(ModelNotConfiguredError):
-            run_dataset(dataset, output_root=str(out), trials=1)
-        assert _CapturingAPI.seen == []
-        assert not out.exists()
 
 
 class _CapturingAPI:

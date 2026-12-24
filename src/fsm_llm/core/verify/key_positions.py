@@ -28,7 +28,6 @@ class Position(str, Enum):
     CLASSIFICATION_CONTEXT = "classification_extractions.context_keys"
     REQUIRED = "required_context_keys"
     SCOPE_READ = "context_scope.read_keys"
-    SCOPE_WRITE = "context_scope.write_keys"
     CONVERSATION_RESULT = "conversation.result_key"
     LLM_RESULT = "llm.result_key"
     CLEAR = "clear"
@@ -164,7 +163,6 @@ def key_uses(state: Mapping[str, Any], reads: ExpressionReader) -> Iterator[KeyU
     )
     scope = _mapping(state.get("context_scope"))
     yield from _named(Position.SCOPE_READ, scope.get("read_keys"))
-    yield from _named(Position.SCOPE_WRITE, scope.get("write_keys"))
     yield from _form_results(state)
     yield from _named(Position.CLEAR, state.get("clear"))
     for key, expression in _mapping(state.get("set")).items():

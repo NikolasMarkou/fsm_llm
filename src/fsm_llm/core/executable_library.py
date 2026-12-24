@@ -10,7 +10,7 @@ runs. A file edited by hand after the save is operator input at load.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -91,13 +91,12 @@ def save_executable(
     *,
     allow: Mapping[str, Collection[str]] | None,
     bases: Any = None,
-    resolver: Callable[[str, str], bool] | None = None,
     reserved: Iterable[str] = (),
     overwrite: bool = False,
 ) -> SaveResult:
     """Check ``doc`` as a model's document and store it under ``name``.
 
-    ``allow``, ``bases`` and ``resolver`` are those of
+    ``allow`` and ``bases`` are those of
     ``load_executable(origin="model")`` (a preset needs ``bases``). The ``id`` is
     set to the name by code. A name equal in any letter case to an id in
     ``reserved`` is ``LibraryError`` ``bad_name``. Any error of
@@ -109,7 +108,7 @@ def save_executable(
     if not isinstance(doc, dict):
         raise LibraryError("the executable must be a JSON object", code="invalid")
     doc = {**doc, "id": path.stem}
-    report = check_executable(doc, allow=allow, bases=bases, resolver=resolver)
+    report = check_executable(doc, allow=allow, bases=bases)
     text = _checked_text("the executable", report.errors, doc)
     _create(path, text, overwrite, "an executable")
     return SaveResult(path, path.stem, report.warnings)
@@ -118,7 +117,6 @@ def save_executable(
 def _row(
     path: Path,
     bases: Any,
-    resolver: Callable[[str, str], bool] | None,
 ) -> dict[str, Any]:
     row: dict[str, Any] = {
         "name": path.stem,
@@ -134,7 +132,7 @@ def _row(
     row["kind"] = safe_text(adapter_label(data) or "", 40)
     if isinstance(data.get("description"), str):
         row["description"] = safe_text(data["description"], _DESCRIPTION_CHARS)
-    report = check_executable(data, bases=bases, resolver=resolver, origin="operator")
+    report = check_executable(data, bases=bases, origin="operator")
     row["valid"] = report.is_valid
     return row
 
@@ -143,10 +141,9 @@ def list_executables(
     root: str | os.PathLike[str],
     *,
     bases: Any = None,
-    resolver: Callable[[str, str], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """The stored executables as ``{name, kind, valid, mtime, description}`` rows, by name.
 
     ``valid`` is "loads as an operator document" (no allow-list).
     """
-    return [_row(p, bases, resolver) for p in _entries(root, _SUBDIR)]
+    return [_row(p, bases) for p in _entries(root, _SUBDIR)]

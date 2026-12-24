@@ -56,12 +56,6 @@ FRAMEWORK_ONLY_KEYS: tuple[str, ...] = (
 )
 
 
-# Constructor kwargs that reach an agent's `api_kwargs` only by mistake; never turn this into a whitelist: litellm passthrough and API kwargs are open-ended.
-MISPLACED_AGENT_KWARGS: frozenset[str] = frozenset(
-    {"hitl", "tools", "approval_callback"}
-)
-
-
 class ReasoningIntegrationKeys:
     """The names of the reasoning-agent integration."""
 

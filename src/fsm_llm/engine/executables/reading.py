@@ -266,14 +266,12 @@ class ReadingMixin:
             data: object,
             *,
             variables: Mapping[str, str] | None = None,
-            resolver: Callable[[str, str], bool] | None = None,
         ) -> Executable: ...
 
         def _executable_of(
             self,
             data: object,
             variables: Mapping[str, str] | None = None,
-            resolver: Callable[[str, str], bool] | None = None,
             bases: Callable[[str], ExecutableEnvelope | None] | None = None,
         ) -> Executable: ...
 

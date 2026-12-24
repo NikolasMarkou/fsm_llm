@@ -160,12 +160,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-    if not api_key and "ollama" not in model.lower():
-        print("Please set your OPENAI_API_KEY environment variable")
-        print("Example: export OPENAI_API_KEY=your-api-key-here")
-        print("Or use Ollama: export LLM_MODEL=ollama_chat/<your-model>")
-        return
 
     # Load the FSM definition from the JSON file
     current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -175,7 +169,6 @@ def main():
         # Create the book recommendation system
         recommender = BookRecommendationSystem(
             fsm_path=fsm_path,
-            api_key=api_key,
             model=model,
             temperature=0.8,  # Higher for more creativity in recommendations
         )

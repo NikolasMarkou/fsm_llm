@@ -226,7 +226,7 @@ class Pass2Mixin(_PipelineSurface):
         full context is kept. A set ``read_keys`` of the role's ``context_scope`` is
         INTERSECTED with the state's when both are set, and stands alone when only the role
         sets one. Two disjoint lists give an empty read set, never a fall back to everything:
-        a role never widens what the state hides. ``write_keys`` is not read here.
+        a role never widens what the state hides.
 
         ``context_keys`` (``None`` means no narrowing) is applied AFTER the scope, so it can
         never expose a key ``read_keys`` hides. With no scope and no ``context_keys`` the

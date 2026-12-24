@@ -29,7 +29,7 @@ from fsm_llm.agents.auto_memory_steps import (
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
 from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
-from fsm_llm.agents.outcome import pattern_run_output_keys, run_owned_keys
+from fsm_llm.agents.outcome import run_owned_keys
 from fsm_llm.agents.parallel_react_steps import BATCH_STEPS, record_batch
 from fsm_llm.agents.plan_execute_steps import (
     PLAN_RUN,
@@ -193,7 +193,7 @@ def _bind_sample(agent: Agent) -> _Body:
             scope.seed,
             side=InputSide.IN_PROCESS,
             source="self_consistency initial_context",
-            owned=run_owned_keys(pattern_run_output_keys(agent)),
+            owned=run_owned_keys(agent._run_output_keys),
         ),
         deadline=math.inf if scope.deadline is None else scope.deadline,
         timeout_seconds=agent.config.timeout_seconds,

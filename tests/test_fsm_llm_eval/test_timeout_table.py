@@ -95,7 +95,7 @@ _DEFAULTED = [b for b in _SCAN.budgets if not b.literal]
 
 class TestScanFindsTheExamples:
     def test_scan_sees_literal_and_default_budgets(self):
-        assert any(b.example == "agents/react_hitl_combined" for b in _LITERAL)
+        assert any(b.example == "agents/multi_tool_recovery" for b in _LITERAL)
         assert len(_DEFAULTED) >= 20
 
     def test_default_budget_is_the_agent_config_default(self):

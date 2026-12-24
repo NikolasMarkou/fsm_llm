@@ -25,9 +25,8 @@ Purpose: Runtime FSM synthesis: a model compiles a goal into an FSM, gates judge
 | `dryrun.py` | `analyze_dryrun` (G6a) over the real `TransitionEvaluator`, `edge_witnesses`, `fallback_witness` |
 | `simulation.py` | `run_g6b` (G6b) over a `fsm_llm.simulation.Simulator`, `SimulationReport`, `happy_path`, `checked_roles` |
 | `library.py` | `FSMLibrary`, `LibraryRecord`, `LibraryMatch`, `digest_of` |
-| `procedures.py` | `admission` (the one check before a procedure is stored or served), `lifecycle_reason`, `procedure_source` |
+| `procedures.py` | `admission` (the one check before a procedure is stored or served), `lifecycle_reason` |
 | `primitives.py`, `primitive_support.py` | `create_graph_tools`: `graph_check`, `graph_patch`, `graph_simulate`, `library_search`, `library_get`, `library_put` |
-| `results.py` | `synthesis_run_result`: the result dict as a core `RunResult` |
 | `constants.py` | Caps, lifecycle names, the untrusted labels, `RESULT_CONTEXT_KEY` |
 | `exceptions.py` | `SynthesisError`, `SynthesisRefusedError`, `LibraryError` |
 
@@ -59,7 +58,7 @@ Purpose: Runtime FSM synthesis: a model compiles a goal into an FSM, gates judge
 - A near miss is shown to the strong model as compact JSON in a code fence under the procedure label, in the user turn only; never remapped, reused, defanged or cut (too long is not shown).
 - `synthesis_record_run` counts only an `ok` or `failed` run of a value this registry handed out, once per handout. A repaired child is never trusted by a run count, only by `approve`.
 - Under `require_approval`, `admits_graph_value` lets a `call.eval` run only a graph this registry handed out.
-- `library_put` stores a `draft` unless the host switched on `approve_put` or `verified_put`; it never sets `trusted` and never skips the gates. `procedure_source` never offers a `draft` or `deprecated` record and puts no stored goal or name in a document.
+- `library_put` stores a `draft` unless the host switched on `approve_put` or `verified_put`; it never sets `trusted` and never skips the gates.
 - Library writes are atomic, mode 0600 and confined to the root, under one lock per `FSMLibrary`. A corrupt file is never overwritten. Nothing leaves `deprecated`.
 - The host result value `{status, procedure_id, version, reason}` and the status and reason strings are a wire contract: do not rename or convert them.
 - A change to the inputs or returns of a compile tool is made in `compile_primitives.py` and `documents/compile.json` together. `EXAMPLE_FSM` must keep passing `run_gates`.

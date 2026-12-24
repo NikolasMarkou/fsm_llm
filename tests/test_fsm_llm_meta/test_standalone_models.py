@@ -60,7 +60,6 @@ class TestTheModelsAreStandalone:
             "repair_rounds_used",
             "repair_seconds",
             "conversation_turns",
-            "final_context",
         }
 
 

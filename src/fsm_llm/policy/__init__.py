@@ -18,13 +18,12 @@ from .approval import (
     ApprovalPolicy,
     ApprovalRequest,
 )
-from .hitl import EscalationCallback, HumanInTheLoop
+from .hitl import HumanInTheLoop
 
 __all__ = [
     "ApprovalCallback",
     "ApprovalDeniedError",
     "ApprovalPolicy",
     "ApprovalRequest",
-    "EscalationCallback",
     "HumanInTheLoop",
 ]

@@ -100,14 +100,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    is_ollama = "ollama" in model.lower()
-
-    if not is_ollama and not os.getenv("OPENAI_API_KEY"):
-        print("Error: OPENAI_API_KEY not set. Export it or add it to your .env file.")
-        print(
-            "       Or use a local Ollama model: export LLM_MODEL='ollama_chat/qwen3.5:9b'"
-        )
-        return
 
     classifier = Classifier(
         schema,

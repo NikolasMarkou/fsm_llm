@@ -161,11 +161,10 @@ class ExecutableRegistry(ReadingMixin):
         data: object,
         *,
         variables: Mapping[str, str] | None = None,
-        resolver: Callable[[str, str], bool] | None = None,
     ) -> Executable:
         """Load and add one envelope document (``ExecutableError`` for an invalid one,
         ``ExecutableCollisionError`` for a duplicate ``(id, version)``)."""
-        return self.register(self._executable_of(data, variables, resolver))
+        return self.register(self._executable_of(data, variables))
 
     def register(self, executable: Executable) -> Executable:
         """Add a built executable under the same collision rule; returns it."""
@@ -192,13 +191,11 @@ class ExecutableRegistry(ReadingMixin):
         self,
         data: object,
         variables: Mapping[str, str] | None = None,
-        resolver: Callable[[str, str], bool] | None = None,
         bases: Callable[[str], ExecutableEnvelope | None] | None = None,
     ) -> Executable:
         envelope, report = load_executable(
             data,
             variables=variables,
-            resolver=resolver,
             bases=self._base_envelope if bases is None else bases,
         )
         if envelope is None or not report.is_valid:

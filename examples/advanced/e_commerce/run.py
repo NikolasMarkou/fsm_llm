@@ -207,8 +207,6 @@ def main() -> None:
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    if not os.getenv("OPENAI_API_KEY") and "ollama" not in model.lower():
-        sys.exit("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
 
     desks = ExecutableRegistry()
     for document in (CHECKOUT, RETURNS):

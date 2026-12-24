@@ -43,12 +43,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.getenv("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Error: OPENAI_API_KEY not set. Export it or use Ollama.")
-        print("       export LLM_MODEL='ollama_chat/qwen3.5:9b'")
-        return
 
     # ------------------------------------------------------------------
     # Test cases: each message should route to a specific state
@@ -69,9 +63,7 @@ def main():
     results = []
     for msg, expected_state in test_cases:
         # Each test case gets its own conversation (starts in 'welcome')
-        fsm = API.from_file(
-            path=FSM_PATH, model=model, api_key=api_key, temperature=0.7
-        )
+        fsm = API.from_file(path=FSM_PATH, model=model, temperature=0.7)
         conversation_id, response = fsm.start_conversation()
         print(f"Support: {response}")
         print(f"\nYou: {msg}")

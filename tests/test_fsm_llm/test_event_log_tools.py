@@ -448,8 +448,6 @@ class TestTheOutcomeCodes:
             "invalid_args",
             "execution_failed",
             "timeout",
-            "denied",
-            "sandbox_violation",
         ]
 
 

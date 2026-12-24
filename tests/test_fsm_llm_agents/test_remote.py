@@ -126,21 +126,11 @@ class TestRemoteAgentToolAuth:
         assert tool.invoke("hi") == "ok"
         assert seen[0].headers["authorization"] == f"Bearer {KEY}"
 
-    def test_ainvoke_sends_bearer(self, monkeypatch):
-        seen: list[httpx.Request] = []
-        self._patch(monkeypatch, seen)
-        tool = RemoteAgentTool(
-            url="http://agent.test", name="r", description="d", api_key=KEY
-        )
-        assert asyncio.run(tool.ainvoke("hi")) == "ok"
-        assert seen[0].headers["authorization"] == f"Bearer {KEY}"
-
     def test_no_key_sends_no_header(self, monkeypatch):
         seen: list[httpx.Request] = []
         self._patch(monkeypatch, seen)
         tool = RemoteAgentTool(url="http://agent.test", name="r", description="d")
         tool.invoke("hi")
-        asyncio.run(tool.ainvoke("hi"))
         assert all("authorization" not in r.headers for r in seen)
 
     @pytest.mark.parametrize("empty", ["", "  "])
@@ -155,20 +145,18 @@ class TestRemoteAgentToolAuth:
         """The client's header is accepted by a keyed AgentServer."""
         agent = _StubAgent()
         server = AgentServer(agent=agent, api_key=KEY)
-        transport = httpx.ASGITransport(app=server.app)
-        orig_async = httpx.AsyncClient
         monkeypatch.setattr(
             remote.httpx,
-            "AsyncClient",
-            lambda **kw: orig_async(transport=transport, **kw),
+            "Client",
+            lambda **kw: TestClient(server.app, base_url="http://agent.test"),
         )
         good = RemoteAgentTool(
             url="http://agent.test", name="r", description="d", api_key=KEY
         )
-        assert asyncio.run(good.ainvoke("hi")) == "done: hi"
+        assert good.invoke("hi") == "done: hi"
         bad = RemoteAgentTool(url="http://agent.test", name="r", description="d")
         with pytest.raises(httpx.HTTPStatusError):
-            asyncio.run(bad.ainvoke("hi"))
+            bad.invoke("hi")
         assert len(agent.calls) == 1
 
 
@@ -196,11 +184,6 @@ class TestRemoteAgentToolSuccess:
         self._patch(monkeypatch, {"answer": "gave up", "success": False})
         with pytest.raises(ToolExecutionError, match="gave up"):
             self._tool().invoke("hi")
-
-    def test_ainvoke_raises_on_success_false(self, monkeypatch):
-        self._patch(monkeypatch, {"answer": "gave up", "success": False})
-        with pytest.raises(ToolExecutionError, match="billing"):
-            asyncio.run(self._tool().ainvoke("hi"))
 
     def test_tool_definition_gives_a_failed_tool_result(self, monkeypatch):
         self._patch(monkeypatch, {"answer": "gave up", "success": False})

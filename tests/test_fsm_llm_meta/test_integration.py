@@ -6,7 +6,6 @@ Tests reachability validation and result building.
 
 from __future__ import annotations
 
-from fsm_llm.meta.builder import MetaBuilderAgent
 from fsm_llm.meta.builders.fsm import _FsmDocument
 
 # ---------------------------------------------------------------------------
@@ -58,8 +57,3 @@ class TestReachabilityValidation:
 # ---------------------------------------------------------------------------
 # Builder result has final_context
 # ---------------------------------------------------------------------------
-
-
-class TestBuildResultFinalContext:
-    def test_no_build_empty_context(self):
-        assert MetaBuilderAgent()._result_from({}).final_context == {}

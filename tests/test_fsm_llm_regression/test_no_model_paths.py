@@ -36,7 +36,7 @@ from fsm_llm.engine.executables import (
     bases_lookup,
     default_registry,
 )
-from fsm_llm.eval import ConversationCase, EvalConfig, run_cases, run_dataset
+from fsm_llm.eval import ConversationCase, EvalConfig, run_cases
 from fsm_llm.eval import __main__ as eval_cli
 from fsm_llm.llm import interface_model, resolve_model
 from fsm_llm.meta import MetaBuilderAgent
@@ -287,15 +287,6 @@ def _eval_run_cases_factory(tmp_path: Path) -> None:
     assert report.model
 
 
-def _eval_run_dataset_factory(tmp_path: Path) -> None:
-    report = run_dataset(
-        _write_dataset(tmp_path),
-        llm_interface_factory=_double,
-        output_root=str(tmp_path / "out"),
-    )
-    assert report.model
-
-
 def _reasoning_solve_injected(tmp_path: Path) -> None:
     solve("p", llm_interface=_double(), max_steps=1)
 
@@ -386,7 +377,6 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "agents: a preset agent with an injected interface": _preset_agent_injected,
     "agents: a preset agent with a named model": _preset_agent_named,
     "eval: run_cases(llm_interface_factory=)": _eval_run_cases_factory,
-    "eval: run_dataset(llm_interface_factory=)": _eval_run_dataset_factory,
     "reasoning: solve(llm_interface=)": _reasoning_solve_injected,
     "workflows: a flow of functions": _workflows_functions,
     "monitor: InstanceManager, attach_api": _monitor_construction,
@@ -510,10 +500,6 @@ def _need_eval_run_cases(tmp_path: Path) -> None:
     run_cases([case], EvalConfig(trials=1, workers=1), run_dir)
 
 
-def _need_eval_run_dataset(tmp_path: Path) -> None:
-    run_dataset(_write_dataset(tmp_path), output_root=str(tmp_path / "out"))
-
-
 def _need_monitor_launch_fsm(tmp_path: Path) -> None:
     InstanceManager().launch_fsm(fsm_json=_FSM)
 
@@ -545,7 +531,6 @@ _MODEL_REQUIRED: dict[str, Any] = {
     ),
     "synthesis: SynthesisRegistry(model=resolve_model())": _need_synthesizer_by_model,
     "eval: run_cases without a factory": _need_eval_run_cases,
-    "eval: run_dataset without a factory": _need_eval_run_dataset,
     "monitor: InstanceManager.launch_fsm": _need_monitor_launch_fsm,
     "monitor: InstanceManager.launch_agent": _need_monitor_launch_agent,
 }
@@ -567,13 +552,6 @@ class TestModelStillRequired:
         monkeypatch.setenv(ENV_LLM_MODEL, blank)
         with pytest.raises(ModelNotConfiguredError):
             _MODEL_REQUIRED[name](tmp_path)
-
-    def test_the_eval_runners_build_no_run_directory_first(
-        self, tmp_path: Path
-    ) -> None:
-        with pytest.raises(ModelNotConfiguredError):
-            _need_eval_run_dataset(tmp_path)
-        assert not (tmp_path / "out").exists()
 
 
 # ---------------------------------------------------------------------------

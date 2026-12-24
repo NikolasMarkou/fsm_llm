@@ -25,7 +25,6 @@ __all__ = [
     "NameNotFoundError",
     "NameRegistry",
     "NameRegistryError",
-    "RegistryFrozenError",
 ]
 
 T = TypeVar("T")
@@ -55,15 +54,11 @@ class NameNotFoundError(NameRegistryError):
     """``resolve`` found no object for the name."""
 
 
-class RegistryFrozenError(NameRegistryError):
-    """``register`` was called on a frozen registry."""
-
-
 class NameRegistry(Generic[T]):
     """A namespaced mapping of names to objects.
 
     When ``entry_point_group`` names a group it is read ONCE: on the first miss of
-    ``get``, ``resolve`` or ``in``, or by ``load_entry_points()`` or ``freeze()``.
+    ``get``, ``resolve`` or ``in``, or by ``load_entry_points()``.
     Each entry point registers its loaded object under its name and never
     overrides: an existing name wins and the entry is warned and skipped (silently
     when the name already holds that very object). An entry whose load fails is
@@ -73,11 +68,10 @@ class NameRegistry(Generic[T]):
     def __init__(self, namespace: str, *, entry_point_group: str | None = None) -> None:
         self._namespace = namespace
         self._group = entry_point_group
-        self._lock = threading.Lock()  # leaf: guards _objects, _names, _frozen
+        self._lock = threading.Lock()  # leaf: guards _objects and _names
         self._load_lock = threading.RLock()  # serialises the one entry-point load
         self._objects: dict[str, T] = {}
         self._names: dict[int, str] = {}  # id(object) -> name, objects are held above
-        self._frozen = False
         self._loaded = entry_point_group is None
 
     @property
@@ -85,18 +79,12 @@ class NameRegistry(Generic[T]):
         """The namespace label, for messages."""
         return self._namespace
 
-    @property
-    def frozen(self) -> bool:
-        """True after ``freeze()``."""
-        return self._frozen
-
     def register(self, name: str, obj: T, *, override: bool = False) -> None:
         """Register ``obj`` under ``name``.
 
         A taken name raises ``NameCollisionError`` unless ``override=True``, which
         replaces it. One OBJECT under a second name is refused whatever ``override``
-        says, so ``name_of`` is unambiguous. A frozen registry raises
-        ``RegistryFrozenError``. A name must be a non-blank ``str`` (``TypeError``
+        says, so ``name_of`` is unambiguous. A name must be a non-blank ``str`` (``TypeError``
         or ``ValueError`` otherwise).
         """
         if not isinstance(name, str):
@@ -104,12 +92,6 @@ class NameRegistry(Generic[T]):
         if not name.strip():
             raise ValueError("name must not be blank")
         with self._lock:
-            if self._frozen:
-                raise RegistryFrozenError(
-                    f"namespace {self._namespace!r} is frozen: cannot register {name!r}",
-                    namespace=self._namespace,
-                    name=name,
-                )
             if name in self._objects and not override:
                 raise NameCollisionError(
                     f"{name!r} is already registered in namespace {self._namespace!r}",
@@ -168,12 +150,6 @@ class NameRegistry(Generic[T]):
         """The name ``obj`` (this very object, by identity) is registered under, or ``None``."""
         with self._lock:
             return self._names.get(id(obj))
-
-    def freeze(self) -> None:
-        """Seal the registry: pending entry points load first, then ``register`` raises."""
-        self.load_entry_points()
-        with self._lock:
-            self._frozen = True
 
     def load_entry_points(self) -> None:
         """Read the entry-point group now (once; later calls and misses do nothing)."""

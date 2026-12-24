@@ -4,7 +4,7 @@ FSM-LLM Eval
 
 Dataset cases: scripted conversations against an FSM, or single runs of an
 executable, checked against declared expectations over repeated trials (CLI
-``fsm-llm-eval run``, Python ``run_dataset``).
+``fsm-llm-eval run``, Python ``load_cases`` and ``run_cases``).
 
 Import it as ``from fsm_llm import eval as fsm_eval`` or import names directly
 (``from fsm_llm.eval import wilson_ci``) to avoid shadowing the builtin.
@@ -25,7 +25,6 @@ from .cases import (
     load_cases,
     run_case_trial,
     run_cases,
-    run_dataset,
     write_case_report,
 )
 from .config import EvalConfig, load_config, merge_config
@@ -62,7 +61,6 @@ __all__ = [
     "pass_rate",
     "run_case_trial",
     "run_cases",
-    "run_dataset",
     "utc_now",
     "wilson_ci",
     "write_case_report",

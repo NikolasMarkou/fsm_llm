@@ -164,15 +164,3 @@ def refuse_execute_without_gated(tools: Any) -> None:
     raise AgentError(
         ErrorMessages.EXECUTE_WITHOUT_GATED.format(registry=type(tools).__name__)
     )
-
-
-def register_agent(
-    registry: ToolRegistry,
-    agent: Any,
-    name: str,
-    description: str,
-    *,
-    replace: bool = False,
-) -> ToolRegistry:
-    """Register *agent* as a tool through ``registry.register_agent``."""
-    return registry.register_agent(agent, name, description, replace=replace)

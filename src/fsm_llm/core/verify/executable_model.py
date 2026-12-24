@@ -219,7 +219,6 @@ _V7_NAMED_POSITIONS = frozenset(
         Position.CLASSIFICATION_CONTEXT,
         Position.REQUIRED,
         Position.SCOPE_READ,
-        Position.SCOPE_WRITE,
         Position.CONVERSATION_RESULT,
         Position.LLM_RESULT,
         Position.CALL_RESULT,

@@ -35,13 +35,8 @@ def main():
     print("Meta-Builder: Programmatic FSM from Spec")
     print("=" * 60)
 
-    try:
-        from fsm_llm.meta import MetaBuilderAgent
-        from fsm_llm.meta.definitions import MetaBuilderConfig
-    except ImportError:
-        print("Error: fsm_llm.agents not installed.")
-        print("Install with: pip install -e '.[agents]'")
-        return
+    from fsm_llm.meta import MetaBuilderAgent
+    from fsm_llm.meta.definitions import MetaBuilderConfig
 
     config = MetaBuilderConfig(model=model, temperature=0.5)
 

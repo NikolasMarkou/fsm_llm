@@ -247,10 +247,6 @@ class Classifier:
         raw = await self._acall_llm(user_message, multi_intent=True, context=context)
         return self._parse_multi(raw)
 
-    def is_low_confidence(self, result: ClassificationResult) -> bool:
-        """Check if a result falls below the schema's confidence threshold."""
-        return result.confidence < self.schema.confidence_threshold
-
     # ----------------------------------------------------------
     # LLM Communication
     # ----------------------------------------------------------

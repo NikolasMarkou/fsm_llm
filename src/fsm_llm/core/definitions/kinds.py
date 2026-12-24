@@ -63,10 +63,6 @@ class ContextScope(BaseModel):
             "user-visible context"
         ),
     )
-    write_keys: list[str] | None = Field(
-        default=None,
-        description="Keys this state is expected to produce (advisory, not enforced)",
-    )
 
 
 #: The framework names no result, `set`, `clear` or model-written key may use: the one set the

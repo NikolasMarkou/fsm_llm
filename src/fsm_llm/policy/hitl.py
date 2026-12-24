@@ -2,13 +2,12 @@
 Human-in-the-Loop (HITL) manager of the policy layer.
 
 ``HumanInTheLoop`` says whether a tool call needs approval, asks the host's
-approver and escalates. It holds no grant and stores no answer: a grant bound to
+approver. It holds no grant and stores no answer: a grant bound to
 one call is made by the engine. This module knows nothing about an agent run.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
@@ -29,13 +28,11 @@ from .approval import (
     ApprovalPolicy,
     ApprovalRequest,
 )
-from .constants import Defaults, LogMessages
-
-EscalationCallback = Callable[[str, dict[str, Any]], None]
+from .constants import LogMessages
 
 
 class HumanInTheLoop:
-    """The approval and escalation manager a host gives an agent or an ``API``.
+    """The approval manager a host gives an agent or an ``API``.
 
     ``True`` is the only yes: ``request_approval`` returns the callback's answer
     as given, so a gating caller compares with ``is True``.
@@ -45,7 +42,6 @@ class HumanInTheLoop:
         hitl = HumanInTheLoop(
             approval_policy=lambda call, ctx: call.tool_name in ["send_email"],
             approval_callback=my_approval_handler,
-            confidence_threshold=0.3,
         )
         agent = create_agent("react", registry, hitl=hitl)
     """
@@ -54,8 +50,6 @@ class HumanInTheLoop:
         self,
         approval_policy: ApprovalPolicy | None = None,
         approval_callback: ApprovalCallback | None = None,
-        on_escalation: EscalationCallback | None = None,
-        confidence_threshold: float = Defaults.CONFIDENCE_THRESHOLD,
         approval_timeout: float | None = None,
     ) -> None:
         """
@@ -64,8 +58,6 @@ class HumanInTheLoop:
         :param approval_callback: Asks a human. Receives an ``ApprovalRequest`` and
             returns True if approved, or ``Reason.AWAITING_APPROVAL`` while the
             answer is pending (asked again later).
-        :param on_escalation: Called with ``(reason, context)`` on an escalation.
-        :param confidence_threshold: Escalate if agent confidence falls below this.
         :param approval_timeout: Seconds to wait for the callback; ``None`` is no
             limit. Past it the call is treated as denied. A value that is not a
             finite number in ``(0, Defaults.MAX_TOOL_TIMEOUT_S]`` raises
@@ -76,8 +68,6 @@ class HumanInTheLoop:
         self._approval_policy = approval_policy
         self._approval_timeout = approval_timeout
         self._approval_callback = approval_callback
-        self._on_escalation = on_escalation
-        self.confidence_threshold = confidence_threshold
 
     def requires_approval(self, tool_call: ToolCall, context: dict[str, Any]) -> bool:
         """The policy's answer for this call; False with no policy.
@@ -180,17 +170,6 @@ class HumanInTheLoop:
         )
 
         return approved
-
-    def escalate(self, reason: str, context: dict[str, Any]) -> None:
-        """Escalate to a human with a reason and context."""
-        logger.info(LogMessages.ESCALATION.format(reason=reason))
-
-        if self._on_escalation is not None:
-            self._on_escalation(reason, context)
-
-    def should_escalate_on_confidence(self, confidence: float) -> bool:
-        """Check if confidence is low enough to warrant escalation."""
-        return confidence < self.confidence_threshold
 
     @property
     def has_approval_policy(self) -> bool:

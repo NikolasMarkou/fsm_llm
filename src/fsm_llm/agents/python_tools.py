@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from fsm_llm.logging import logger
-from fsm_llm.tools import ToolAnnotations, ToolDefinition, ToolRegistry, callable_name
+from fsm_llm.tools import ToolAnnotations, ToolDefinition, ToolRegistry
 
 # This loader EXECUTES files and "skill" now means only Agent Skills: never re-add the old Skill-prefixed names as aliases, re-exports or shims.
 
@@ -154,23 +154,6 @@ class PythonToolLoader:
                 stacklevel=2,
             )
         return list(report.tools)
-
-    @staticmethod
-    def from_functions(
-        *functions: Callable[..., Any],
-        category: str = "general",
-    ) -> list[PythonToolDefinition]:
-        """Create Python tools from ``@tool``-decorated functions, all in *category*."""
-        tools = []
-        for fn in functions:
-            tool_def = getattr(fn, "_tool_definition", None)
-            if tool_def is None:
-                logger.warning(
-                    f"Function {callable_name(fn)} has no _tool_definition; skipping"
-                )
-                continue
-            tools.append(PythonToolDefinition._from_tool_definition(tool_def, category))
-        return tools
 
     @staticmethod
     def to_tool_registry(

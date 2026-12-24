@@ -31,7 +31,6 @@ from fsm_llm.policy import (
     ApprovalDeniedError,
     ApprovalPolicy,
     ApprovalRequest,
-    EscalationCallback,
     HumanInTheLoop,
 )
 from fsm_llm.tools import (
@@ -48,7 +47,6 @@ from fsm_llm.tools import (
 
 from .__version__ import __version__
 from .agent import Agent
-from .aggregation import create_aggregation_tools
 from .auto_memory_steps import augment_task_with_memories, remember_interaction
 from .definitions import ChainStep, EvaluationResult
 from .exceptions import AgentTimeoutError, BudgetExhaustedError
@@ -225,7 +223,6 @@ __all__ = [
     "PythonToolLoadReport",
     "add_team_executables",
     "create_agent",
-    "create_aggregation_tools",
     "create_memory_tools",
     "SemanticMemoryStore",
     "MemoryEntry",
@@ -244,7 +241,6 @@ __all__ = [
     # Type aliases
     "ApprovalCallback",
     "ApprovalPolicy",
-    "EscalationCallback",
     # Exceptions
     "AgentError",
     "ToolExecutionError",

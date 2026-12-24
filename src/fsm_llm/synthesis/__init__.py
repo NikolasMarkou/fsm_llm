@@ -34,8 +34,6 @@ from .policy import (
     needs_approval,
 )
 from .primitives import create_graph_tools
-from .procedures import procedure_source
-from .results import synthesis_run_result
 from .simulation import SimulationReport, run_g6b
 
 __all__ = [
@@ -57,9 +55,7 @@ __all__ = [
     "create_graph_tools",
     "digest_of",
     "needs_approval",
-    "procedure_source",
     "run_g6b",
     "run_gates",
-    "synthesis_run_result",
     "verify_stored",
 ]

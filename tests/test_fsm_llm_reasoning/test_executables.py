@@ -32,9 +32,10 @@ from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.reasoning import ReasoningExecutionError, solve
 from fsm_llm.reasoning import executables as module
 from fsm_llm.reasoning.executables import SOLVE_ID, strategy_id
-from fsm_llm.reasoning.strategy_files import STRATEGY_ORDER, strategy_facts
+from fsm_llm.reasoning.strategy_files import STRATEGY_ORDER
 from fsm_llm.reasoning.strategy_files import load_fsm as get_reasoning_fsm
 from fsm_llm.testing import ScriptedLLM
+from tests.executables_corpus import strategy_facts
 
 from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _ScriptedLLM
 

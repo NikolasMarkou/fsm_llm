@@ -147,11 +147,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
-        return
 
     print("=" * 60)
     print("Event Log Observer -- Watching a Conversation")
@@ -164,7 +159,6 @@ def main():
     fsm = API.from_definition(
         definition=fsm_def,
         model=model,
-        api_key=api_key,
         temperature=0.7,
         event_log=log,
     )

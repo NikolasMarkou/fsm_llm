@@ -78,7 +78,6 @@ fsm_llm.Classifier class
   def aclassify_multi(self, user_message: str | None, context: dict[str, Any] | None = None) -> MultiClassificationResult
   def classify(self, user_message: str | None, context: dict[str, Any] | None = None) -> ClassificationResult
   def classify_multi(self, user_message: str | None, context: dict[str, Any] | None = None) -> MultiClassificationResult
-  def is_low_confidence(self, result: ClassificationResult) -> bool
 fsm_llm.CompletionRequest class(BaseModel)
   field messages: list[dict[str, Any]] required
   field tools: list[dict[str, Any]] | None = None
@@ -97,7 +96,6 @@ fsm_llm.ContextCompactor class
   def summarize(self, conversation: Any, llm_interface: LLMInterface | None = None) -> str | None
 fsm_llm.ContextScope class(BaseModel)
   field read_keys: list[str] | None = None
-  field write_keys: list[str] | None = None
 fsm_llm.Conversation class(BaseModel)
   field exchanges: list[dict[str, str]] = factory
   field max_history_size: int = 5
@@ -497,14 +495,11 @@ fsm_llm.core.codes.Status class(str, Enum)
   Status.FAILED = 'failed'
   Status.ABORTED = 'aborted'
   Status.RUNNING = 'running'
-  Status.ABSTAINED = 'abstained'
 fsm_llm.core.codes.ToolErrorCode class(str, Enum)
   ToolErrorCode.UNKNOWN_TOOL = 'unknown_tool'
   ToolErrorCode.INVALID_ARGS = 'invalid_args'
   ToolErrorCode.EXECUTION_FAILED = 'execution_failed'
   ToolErrorCode.TIMEOUT = 'timeout'
-  ToolErrorCode.DENIED = 'denied'
-  ToolErrorCode.SANDBOX_VIOLATION = 'sandbox_violation'
 fsm_llm.core.codes.current_message_source def() -> MessageSource
 fsm_llm.core.codes.message_source def(source: MessageSource | str) -> Iterator[MessageSource]
 # fsm_llm.core.names
@@ -512,8 +507,6 @@ fsm_llm.core.names.NameCollisionError class(NameRegistryError)
 fsm_llm.core.names.NameNotFoundError class(NameRegistryError)
 fsm_llm.core.names.NameRegistry class(Generic)
   def __init__(self, namespace: str, *, entry_point_group: str | None = None) -> None
-  def freeze(self) -> None
-  property frozen
   def get(self, name: str, default: T | None = None) -> T | None
   def items(self) -> builtins.list[tuple[str, T]]
   def list(self) -> builtins.list[str]
@@ -524,7 +517,6 @@ fsm_llm.core.names.NameRegistry class(Generic)
   def resolve(self, name: str) -> T
 fsm_llm.core.names.NameRegistryError class(FSMError)
   def __init__(self, message: str, *, namespace: str | None = None, name: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.core.names.RegistryFrozenError class(NameRegistryError)
 # fsm_llm.core.results
 fsm_llm.core.results.Identity class(BaseModel)
   field template_identity: str | None = None
@@ -540,7 +532,7 @@ fsm_llm.core.results.RunResult class(BaseModel)
   property success
 fsm_llm.core.results.as_run_result def(value: object) -> RunResult | None
 # fsm_llm.core.verify.executable
-fsm_llm.core.verify.executable.load_executable def(data: object, *, variables: Mapping[str, str] | None = None, resolver: Resolver | None = None, origin: str = 'operator', allow: Mapping[str, Collection[str]] | None = None, bases: BaseLookup | None = None, base_unavailable: bool = False) -> tuple[ExecutableEnvelope | None, FSMValidationResult]
+fsm_llm.core.verify.executable.load_executable def(data: object, *, variables: Mapping[str, str] | None = None, origin: str = 'operator', allow: Mapping[str, Collection[str]] | None = None, bases: BaseLookup | None = None, base_unavailable: bool = False) -> tuple[ExecutableEnvelope | None, FSMValidationResult]
 # fsm_llm.core.verify.flow
 fsm_llm.core.verify.flow.FlowFinding class
   def __init__(self, analysis: str, code: str, state: str, message: str) -> None
@@ -611,7 +603,7 @@ fsm_llm.engine.executables.ExecutableKindError class(ExecutableError)
 fsm_llm.engine.executables.ExecutableNotFoundError class(ExecutableError)
 fsm_llm.engine.executables.ExecutableRegistry class
   def __init__(self, paths: Iterable[str | os.PathLike[str]] = (), *, kinds: NameRegistry[Callable[..., Any]] | None = None, sources: NameRegistry[Callable[[], Iterable[Any]]] | None = None, max_retained_templates: int = 256) -> None
-  def add_document(self, data: object, *, variables: Mapping[str, str] | None = None, resolver: Callable[[str, str], bool] | None = None) -> Executable
+  def add_document(self, data: object, *, variables: Mapping[str, str] | None = None) -> Executable
   classmethod def from_paths(cls, paths: Iterable[str | os.PathLike[str]], **options: Any) -> ExecutableRegistry
   def get(self, id: str, version: str | None = None) -> Executable
   def get_by_template(self, template_identity: str) -> Executable
@@ -831,20 +823,17 @@ fsm_llm.agents.ChainStep class(BaseModel)
   field extraction_instructions: str required
   field response_instructions: str required
   field gate: str | None = None
-fsm_llm.agents.EscalationCallback alias Callable[[str, dict[str, Any]], None]
 fsm_llm.agents.EvaluationResult class(BaseModel)
   field passed: bool required
   field score: float = 0.0
   field feedback: str = ''
   field criteria_met: list[str] = factory
 fsm_llm.agents.HumanInTheLoop class
-  def __init__(self, approval_policy: ApprovalPolicy | None = None, approval_callback: ApprovalCallback | None = None, on_escalation: EscalationCallback | None = None, confidence_threshold: float = 0.3, approval_timeout: float | None = None) -> None
-  def escalate(self, reason: str, context: dict[str, Any]) -> None
+  def __init__(self, approval_policy: ApprovalPolicy | None = None, approval_callback: ApprovalCallback | None = None, approval_timeout: float | None = None) -> None
   property has_approval_callback
   property has_approval_policy
   def request_approval(self, tool_call: ToolCall, context: dict[str, Any]) -> bool | Reason
   def requires_approval(self, tool_call: ToolCall, context: dict[str, Any]) -> bool
-  def should_escalate_on_confidence(self, confidence: float) -> bool
 fsm_llm.agents.MCPToolProvider class
   def __init__(self, server_params: Any | None = None, server_url: str | None = None, timeout: float | None = 30.0) -> None
   def discover_tools(self) -> list[ToolDefinition]
@@ -865,13 +854,10 @@ fsm_llm.agents.PythonToolLoadReport class
 fsm_llm.agents.PythonToolLoader class
   static def by_category(python_tools: list[PythonToolDefinition]) -> dict[str, list[PythonToolDefinition]]
   static def from_directory(path: str | Path, pattern: str = '*.py', category: str | None = None) -> list[PythonToolDefinition]
-  static def from_functions(*functions: Callable[..., Any], category: str = 'general') -> list[PythonToolDefinition]
   static def load_directory(path: str | Path, pattern: str = '*.py', category: str | None = None) -> PythonToolLoadReport
   static def to_tool_registry(python_tools: list[PythonToolDefinition], registry: ToolRegistry | None = None) -> ToolRegistry
 fsm_llm.agents.RemoteAgentTool class
   def __init__(self, url: str, name: str, description: str, timeout: float = 120.0, api_key: str | None = None) -> None
-  def ainvoke(self, task: str, context: dict[str, Any] | None = None) -> str
-  def health_check(self) -> bool
   def invoke(self, task: str, context: dict[str, Any] | None = None) -> str
   def to_tool_definition(self) -> ToolDefinition
   property url
@@ -891,9 +877,7 @@ fsm_llm.agents.SemanticMemoryStore class
   def to_dict(self) -> dict[str, Any]
 fsm_llm.agents.SemanticToolRegistry class(ToolRegistry)
   def __init__(self, embedding_model: str = 'ollama/embeddinggemma-2:740m', top_k: int = 5, auto_embed: bool = True, *, embed_fn: EmbedFn | None = None) -> None
-  property embedded_tool_count
   property embedding_model
-  def rebuild_embeddings(self) -> int
   def register(self, tool: ToolDefinition, *, replace: bool = False) -> SemanticToolRegistry
   def retrieve(self, query: str, top_k: int | None = None) -> list[ToolDefinition]
   def subset(self, names: Iterable[str]) -> SemanticToolRegistry
@@ -942,7 +926,6 @@ fsm_llm.agents.ToolRegistry class
   def register(self, tool: ToolDefinition, *, replace: bool = False) -> ToolRegistry
   def register_agent(self, agent: Any, name: str, description: str, *, replace: bool = False) -> ToolRegistry
   def register_function(self, fn: Callable[..., Any], name: str | None = None, description: str | None = None, parameter_schema: dict[str, Any] | None = None, requires_approval: bool = False, *, annotations: ToolAnnotations | None = None, timeout_seconds: float | None = None, replace: bool = False) -> ToolRegistry
-  def register_python_tool(self, tool: Any, *, replace: bool = False) -> ToolRegistry
   def subset(self, names: Iterable[str]) -> ToolRegistry
   def to_classification_schema(self) -> dict[str, Any]
   def to_prompt_description(self) -> str
@@ -962,10 +945,9 @@ fsm_llm.agents.ToolResult class(BaseModel)
 fsm_llm.agents.add_team_executables def(registry: _R) -> _R
 fsm_llm.agents.augment_task_with_memories def(task: str, memory: MemoryBackend, recall_k: int = 3, header: str = '[Relevant things you remember]', min_score: float = 0.0) -> str
 fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegistry | None = None, *, registry: ExecutableRegistry | None = None, **settings)
-fsm_llm.agents.create_aggregation_tools def() -> list[ToolDefinition]
 fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefinition]
 fsm_llm.agents.create_semantic_memory_tools def(store: SemanticMemoryStore, top_k: int = 5) -> list[ToolDefinition]
-fsm_llm.agents.make_observation_summarizer def(threshold: int, keep_last: int | None = None, summarize_fn: SummarizeFn | None = None) -> Callable[[dict[str, Any]], dict[str, Any]]
+fsm_llm.agents.make_observation_summarizer def(threshold: int) -> Callable[[dict[str, Any]], dict[str, Any]]
 fsm_llm.agents.remember_interaction def(memory: MemoryBackend, task: str, answer: str, metadata: dict[str, Any] | None = None) -> None
 fsm_llm.agents.tool def(fn: Callable[..., Any] | None = None, *, name: str | None = None, description: str | None = None, parameter_schema: dict[str, Any] | None = None, requires_approval: bool = False, annotations: ToolAnnotations | None = None, timeout_seconds: float | None = None) -> Any
 # fsm_llm.eval
@@ -1018,7 +1000,6 @@ fsm_llm.eval.open_run_dir def(output_dir: PathLike | None, output_root: PathLike
 fsm_llm.eval.pass_rate def(k: int, n: int) -> dict[str, Any]
 fsm_llm.eval.run_case_trial def(case: ConversationCase, config: EvalConfig, trial: int, llm_interface_factory: LLMInterfaceFactory | None = None, *, checks: Sequence[TrialCheck] = (), stop: Callable[[], bool] | None = None) -> TrialResult
 fsm_llm.eval.run_cases def(cases: Sequence[ConversationCase], config: EvalConfig, run_dir: Path, *, llm_interface_factory: LLMInterfaceFactory | None = None, progress: TrialProgressCallback | None = None, dataset: str | Path | None = None, checks: Sequence[TrialCheck] = ()) -> CaseReport
-fsm_llm.eval.run_dataset def(path: str | Path, *, config: EvalConfig | Mapping[str, Any] | str | Path | None = None, llm_interface_factory: LLMInterfaceFactory | None = None, checks: Sequence[TrialCheck] = (), progress: TrialProgressCallback | None = None, **overrides: Any) -> CaseReport
 fsm_llm.eval.utc_now def() -> str
 fsm_llm.eval.wilson_ci def(k: int, n: int, z: float = 1.96) -> tuple[float, float]
 fsm_llm.eval.write_case_report def(report: CaseReport, config: EvalConfig, dataset: str | Path | None = None) -> Path
@@ -1038,7 +1019,7 @@ fsm_llm.meta.BuildProgress class(BaseModel)
 fsm_llm.meta.BuilderError class(MetaBuilderError, BuildError)
   def __init__(self, message: str, action: str | None = None, **kwargs: Any)
 fsm_llm.meta.MetaBuilderAgent class
-  def __init__(self, config: MetaBuilderConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, **api_kwargs: Any) -> None
+  def __init__(self, config: MetaBuilderConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, llm_interface: LLMInterface | None = None, event_log: EventLog | str | os.PathLike[str] | None = None) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def get_draft(self) -> MetaDraft | None
   def get_internal_state(self) -> dict[str, Any]
@@ -1076,7 +1057,6 @@ fsm_llm.meta.MetaBuilderResult class(BaseModel)
   field repair_rounds_used: int = 0
   field repair_seconds: float = 0.0
   field conversation_turns: int = 0
-  field final_context: dict[str, Any] = factory
   def run_result(self) -> RunResult
   property success
 fsm_llm.meta.MetaDraft class(BaseModel)
@@ -1192,10 +1172,8 @@ fsm_llm.synthesis.check_policy def(data: object, policy: SynthesisPolicy) -> lis
 fsm_llm.synthesis.create_graph_tools def(*, library: FSMLibrary, policy: SynthesisPolicy | None = None, simulator: Simulator | None = None, embed: EmbedTextsFn | None = None, approve_put: bool = False, verified_put: bool = False) -> list[ToolDefinition]
 fsm_llm.synthesis.digest_of def(definition: FSMDefinition) -> str
 fsm_llm.synthesis.needs_approval def(data: object, policy: SynthesisPolicy) -> bool
-fsm_llm.synthesis.procedure_source def(library: FSMLibrary, *, policy: SynthesisPolicy | None = None) -> Callable[[], Iterator[dict[str, Any]]]
 fsm_llm.synthesis.run_g6b def(simulator: Simulator, definition: FSMDefinition | dict[str, Any], *, goal: str, inputs: Sequence[str], return_keys: Sequence[str], policy: SynthesisPolicy) -> SimulationReport
 fsm_llm.synthesis.run_gates def(data: Any, policy: SynthesisPolicy, *, inputs: Iterable[str] = (), return_keys: Iterable[str] = ()) -> GateReport
-fsm_llm.synthesis.synthesis_run_result def(result: Mapping[str, Any]) -> RunResult
 fsm_llm.synthesis.verify_stored def(definition: FSMDefinition | dict[str, Any], policy: SynthesisPolicy, *, inputs: Iterable[str] = (), return_keys: Iterable[str] = ()) -> GateReport
 # fsm_llm.testing
 fsm_llm.testing.ConversationRun class

@@ -15,7 +15,7 @@ The module reads no registry, calls no model and is imported lazily.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from fsm_llm.core.codes import Status
@@ -50,9 +50,6 @@ from .result import FSMValidationResult
 from .validator import FSMValidator
 
 __all__ = ["load_executable"]
-
-#: ``(category, name) -> resolves?`` with the category ``tools``, ``callables`` or ``executables``.
-Resolver = Callable[[str, str], bool]
 
 _TAGS = ("schema", "body", "variables", "inputs", "contract", "names", "model")
 _CATEGORIES = ("tools", "callables", "executables")
@@ -297,10 +294,8 @@ def _check_names(
     envelope: ExecutableEnvelope,
     pattern: ExecutableEnvelope | None,
     read: list[dict[str, Any] | None],
-    resolver: Resolver | None,
 ) -> None:
-    """V3: the declared tool names against ``requires.tools``, the ``hitl`` claim of a pattern
-    and every required name through *resolver*."""
+    """V3: the declared tool names against ``requires.tools``, the ``hitl`` claim of a pattern."""
     tools = envelope.requires.tools
     # a role lists the tools a run under it may use: every origin, as an llm tool
     for label, names_of in (("llm", _tool_names), ("role", _role_tool_names)):
@@ -313,15 +308,6 @@ def _check_names(
     if pattern is not None:
         for line in hitl_problems(pattern, read):
             verdict.note("names", "error", line)
-    if resolver is None:
-        return
-    for category in _CATEGORIES:
-        names = getattr(envelope.requires, category)
-        for name in names if isinstance(names, list) else ():
-            if not resolver(category, name):
-                verdict.note(
-                    "names", "error", f"{category} name {_shown(name)} does not resolve"
-                )
 
 
 def _check_model(
@@ -344,7 +330,6 @@ def _load_executable(
     data: object,
     *,
     variables: Mapping[str, str] | None = None,
-    resolver: Resolver | None = None,
     origin: str = "operator",
     allow: Mapping[str, Collection[str]] | None = None,
     bases: BaseLookup | None = None,
@@ -384,7 +369,7 @@ def _load_executable(
         _check_contract(
             verdict, envelope, definition, origin == "model" and pattern is None
         )
-    _check_names(verdict, envelope, pattern, read, resolver)
+    _check_names(verdict, envelope, pattern, read)
     if origin == "model":
         bodies = [template, fsm] if pattern is None else read
         # a preset is judged as written, and its base is allow-listed
@@ -397,7 +382,6 @@ def load_executable(
     data: object,
     *,
     variables: Mapping[str, str] | None = None,
-    resolver: Resolver | None = None,
     origin: str = "operator",
     allow: Mapping[str, Collection[str]] | None = None,
     bases: BaseLookup | None = None,
@@ -411,8 +395,6 @@ def load_executable(
 
     - ``variables``: ``None`` checks the template as written; a mapping fills the
       declared variables first and V2 then checks the FILLED body.
-    - ``resolver``: called with ``(category, name)``, the category one of
-      ``tools``, ``callables``, ``executables``; ``None`` skips resolution.
     - ``origin``: ``"operator"`` (V7 never applies) or ``"model"`` (V7 applies).
     - ``allow``: category to the names a model may require or use; ``None`` is
       empty, so every name is refused.
@@ -424,7 +406,6 @@ def load_executable(
     envelope, result, _definition = _load_executable(
         data,
         variables=variables,
-        resolver=resolver,
         origin=origin,
         allow=allow,
         bases=bases,

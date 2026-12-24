@@ -207,7 +207,6 @@ type = forbidden
 source_modules =
     fsm_llm.agents.agent_context
     fsm_llm.agents.agent_hitl
-    fsm_llm.agents.aggregation
     fsm_llm.agents.definitions
     fsm_llm.agents.exceptions
     fsm_llm.agents.outcome

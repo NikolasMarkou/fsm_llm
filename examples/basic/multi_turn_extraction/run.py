@@ -24,11 +24,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
-        return
 
     current_dir = os.path.dirname(os.path.abspath(__file__))
     fsm_path = os.path.join(current_dir, "fsm.json")
@@ -40,9 +35,7 @@ def main():
     print("Expected fields: full_name, age, email, phone, confirmation\n")
 
     try:
-        fsm = API.from_file(
-            path=fsm_path, model=model, api_key=api_key, temperature=0.5
-        )
+        fsm = API.from_file(path=fsm_path, model=model, temperature=0.5)
 
         conv_id, response = fsm.start_conversation()
         print(f"Bot: {response}")

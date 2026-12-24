@@ -84,17 +84,6 @@ def load_fsm(name: str) -> dict[str, Any]:
     return fsm
 
 
-def strategy_facts(name: str) -> dict[str, Any]:
-    """``{description, aliases, results, solution_key}`` of the strategy *name*,
-    fresh on every call (``KeyError`` when not a strategy)."""
-    if name not in STRATEGY_ORDER:
-        raise KeyError(name)
-    document = _document(name)
-    facts: dict[str, Any] = copy.deepcopy(document["body"]["strategy"])
-    facts["description"] = document["description"]
-    return facts
-
-
 def solution_keys() -> tuple[str, ...]:
     """Each strategy's ``solution_key``, in ``STRATEGY_ORDER``."""
     return tuple(

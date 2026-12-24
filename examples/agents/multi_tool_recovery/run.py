@@ -55,18 +55,20 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.environ.get("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
-        return
 
     registry = ToolRegistry()
     registry.register(flaky_search._tool_definition)
     registry.register(reliable_lookup._tool_definition)
     registry.register(always_fails._tool_definition)
 
-    agent = Agent("react", registry, model=model, max_iterations=5, temperature=0.7)
+    agent = Agent(
+        "react",
+        registry,
+        model=model,
+        max_iterations=5,
+        timeout_seconds=120.0,
+        temperature=0.7,
+    )
 
     task = "Find information about Python programming and its latest features."
 

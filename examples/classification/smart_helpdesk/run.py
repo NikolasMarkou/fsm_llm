@@ -93,7 +93,7 @@ def run_fsm_conversation(
     entities: dict,
 ):
     """Run a guided FSM conversation after classification."""
-    fsm = API.from_file(path=fsm_path, model=model, api_key=api_key, temperature=0.7)
+    fsm = API.from_file(path=fsm_path, model=model, temperature=0.7)
 
     # Pass classification results as initial context
     initial_context = {
@@ -144,12 +144,6 @@ def main():
             "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
             "or run `python scripts/eval_examples.py`, which passes it."
         )
-    api_key = os.getenv("OPENAI_API_KEY")
-
-    if not api_key and "ollama" not in model.lower():
-        print("Error: OPENAI_API_KEY not set. Export it or use Ollama.")
-        print("       export LLM_MODEL='ollama_chat/qwen3.5:9b'")
-        return
 
     # Build classifier
     classifier = Classifier(

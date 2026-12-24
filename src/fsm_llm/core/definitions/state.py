@@ -66,7 +66,7 @@ class State(BaseModel):
         default=None,
         description=(
             "Optional context scoping for this state (a ContextScope or a dict "
-            "with only 'read_keys' and/or 'write_keys', each a list of strings). "
+            "with only 'read_keys', a list of strings). "
             "Controls which context keys are injected into LLM prompts. "
             "When None, all user-visible context is injected (default behavior)."
         ),

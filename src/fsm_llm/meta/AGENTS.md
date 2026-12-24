@@ -21,7 +21,7 @@ Purpose: the meta-builder of FSM-LLM. A model writes a compact spec and code com
 | `definitions.py`, `constants.py`, `exceptions.py` | `ArtifactType`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaDraft`, `BuildProgress`; defaults, caps, state and key names, build trigger words, `META_WHEN_OPS`; the exception classes |
 | `prompts.py` | The one home of build-request text: the per-type schemas, `build_response_format`, `build_artifact_prompt`, `repair_turn`, `repair_message`, `WHEN_RULES`, `ROLE_RULES`, the review text |
 | `output.py` | `format_artifact_json`, `format_summary`, `save_artifact`, `build_report` (the `--json` object), `strict_failed` (the one rule behind `--strict`) |
-| `executable.py` | `MetaBuilderExecutable` (id `meta_builder`, code-backed) and `meta_build_tool`, a tool a `call` state can apply; it saves nothing |
+| `executable.py` | `MetaBuilderExecutable` (id `meta_builder`, code-backed); it saves nothing |
 | `builder/` | `MetaBuilderAgent`: `agent.py` (`run`, `arun`, `start`, `send`, the results, the engine run of one build, the `API` and the tools `meta_build_request` and `meta_build_judge`), `hints.py` (`is_build_trigger`); `judge.py` (`judge_reply`, `repair_text`, `Verdict`), `assembly.py` (`assemble_reply`), `conditions.py` (`compile_when`), `roles.py` (`compile_role`), `specs.py` (reply models) |
 | `builders/` | Deterministic document writers, no model call and no file write. `fsm.py`: the private `_FsmDocument` a reply is assembled into, `check_context_key`, `check_role_name`. `executables.py`: `workflow_targets`, `agent_bases`, `compile_workflow`, `compile_agent`, `assemble_workflow`, `assemble_agent`, `check_document`, `answer_key`, `save_policy`, `Target`, `Draft` |
 

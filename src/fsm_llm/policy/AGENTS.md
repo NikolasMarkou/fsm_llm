@@ -5,7 +5,7 @@ Purpose: The approval vocabulary and `HumanInTheLoop`, the manager that says whe
 
 ## Scope
 
-- In: `ApprovalRequest`, the policy and callback type aliases, `ApprovalDeniedError`, `HumanInTheLoop` (ask, timeout, escalation), the constants the manager reads.
+- In: `ApprovalRequest`, the policy and callback type aliases, `ApprovalDeniedError`, `HumanInTheLoop` (ask, timeout), the log templates.
 - Out: running a tool (`fsm_llm.tools`), the grant that gates a tool a `call` state applies (`engine/api/primitive_approval.py`), the host role catalog (`engine/roles.py`), the writer of approval events (`fsm_llm.runtime`).
 - A layer package: it ships with the core and `import fsm_llm` does not load it. `fsm_llm.agents` re-exports its public names.
 - `synthesis/policy.py` (`SynthesisPolicy`) is unrelated.
@@ -16,8 +16,8 @@ Purpose: The approval vocabulary and `HumanInTheLoop`, the manager that says whe
 | --- | --- |
 | `__init__.py` | The import surface (static `__all__`) |
 | `approval.py` | `ApprovalRequest` (pydantic), `ApprovalCallback`, `ApprovalPolicy`, `ApprovalDeniedError` |
-| `hitl.py` | `HumanInTheLoop` (`requires_approval`, `request_approval`, `escalate`, `should_escalate_on_confidence`, `has_approval_policy`, `has_approval_callback`), `EscalationCallback` |
-| `constants.py` | `Defaults.CONFIDENCE_THRESHOLD` and the `LogMessages` templates |
+| `hitl.py` | `HumanInTheLoop` (`requires_approval`, `request_approval`, `has_approval_policy`, `has_approval_callback`) |
+| `constants.py` | The `LogMessages` templates |
 
 ## Rules
 

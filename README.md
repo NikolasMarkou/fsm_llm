@@ -369,7 +369,7 @@ Every example is a folder with a `run.py` you can read and run. They live in the
 | Reasoning | math_tutor |
 | Workflows | order_processing, parallel_steps, conditional_branching |
 | Agents | react_search, hitl_approval, debate, team_blackboard |
-| Meta | build_fsm, build_workflow, build_agent |
+| Meta | build_fsm, meta_from_spec, meta_review_loop |
 
 ### Command-line tools
 

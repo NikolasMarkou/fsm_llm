@@ -199,28 +199,6 @@ class SemanticToolRegistry(ToolRegistry):
         )
         return result
 
-    def rebuild_embeddings(self) -> int:
-        """Rebuild all tool embeddings in one batch request; return the number embedded.
-
-        Returns 0 when there are no tools or the batch fails (logged at WARNING).
-        """
-        with self._embeddings_lock:
-            self._embeddings.clear()
-        tools = self.list_tools()
-        if not tools:
-            return 0  # nothing to embed: no backend call (some reject an empty batch)
-        try:
-            # Network call: runs OUTSIDE the lock, like `_embed_tool`.
-            vectors = self._embed_texts([_tool_text(tool) for tool in tools])
-        except Exception as e:  # provider down / bad reply: degrade, logged
-            logger.warning(f"Failed to embed {len(tools)} tools: {e}")
-            return 0
-        with self._embeddings_lock:
-            for tool, vector in zip(tools, vectors, strict=True):
-                self._embeddings[tool.name] = vector
-        logger.info(f"Rebuilt embeddings for {len(tools)}/{len(self)} tools")
-        return len(tools)
-
     def to_prompt_description(
         self, query: str | None = None, top_k: int | None = None
     ) -> str:
@@ -239,9 +217,3 @@ class SemanticToolRegistry(ToolRegistry):
     def embedding_model(self) -> str:
         """The configured embedding model."""
         return self._embedding_model
-
-    @property
-    def embedded_tool_count(self) -> int:
-        """The number of tools with cached embeddings."""
-        with self._embeddings_lock:
-            return len(self._embeddings)
