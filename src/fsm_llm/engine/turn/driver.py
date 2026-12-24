@@ -12,6 +12,7 @@ from fsm_llm.core.definitions import (
     FSMError,
     FSMInstance,
 )
+from fsm_llm.engine.kinds.base import ModelCallFailed
 from fsm_llm.logging import logger
 
 from .arrival import ended_result
@@ -123,6 +124,10 @@ class DriverMixin(_PipelineSurface):
                     ) = await self._aexecute_extraction_and_transition_pass(
                         instance, user_message, conversation_id, turn=turn
                     )
+                except ModelCallFailed as failed:
+                    # no transition took the failed record: the turn never happened
+                    snapshot.restore(instance)
+                    raise failed.error from failed.error.__cause__
                 except Exception:
                     # Pass 1 keeps what it committed; only the records cleared at the
                     # turn start come back, so the failed turn leaves the previous ones.

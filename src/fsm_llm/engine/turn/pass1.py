@@ -8,6 +8,7 @@ from __future__ import annotations
 from fsm_llm.context import clean_context_keys
 from fsm_llm.core.definitions import DataExtractionResponse, FSMInstance
 from fsm_llm.engine.kinds import executor_for
+from fsm_llm.engine.kinds.base import ModelCallFailed
 from fsm_llm.engine.kinds.records import _is_agent_managed, _record_provenance
 from fsm_llm.logging import logger
 
@@ -38,7 +39,8 @@ class Pass1Mixin(_PipelineSurface):
     ) -> tuple[DataExtractionResponse, bool, str | None]:
         """Execute Pass 1: Data Extraction + Transition Evaluation + Execution.
 
-        ``turn``, when given, receives the transition evaluation outcome.
+        ``turn``, when given, receives the transition evaluation outcome. Raises
+        ``ModelCallFailed`` when a form's model call failed and no transition took its record.
         """
         log = logger.bind(conversation_id=conversation_id)
         log.debug("Executing data extraction and transition pass")
@@ -48,13 +50,18 @@ class Pass1Mixin(_PipelineSurface):
         source_state = self.get_state(instance, conversation_id)
         executor = executor_for(source_state)
         record_executor_start(source_state)
-        extraction_response = await executor.aextract(
-            self,
-            instance,
-            user_message,
-            conversation_id,
-            source_state,
-        )
+        failed: ModelCallFailed | None = None
+        try:
+            extraction_response = await executor.aextract(
+                self,
+                instance,
+                user_message,
+                conversation_id,
+                source_state,
+            )
+        except ModelCallFailed as error:
+            failed = error
+            extraction_response = instance.last_extraction_response = error.response
         record_executor_result(source_state, extraction_response)
 
         # Step 2: Update context with extracted data
@@ -81,6 +88,9 @@ class Pass1Mixin(_PipelineSurface):
         ) = await self._aexecute_transition_evaluation_and_execution(
             instance, user_message, conversation_id, turn=turn
         )
+        # Never leave an untaken failure in the state: the next step would call the dead provider again.
+        if failed is not None and not transition_occurred:
+            raise failed
 
         # Step 4: the new state's `after_transition`, for data the same message gave
         # for the NEXT state. Skipped for an agent-managed FSM (no extra LLM call).

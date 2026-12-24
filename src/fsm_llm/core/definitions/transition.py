@@ -142,6 +142,20 @@ def logic_referenced_keys(logic: Any) -> set[str]:
     }
 
 
+def logic_read_paths(logic: Any) -> set[str]:
+    """The full path of every literal ``var`` of a JsonLogic expression, lambda bodies
+    included (empty for None)."""
+    if not logic:
+        return set()
+    paths = set()
+    for operator, arguments in _walk_logic_nodes(logic):
+        listed = isinstance(arguments, (list, tuple))
+        path = next(iter(arguments), None) if listed else arguments
+        if operator == "var" and isinstance(path, str):
+            paths.add(path)
+    return paths
+
+
 # A model-written expression is judged by every segment of every `var` path, lambda bodies included: `cfg.api_key` reads the credential, first segments alone miss it.
 def logic_model_reads(logic: Any, *, visits: bool = True) -> set[str]:
     """The names a model-written expression is judged by (V7, synthesis G5 and the `call.eval`
@@ -152,14 +166,7 @@ def logic_model_reads(logic: Any, *, visits: bool = True) -> set[str]:
     to give. A `var` of a whole object (`{"var": "cfg"}`) is not seen through. Raises
     ValueError for malformed logic.
     """
-    paths = list(logic_referenced_keys(logic))
-    if not logic:
-        return set()
-    for operator, arguments in _walk_logic_nodes(logic):
-        listed = isinstance(arguments, (list, tuple))
-        path = next(iter(arguments), None) if listed else arguments
-        if operator == "var" and isinstance(path, str):
-            paths.append(path)
+    paths = [*logic_referenced_keys(logic), *logic_read_paths(logic)]
     names: set[str] = set()
     for path in paths:
         parts = [part for part in path.split(".") if part]

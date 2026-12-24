@@ -109,7 +109,7 @@ Wire strings (do not rename):
 | `TransitionEvaluationError` | A `set` expression fails or an arrival write is refused; the transition is rolled back |
 | `InvalidTransitionError`, `StateNotFoundError` | The tie-break named a target outside the tie; the current state is not in the definition |
 | `ClassificationError` | A classifier outage or unreadable reply; the tie-break stays, a `required` classification entry fails Pass 1 |
-| `LLMResponseError` | An `llm` state with a bad transcript or a provider failure; nothing is committed |
+| `LLMResponseError` | An `llm` state with a bad transcript, or a provider failure no transition reads `<result_key>.status` for; nothing is committed |
 | `ExecutableError` | `ExecutableNotFoundError`, `ExecutableCollisionError`, `ExecutableKindError`, `ExecutableEvictedError`, `RunHeldError`; also a `resume` of a code-backed executable and any call on a closed `Runner` |
 | `FrameMoved`, `FrameRefusedError` | Internal to settle and frame programs: the frame is no longer the expected top; a program refused the push |
 | A final `failed` record | A call, tool or branch that cannot run: `unknown_target`, `inputs_missing`, `push_failed`, `depth_refused`, `run_lost`, `budget_spent`, `approval_required`, `approval_denied`, `tool_timeout`. Routed by `on_failure`, never an exception |

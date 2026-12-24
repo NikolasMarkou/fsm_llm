@@ -570,9 +570,33 @@ class TestCompletionTurnFailures:
             api.update_context(conv_id, context)
         return api, conv_id
 
-    def test_outage_raises_and_rolls_back(self):
+    def test_an_outage_is_a_record_the_failed_edge_takes(self):
+        api, conv_id = self._ready(_ScriptedLLM(LLMResponseError("down")))
+        assert api.advance(conv_id).state_after == "failed"
+        record = _context(api, conv_id)[_RESULT]
+        assert record == {
+            "status": "failed",
+            "state": "call_model",
+            "reason": "provider_error",
+        }
+
+    @pytest.mark.parametrize("edges", ["none reads the status", "none passes"])
+    def test_an_outage_no_edge_takes_raises_and_rolls_back(self, edges):
+        fsm = _tool_fsm()
+        call_model = fsm["states"]["call_model"]
+        if edges == "none passes":
+            # the status is read, by the edges of an answer only
+            call_model["transitions"].pop()
+            fsm["states"].pop("failed")
+        else:
+            # an edge that reads nothing must not carry an outage on
+            call_model["transitions"] = [{"target_state": "done", "description": "On"}]
+            for unreached in ("run_tools", "failed"):
+                fsm["states"].pop(unreached)
         llm = _ScriptedLLM(LLMResponseError("Completion call failed: down"))
-        api, conv_id = self._ready(llm)
+        api = _api(fsm, llm)
+        conv_id = _start(api)
+        _to_call_model(api, conv_id)
         before = copy.deepcopy(_context(api, conv_id))
         with pytest.raises(LLMResponseError, match="down"):
             api.advance(conv_id)

@@ -10,11 +10,25 @@ from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FSMError,
     FSMInstance,
+    LLMResponseError,
     State,
 )
 
 from .call_records import record_belongs
 from .services import _PipelineServices
+
+
+class ModelCallFailed(Exception):
+    """The model call of a form failed in a state that routes on its record.
+
+    ``response`` holds the ``failed`` record to commit. ``error`` is what the turn raises,
+    with nothing committed, when no transition takes that record.
+    """
+
+    def __init__(self, error: LLMResponseError, response: DataExtractionResponse):
+        super().__init__(type(error).__name__)
+        self.error = error
+        self.response = response
 
 
 class StateExecutor:

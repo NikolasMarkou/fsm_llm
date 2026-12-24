@@ -32,13 +32,15 @@ from fsm_llm.core.definitions import (
     State,
 )
 from fsm_llm.core.definitions.results import form_record
+from fsm_llm.core.definitions.transition import logic_read_paths
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface, check_tool_transcript
+from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.llm.purpose import purpose_scope, role_scope
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
-from .base import StateExecutor
+from .base import ModelCallFailed, StateExecutor
 from .services import _PipelineServices
 
 
@@ -112,6 +114,7 @@ class LLMExecutor(StateExecutor):
                 instance,
                 state.llm,
                 conversation_id,
+                routes_failure=_routes_on_status(state, state.llm.result_key),
                 role=role,
                 functions_tools=functions_tools,
                 functions_map=functions_map,
@@ -125,6 +128,8 @@ class LLMExecutor(StateExecutor):
         instance: FSMInstance,
         config: LLMStateConfig,
         conversation_id: str,
+        *,
+        routes_failure: bool = False,
         role: Role | None = None,
         functions_tools: list[dict[str, Any]] | None = None,
         functions_map: dict[str, str] | None = None,
@@ -140,7 +145,8 @@ class LLMExecutor(StateExecutor):
         Raises ``LLMResponseError`` when the transcript is not a paired list of chat messages
         (or holds no user message on a tool turn), the response format is missing, the
         request is invalid, the interface does not implement ``complete``, or the provider
-        call failed. Nothing is committed.
+        call failed. Nothing is committed. With *routes_failure* a failed provider call is
+        ``ModelCallFailed``, which holds the ``failed`` record.
         """
         log = logger.bind(conversation_id=conversation_id)
         data = instance.context.data
@@ -234,6 +240,18 @@ class LLMExecutor(StateExecutor):
                 f"{type(llm_interface).__name__} does not implement "
                 "complete, which an llm state needs"
             ) from e
+        except LLMResponseError as e:
+            if not routes_failure:
+                raise
+            record = form_record(
+                instance.current_state, Status.FAILED, reason_of_llm_error(e)
+            )
+            raise ModelCallFailed(
+                e,
+                DataExtractionResponse(
+                    extracted_data={config.result_key: record}, confidence=1.0
+                ),
+            ) from e
         # A `functions` call comes back under its wire name (the log keeps what the provider
         # really said). Rewrite it to the executable id the record and the consumer read.
         reply = _rename_calls(reply, functions_map)
@@ -249,6 +267,17 @@ class LLMExecutor(StateExecutor):
             # The declared keys the reply filled become public context values beside the record.
             extracted.update(_extract_fields(config.extract, reply))
         return DataExtractionResponse(extracted_data=extracted, confidence=1.0)
+
+
+# Only a state that reads `<result_key>.status` meets a failed call as a value: an edge that reads nothing would carry an outage on as if the model had answered.
+def _routes_on_status(state: State, result_key: str) -> bool:
+    """Whether a transition of *state* reads the ``status`` of its own record."""
+    path = f"{result_key}.status"
+    return any(
+        path in logic_read_paths(condition.logic)
+        for transition in state.transitions
+        for condition in transition.conditions or ()
+    )
 
 
 def _tool_definition(name: str, tools: Any) -> Any:
