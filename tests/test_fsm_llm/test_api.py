@@ -27,7 +27,6 @@ from fsm_llm.core.definitions import (
     Transition,
     TransitionCondition,
 )
-from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.kinds import ConversationExecutor
 from fsm_llm.engine.roles import RoleCatalog
@@ -972,11 +971,6 @@ _REACHABLE = {
         "max_fsm_cache_size",
         lambda: 3,
         lambda api: api.fsm_manager._max_fsm_cache_size,
-    ),
-    ("FSMManager", "transition_evaluator"): (
-        "transition_config",
-        TransitionEvaluatorConfig,
-        lambda api: api.fsm_manager.transition_evaluator.config,
     ),
     # a mapping is checked, then copied read-only: the read-back is equal, not
     # the same object (see the Mapping branch of the round-trip test)

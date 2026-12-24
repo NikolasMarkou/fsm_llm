@@ -275,7 +275,7 @@ class TestAFailedTurnAndAHostWrite:
         return FSMManager(
             fsm_loader=lambda fid: fsm_definition,
             llm_interface=llm_interface,
-            transition_evaluator=TransitionEvaluator(fsm_definition),
+            transition_evaluator=TransitionEvaluator(),
         )
 
     def test_an_unexpected_turn_failure_is_an_fsm_error_chained_from_it(

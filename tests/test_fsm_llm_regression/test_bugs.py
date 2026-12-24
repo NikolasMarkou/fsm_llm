@@ -201,92 +201,6 @@ class TestMissingCommasInPrompts:
         )
 
 
-# ── B-NEW-2: Transition evaluator low-confidence logic ───────
-
-
-class TestTransitionEvaluatorLowConfidence:
-    """B-NEW-2: Single low-confidence transition returns AMBIGUOUS instead of BLOCKED."""
-
-    def test_single_low_confidence_transition_is_deterministic(self):
-        """A single passing transition should be DETERMINISTIC even with low confidence.
-
-        When there is only one valid transition path, blocking it based on an
-        arbitrary confidence formula is incorrect — it's the only option.
-        """
-        from fsm_llm.core.definitions import (
-            State,
-            Transition,
-            TransitionCondition,
-            TransitionEvaluationResult,
-        )
-        from fsm_llm.core.transition_evaluator import (
-            TransitionEvaluator,
-            TransitionEvaluatorConfig,
-        )
-
-        config = TransitionEvaluatorConfig()
-        evaluator = TransitionEvaluator(config)
-
-        # Create a state with one transition
-        state = State(
-            id="test_state",
-            description="Test",
-            conversation={
-                "purpose": "Testing low confidence",
-            },
-            transitions=[
-                Transition(
-                    target_state="next_state",
-                    description="Go next",
-                    conditions=[
-                        TransitionCondition(
-                            description="Status must be done",
-                            field="status",
-                            operator="equals",
-                            value="done",
-                        )
-                    ],
-                    priority=100,
-                )
-            ],
-        )
-
-        # Manually test _determine_evaluation_result with a low-confidence score
-        transition_scores = [
-            {
-                "transition": state.transitions[0],
-                "passes_conditions": True,
-                "failed_conditions": [],
-            }
-        ]
-
-        result = evaluator._determine_evaluation_result(transition_scores, state)
-
-        # Should be DETERMINISTIC — only one valid path, don't block it
-        assert result.result_type == TransitionEvaluationResult.DETERMINISTIC, (
-            f"Expected DETERMINISTIC for single passing transition, got {result.result_type}"
-        )
-
-
-# ── B-NEW-3: INFO-level logging of evaluation data ───────────
-
-
-class TestEvaluationLoggingLevel:
-    """B-NEW-3: Evaluation result logged at INFO instead of DEBUG."""
-
-    def test_evaluation_result_not_logged_at_info(self):
-        """_evaluate_single_transition should not log evaluation_result at INFO level."""
-        import inspect
-
-        from fsm_llm.core.transition_evaluator import TransitionEvaluator
-
-        source = inspect.getsource(TransitionEvaluator._evaluate_single_transition)
-        # The problematic line is: logger.info("evaluation_result : ...")
-        assert 'logger.info("evaluation_result' not in source, (
-            "evaluation_result should be logged at DEBUG, not INFO"
-        )
-
-
 # ── B-NEW-4: Initialization order in API ─────────────────────
 
 
@@ -569,44 +483,6 @@ class TestDisableWarningsModule:
                     f"disable_warnings should filter fsm_llm, not just fsm_llm: {line.strip()}"
                 )
                 break
-
-
-# ── P3-B7: Redundant DEBUG logging in transition_evaluator ───
-
-
-class TestRedundantTransitionLogging:
-    """P3-B7: Unconditional DEBUG logs duplicate the detailed_logging-gated output."""
-
-    def test_no_unconditional_evaluation_result_logging(self):
-        """_evaluate_single_transition should not log evaluation_result unconditionally."""
-        from fsm_llm.core.transition_evaluator import TransitionEvaluator
-
-        source = inspect.getsource(TransitionEvaluator._evaluate_single_transition)
-        # After fix, there should be no unconditional logger.debug with "evaluation_result"
-        # outside of an if self.config.detailed_logging block
-        lines = source.split("\n")
-        for i, line in enumerate(lines):
-            if "logger.debug" in line and "evaluation_result" in line:
-                # Check if it's inside a detailed_logging block
-                context_lines = lines[max(0, i - 3) : i]
-                in_detailed = any("detailed_logging" in cl for cl in context_lines)
-                assert in_detailed, (
-                    f"Unconditional evaluation_result log found at line {i}: {line.strip()}"
-                )
-
-    def test_no_unconditional_condition_result_logging(self):
-        """_evaluate_transition_conditions should not log unconditionally."""
-        from fsm_llm.core.transition_evaluator import TransitionEvaluator
-
-        source = inspect.getsource(TransitionEvaluator._evaluate_transition_conditions)
-        lines = source.split("\n")
-        for i, line in enumerate(lines):
-            if "logger.debug" in line and "evaluation_result" in line:
-                context_lines = lines[max(0, i - 3) : i]
-                in_detailed = any("detailed_logging" in cl for cl in context_lines)
-                assert in_detailed, (
-                    f"Unconditional evaluation_result log found: {line.strip()}"
-                )
 
 
 # ── P3-B8: Redundant double error logging in runner ──────────

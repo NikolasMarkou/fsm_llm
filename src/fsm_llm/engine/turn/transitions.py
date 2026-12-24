@@ -97,7 +97,7 @@ class TransitionsMixin(_PipelineSurface):
 
         previous_state_id = instance.current_state
 
-        # The gate reads the committed context only; never pass `extracted_data` as a third argument, it would re-apply the model's value over what the context holds.
+        # The gate reads the committed context only, never the model's extraction beside it.
         evaluation = self.transition_evaluator.evaluate_transitions(
             current_state, instance.context
         )

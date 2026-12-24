@@ -27,7 +27,6 @@ from fsm_llm.core.definitions.executable import (
 from fsm_llm.core.definitions.executable_instance import identity_of
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
-from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import (
     DEFAULT_EXECUTABLE_MAX_STEPS,
@@ -711,34 +710,18 @@ def _arun(instance: FsmInstance, context: RunContext, **seams: Any) -> RunResult
 
 
 class TestTheApiSettingsOfTheContext:
-    def test_the_two_settings_reach_the_api_of_the_run(
+    def test_the_setting_reaches_the_api_of_the_run(
         self, recorded: list[_RecordingAPI]
     ) -> None:
-        config = TransitionEvaluatorConfig(detailed_logging=True)
-        context = _context(
-            api_settings={"max_history_size": 3, "transition_config": config}
-        )
+        context = _context(api_settings={"max_history_size": 3})
         assert _executable().run({"topic": "t"}, context=context).success
-        manager = recorded[0].fsm_manager
-        assert manager.max_history_size == 3
-        assert manager.transition_evaluator.config is config
+        assert recorded[0].fsm_manager.max_history_size == 3
 
     def test_no_settings_leave_the_api_defaults(
         self, recorded: list[_RecordingAPI]
     ) -> None:
         assert _executable().run({"topic": "t"}, context=_context()).success
-        manager = recorded[0].fsm_manager
-        assert manager.max_history_size == 5
-        assert manager.transition_evaluator.config == TransitionEvaluatorConfig()
-
-    def test_one_setting_leaves_the_other_at_its_default(
-        self, recorded: list[_RecordingAPI]
-    ) -> None:
-        context = _context(api_settings={"max_history_size": 2})
-        assert _executable().run({"topic": "t"}, context=context).success
-        manager = recorded[0].fsm_manager
-        assert manager.max_history_size == 2
-        assert manager.transition_evaluator.config == TransitionEvaluatorConfig()
+        assert recorded[0].fsm_manager.max_history_size == 5
 
 
 class TestTheSeedSeam:

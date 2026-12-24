@@ -65,7 +65,6 @@ class TestLLMSettings:
             "max_tokens",
             "llm_interface",
             "path",
-            "transition_config",
         ]:
             with subtests.test(key=key):
                 with pytest.raises(EvalConfigError, match="llm_kwargs may not set"):

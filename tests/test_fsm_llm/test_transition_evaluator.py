@@ -2,28 +2,24 @@
 Dedicated unit tests for TransitionEvaluator.
 
 Tests the core transition evaluation logic: DETERMINISTIC, AMBIGUOUS, and BLOCKED outcomes,
-condition evaluation, priority ranking, and configuration.
+condition evaluation, and priority ranking.
 """
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
+from fsm_llm import API
 from fsm_llm.core.definitions import (
     FSMContext,
     State,
     Transition,
     TransitionCondition,
-    TransitionEvaluation,
     TransitionEvaluationResult,
 )
 from fsm_llm.core.transition_evaluator import (
     TransitionEvaluator,
-    TransitionEvaluatorConfig,
 )
-from tests.test_fsm_llm.support import _a2_state
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -208,85 +204,10 @@ class TestEdgeCases:
         assert result.result_type == TransitionEvaluationResult.DETERMINISTIC
 
 
-class TestWorkingContextPreparation:
-    """Test context merging for evaluation."""
-
-    def test_none_extracted_data(self):
-        """None extracted_data should not cause errors."""
-        t = _make_transition("next")
-        evaluator = TransitionEvaluator()
-        state = _make_state("start", [t])
-        result = evaluator.evaluate_transitions(
-            state, _make_context(), extracted_data=None
-        )
-
-        assert result.result_type == TransitionEvaluationResult.DETERMINISTIC
-
-
-class TestSameTargetTies:
-    """Two passing transitions to one target at one priority are one
-    candidate, not an ambiguity (F-DV-01). Priority stays decisive."""
+def test_the_removed_config_is_refused_by_name() -> None:
+    with pytest.raises(TypeError, match="'transition_config'"):
+        API({}, model="some-model", transition_config=object())
 
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-
-
-def _a2_evaluate(
-    transitions: list[Transition],
-    data: dict[str, Any] | None = None,
-    config: TransitionEvaluatorConfig | None = None,
-) -> TransitionEvaluation:
-    context = FSMContext()
-    context.data.update(data or {})
-    return TransitionEvaluator(config).evaluate_transitions(
-        _a2_state(transitions), context
-    )
-
-
-def _a2_conditions(count: int) -> list[TransitionCondition]:
-    return [
-        TransitionCondition(
-            description=f"x is set ({i})",
-            requires_context_keys=["x"],
-            logic={"==": [{"var": "x"}, 1]},
-        )
-        for i in range(count)
-    ]
-
-
-class TestStep02A2:
-    """A2: among passing transitions the unique lowest priority wins outright."""
-
-
-def _step10_state(priorities: list[int], passing: list[bool]) -> State:
-    return State(
-        id="s",
-        description="d",
-        conversation={
-            "purpose": "p",
-        },
-        transitions=[
-            Transition(
-                target_state=f"t{i}",
-                description=f"to t{i}",
-                priority=priority,
-                conditions=[
-                    TransitionCondition(
-                        description=f"c{i}",
-                        logic={"==": [{"var": "go"}, ok]},
-                    )
-                ],
-            )
-            for i, (priority, ok) in enumerate(zip(priorities, passing, strict=True))
-        ],
-    )
-
-
-def _step10_evaluate(state: State, config: Any = None) -> Any:
-    from fsm_llm.core.definitions import FSMContext
-    from fsm_llm.core.transition_evaluator import TransitionEvaluator
-
-    return TransitionEvaluator(config).evaluate_transitions(
-        state, FSMContext(data={"go": True})
-    )

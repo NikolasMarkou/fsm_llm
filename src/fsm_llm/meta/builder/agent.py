@@ -31,7 +31,6 @@ _UNREAD = (
     "instructions",
     "enable_prompt_cache",
     "max_history_size",
-    "transition_config",
     "output_schema",
     "reflect_every_n",
     "auto_summarize_after",

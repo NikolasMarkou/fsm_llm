@@ -36,7 +36,6 @@ from fsm_llm.core.loaders import (
 )
 from fsm_llm.core.transition_evaluator import (
     TransitionEvaluator,
-    TransitionEvaluatorConfig,
 )
 from fsm_llm.engine.fsm.budget import check_turn_limits
 from fsm_llm.engine.fsm.manager import FSMManager
@@ -110,7 +109,6 @@ class API(
         max_tokens: int | None = None,
         max_history_size: int = DEFAULT_MAX_HISTORY_SIZE,
         max_message_length: int = DEFAULT_MAX_MESSAGE_LENGTH,
-        transition_config: TransitionEvaluatorConfig | None = None,
         max_fsm_cache_size: int = DEFAULT_MAX_FSM_CACHE_SIZE,
         *,
         targets: TargetResolver | None = None,
@@ -164,7 +162,7 @@ class API(
             **llm_kwargs: More settings of the default interface.
 
         Raises:
-            TypeError: ``executors``, ``session_store`` or a handler keyword
+            TypeError: ``executors``, ``session_store``, ``transition_config`` or a handler keyword
                 (``handlers``, ``handler_error_mode``, ``handler_timeout``): there are
                 none. ``targets``, ``roles``, ``tools`` or ``approver`` of the wrong shape.
             MissingExecutorError: the definition holds a state of a kind that has no
@@ -176,6 +174,10 @@ class API(
         if "executors" in llm_kwargs:
             raise TypeError(
                 "API() takes no 'executors' argument: the state kinds are a closed set"
+            )
+        if "transition_config" in llm_kwargs:
+            raise TypeError(
+                "API() takes no 'transition_config' argument: the ranking has no settings"
             )
         if "session_store" in llm_kwargs:
             raise TypeError(
@@ -249,8 +251,7 @@ class API(
         # Build no prompt builders here: FSMManager builds them once with max_history_size; config-less ones pin the window to 5 messages.
 
         # Create transition evaluator
-        evaluator_config = transition_config or TransitionEvaluatorConfig()
-        transition_evaluator = TransitionEvaluator(evaluator_config)
+        transition_evaluator = TransitionEvaluator()
 
         # FSM stacking support (initialized before FSMManager so closure can access it)
         self._temp_fsm_definitions: dict[str, FSMDefinition] = {}
