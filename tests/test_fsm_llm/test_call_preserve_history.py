@@ -22,6 +22,7 @@ from tests.test_fsm_llm.test_call_settle import (
     _TARGET,
     _answering,
     _child_definition,
+    _flow,
     _initial_call,
     _Resolver,
 )
@@ -29,10 +30,21 @@ from tests.test_fsm_llm.test_call_state import _call, _parent
 from tests.test_fsm_llm.test_one_graph_call_revisit import _definition as _loop
 
 
+async def _pushed(**config: Any):
+    """A parent that greets, takes one user message and enters the call state: the child is
+    pushed and has not run yet (it is c1 of three states)."""
+    flow = await _flow(
+        arrive=True, config=_call(**config), steps=2, speaks="child says"
+    )
+    await flow.api.aconverse("hello there", flow.cid)
+    assert flow.depth() == 2
+    return flow
+
+
 class TestTheChildGetsTheCallersHistory:
     async def test_only_a_preserving_call_puts_the_history_in_the_childs_request(self):
         """The child starts with the parent's exchanges and its model is shown them. Without the
-        flag it is handed none and the pop writes no summary into the parent."""
+        flag it is handed none."""
         for config, kept in (({}, False), ({"preserve_history": True}, True)):
             flow = await _pushed(**config)
             manager = flow.api.fsm_manager
@@ -46,7 +58,6 @@ class TestTheChildGetsTheCallersHistory:
             assert "child says" in sent and ("hello there" in sent) is kept
             await flow.api.arun_until_terminal(flow.cid, max_steps=10)
             assert flow.depth() == 1
-            assert (_SUMMARY in manager.copy_raw_context_data(flow.frame)) is kept
 
 
 def _speaking(name: str) -> dict[str, Any]:

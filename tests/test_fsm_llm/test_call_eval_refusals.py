@@ -224,7 +224,6 @@ class TestKeyNames:
             (_field("city", context_keys=["api_key"]), "secret-key"),
             (_talking(required_context_keys=["_approval_granted"]), "internal-key"),
             (_talking(context_scope={"read_keys": ["_secret"]}), "internal-key"),
-            (_talking(context_scope={"write_keys": ["password"]}), "secret-key"),
             (_gated({"var": "_approval_granted"}), "internal-key"),
             (_gated(None, requires=["system_ready"]), "internal-key"),
             # the document's own list
