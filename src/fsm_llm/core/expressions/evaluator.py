@@ -11,12 +11,13 @@ from fsm_llm.constants import (
     MAX_JSONLOGIC_DEPTH,
     MAX_JSONLOGIC_ITERATIONS,
     MAX_JSONLOGIC_RESULT_CHARS,
+    MAX_JSONLOGIC_RESULT_SIZE,
 )
 from fsm_llm.core.definitions import TransitionEvaluationError
 from fsm_llm.logging import logger
 
 from .access import _op_missing, _op_missing_some, _op_var, get_var
-from .arrays import check_result_items, is_array
+from .arrays import check_result_items, is_array, value_size
 from .logic_and_text import _type_names
 from .registry import _SHORT_CIRCUIT_OPERATORS, operations
 from .undefined import (
@@ -28,12 +29,14 @@ from .undefined import (
 
 
 class _WorkCounter:
-    """Operator evaluations and lambda invocations of one top-level call."""
+    """Operator evaluations and lambda invocations of one top-level call, and the sizes of
+    the containers it measured (``arrays.value_size``)."""
 
-    __slots__ = ("count",)
+    __slots__ = ("count", "sizes")
 
     def __init__(self) -> None:
         self.count = 0
+        self.sizes: dict[int, tuple[Any, int]] = {}
 
 
 #: The counter of the top-level `evaluate_logic` call in progress. A ContextVar
@@ -54,6 +57,17 @@ def _charge() -> None:
     if work.count > MAX_JSONLOGIC_ITERATIONS:
         raise TransitionEvaluationError(
             f"JsonLogic evaluation exceeds {MAX_JSONLOGIC_ITERATIONS} operations"
+        )
+
+
+# Every operator that builds a value out of others is measured: a shared part doubles per step at no cost in memory, so never measure the final result alone.
+def _check_size(value: Any, operator: str) -> None:
+    """``TransitionEvaluationError`` when *value* passes ``MAX_JSONLOGIC_RESULT_SIZE``."""
+    work = _WORK.get()
+    known = {} if work is None else work.sizes
+    if value_size(value, known) > MAX_JSONLOGIC_RESULT_SIZE:
+        raise TransitionEvaluationError(
+            f"JsonLogic '{operator}' result exceeds a size of {MAX_JSONLOGIC_RESULT_SIZE}"
         )
 
 
@@ -153,7 +167,9 @@ def _op_map(values: list, data: dict[str, Any], _depth: int) -> list[Any]:
         return []
     check_result_items(len(array), "map")
     results = (_lambda_body(body, item, _depth) for item in array)
-    return [None if r is _UNDEFINED else r for r in results]
+    mapped = [None if r is _UNDEFINED else r for r in results]
+    _check_size(mapped, "map")
+    return mapped
 
 
 def _op_filter(values: list, data: dict[str, Any], _depth: int) -> list[Any]:
@@ -391,7 +407,12 @@ def _evaluate_logic(logic: Any, data: dict[str, Any] | None, _depth: int) -> Any
     operation = operations[operator]
 
     try:
-        return operation(*evaluated_values)
+        if operator == "cat":  # measured before `str()` writes a shared part out twice
+            _check_size(evaluated_values, operator)
+        result = operation(*evaluated_values)
+        if operator in ("merge", "obj"):
+            _check_size(result, operator)
+        return result
     except TransitionEvaluationError:
         raise
     except Exception as e:

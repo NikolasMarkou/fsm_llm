@@ -23,6 +23,26 @@ def check_result_items(count: int, operator: str) -> None:
         )
 
 
+def value_size(value: Any, known: dict[int, tuple[Any, int]]) -> int:
+    """The characters of *value* plus one for each value in it, a shared part counted at
+    every place it is reached.
+
+    *known* maps the ``id`` of a measured container to it (held, so no id is reused) and its
+    size: a value built out of measured parts costs its own width and no more.
+    """
+    if isinstance(value, str):
+        return 1 + len(value)
+    if not isinstance(value, dict) and not is_array(value):
+        return 1
+    seen = known.get(id(value))
+    if seen is not None:
+        return seen[1]
+    parts = [*value, *value.values()] if isinstance(value, dict) else value
+    size = 1 + sum(value_size(part, known) for part in parts)
+    known[id(value)] = (value, size)
+    return size
+
+
 def merge(*args: Any) -> list[Any]:
     """The ``merge`` operator: flatten its arguments one level into one list.
 

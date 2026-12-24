@@ -604,3 +604,34 @@ class TestLambdaScopeNeverHandsOutUndefined:
     def test_missing_of_an_undefined_accumulator_is_unchanged(self):
         body = {"missing": ["accumulator"]}
         assert evaluate_logic({"reduce": [[1], body, _ESC_UNDEF]}, {}) == []
+
+
+class TestABuiltValueIsBounded:
+    """A shared part doubles per step at no cost in memory, until something writes it out."""
+
+    @staticmethod
+    def _fold(steps: int, body: dict, initial: list) -> Any:
+        return evaluate_logic({"reduce": [[0] * steps, body, initial]}, {})
+
+    def test_a_string_inside_a_list_cannot_double_without_end(self):
+        part = {"var": "accumulator.0"}
+        with pytest.raises(TransitionEvaluationError, match="size"):
+            self._fold(40, {"merge": [{"cat": [part, part]}]}, ["aaaaaaaa"])
+
+    def test_a_shared_list_cannot_double_without_end(self):
+        whole = {"var": "accumulator"}
+        with pytest.raises(TransitionEvaluationError, match="size"):
+            self._fold(60, {"merge": [{"obj": ["a", whole, "b", whole]}]}, [1])
+
+    def test_a_shared_part_is_measured_before_cat_writes_it_out(self):
+        shared: Any = ["x"]
+        for _ in range(40):
+            shared = [shared, shared]
+        with pytest.raises(TransitionEvaluationError, match="size"):
+            evaluate_logic({"cat": [{"var": "v"}]}, {"v": shared})
+
+    def test_an_ordinary_fold_and_a_long_text_pass(self):
+        body = {"merge": [{"var": "accumulator"}, {"var": "current"}]}
+        assert len(self._fold(1_000, body, [])) == 1_000
+        text = "a" * 1_000_000
+        assert evaluate_logic({"cat": [{"var": "t"}, "!"]}, {"t": text}) == text + "!"

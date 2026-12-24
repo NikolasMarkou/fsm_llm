@@ -351,6 +351,11 @@ MAX_JSONLOGIC_ITERATIONS = 10_000
 #: most key and value pairs of one `obj`.
 MAX_JSONLOGIC_RESULT_ITEMS = 1_000
 
+#: Largest value an operator may build in one evaluation: its characters plus one for each
+#: value in it, a value reached twice counted twice (two references to one list double what
+#: a prompt, a copy or a log line holds, though not the memory).
+MAX_JSONLOGIC_RESULT_SIZE = 4_000_000
+
 #: Longest string a `reduce` accumulator may hold between two steps: a `cat` of
 #: the accumulator with itself doubles it per step, which the iteration bound
 #: alone would let reach an unusable size.
