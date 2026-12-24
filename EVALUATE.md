@@ -55,7 +55,7 @@ find examples/ -name "run.py" | sort
 
 The count will grow over time. The scoring system is ratio-based (percentages), so adding examples doesn't break historical comparisons.
 
-A run is comparable only with a run over the same examples, scorer version and model. Ten near-duplicate examples left the set after 0.16.0, so a later score does not compare with the runs below.
+A run is comparable only with a run over the same examples, scorer version and model.
 
 ### Categories
 
@@ -269,14 +269,6 @@ Compare current run's per-example scores against the previous run. Flag:
 - **Improvements**: Score increased (a fix worked)
 - **New examples**: First-time evaluation (no comparison)
 
-**Comparability break (2026-09-29 restructure).** Since the extensions moved under
-`fsm_llm`, one library-wide `logger.disable("fsm_llm")` silences agents, reasoning,
-workflows, monitor and harness logs, and no example enables logging. Before, their
-warnings and tracebacks reached stderr, which `scripts/eval_examples.py` scans for failure signals and
-which the per-example logs keep. Runs from before and after that change are not
-comparable, for agent examples especially: re-baseline before flagging a regression or
-improvement, and expect thinner per-example logs.
-
 ---
 
 ## 7. Model Compatibility Matrix
@@ -314,7 +306,6 @@ evaluation/
 │       │   ├── agents_debate.log
 │       │   └── ...
 │       └── ...
-├── 2026-03-28:10-15_36aed00_qwen3.5-4b.md     # Legacy manual runs
 └── ...
 ```
 
@@ -323,8 +314,8 @@ evaluation/
 `python scripts/eval_examples.py` produces three outputs per run:
 
 1. **`scorecard.md`** -- date, git commit, model, scores table (per-example with score/duration/failures), summary (health score, distribution, category breakdown, top failure codes), timing stats. "Total wall time" is the real elapsed time of the run; "Total example time" is the sum of the example durations (sequential equivalent).
-2. **`results.json`** -- same data in machine-readable format for scripting, diffing, and trend analysis. The keys of the old format are unchanged; newer runs add `wall_time_s`, `workers`, `default_timeout` and `evaluator`
-3. **`logs/<category>/<name>.log`** -- full stdout+stderr capture per example, with metadata header (exit code, duration, timeout status). The example child runs with `PYTHONUNBUFFERED=1`, so the log of an example killed by its timeout holds the output it printed before the kill (earlier runs left such a log empty, which made a slow model look like a loop)
+2. **`results.json`** -- same data in machine-readable format for scripting, diffing, and trend analysis. It also names `wall_time_s`, `workers`, `default_timeout` and `evaluator`
+3. **`logs/<category>/<name>.log`** -- full stdout+stderr capture per example, with metadata header (exit code, duration, timeout status). The example child runs with `PYTHONUNBUFFERED=1`, so the log of an example killed by its timeout holds the output it printed before the kill
 
 ### Custom Output Directory
 
@@ -333,7 +324,7 @@ evaluation/
 python scripts/eval_examples.py --output-dir evaluation/my_run
 ```
 
-A run never overwrites another: when the auto-generated name already exists (two runs in the same minute on the same commit and model), `_2`, `_3`, ... is appended. Before the `fsm_llm.eval` move, such a rerun overwrote the first run's files.
+A run never overwrites another: when the auto-generated name already exists (two runs in the same minute on the same commit and model), `_2`, `_3`, ... is appended.
 
 ### Comparing Runs
 
@@ -353,16 +344,24 @@ cat evaluation/<run-dir>/logs/agents/agents_debate.log
 
 ## 9. Evaluation Log Index
 
-The newest run. Earlier entries are in the git history of this file. Clones of other examples were removed after this run, so its totals are not comparable with a run over the current set.
+The log starts again with release 0.17.0.
 
 ---
 
-### Run 015 -- 2026-12-16 (release 0.16.0, the One Graph remainder)
+### Run 001 -- 2026-12-24 (release 0.17.0)
 
-- **Model**: `ollama_chat/frob/ternary-bonsai-2.5` | **Commit**: `0775eef5` | **Workers**: 1 | **Timeout**: 120 s default | **Wall time**: 7428.6 s
-- **Health Score**: 389/420 = 92.6% as run, on 105 examples. On the 103 examples shared with the baseline run of the same day and settings (`3a62d53d`, the commit before this work, 384/412 = 93.2%): 381/412 = 92.5% as run.
-- **Changed examples**: one, `advanced/budget_review` 4 -> 1. It was the first example of the run and its first model call timed out at 120 s while Ollama loaded the model; run again alone on the warm server it scores 4. With that score the 103 shared examples total 384/412 = 93.2%, equal to the baseline.
-- **New examples**: `agents/team_blackboard` 4, `agents/team_contract_net` 4.
-- The commits after `0775eef5` keep the tool identity digest independent of the package version and touch comments and the gate script.
+- **Model**: `ollama_chat/frob/ternary-bonsai-2.5` | **Commit**: `7ada9a95` | **Workers**: 1 | **Timeout**: 120 s default | **Wall time**: 2729.3 s | temperature 0.5, 1000 tokens per call
+- **Health Score**: 251/268 = 93.7% on 67 examples, 59 of them at 4. Per category: advanced, basic, meta, reasoning and workflows 100%, agents 90%, classification 90%, intermediate 83%.
+- **Conversation evals**: 12 of 12 trials. **Artifacts built by the model** (`evaluation/live_build.py`, one run each): 6 of 6 workflows and agents pass; 3 of 3 chatbots work, two of them one turn later than the strict check allows, because they ask for a confirmation.
+- **Below 4, and what was changed**:
+  - `intermediate/book_recommendation` 2: the script raised a `TypeError` and printed it. Repaired, and its scripted chat now answers the recommendation.
+  - `classification/multi_intent` 2: it classified every second message only. Every open state classifies now.
+  - `agents/skill_loader` 2: it asked for the weather and has no weather tool. It asks what its tools can answer.
+  - `agents/reflexion` 2: its stub search matched exact phrases only. It matches words.
+  - `agents/eval_opt_structured` 2: its evaluator refused JSON on one line, and it read keys no run writes.
+  - `agents/hierarchical_orchestrator` 2: its answer was cut at 1000 tokens. It allows 4000.
+  - `agents/orchestrator_specialist` 2: it ran past its 300 s budget, then failed on a missing key of the stopped run. The library names that key now, and the specialists use `native_fc` and 4000 tokens.
+  - `agents/agent_per_state` 1: slow, not stuck. It ends in 681 s and 736 s, and its limit is 1000 s now.
+- **After the changes** each of the eight scored 4 in two runs of its own. The whole set was not run again in one go, so there is no new total.
 
 _New evaluation runs should be appended above this line._

@@ -110,6 +110,8 @@ CATEGORY_TIMEOUTS: dict[str, int] = {
 EXAMPLE_TIMEOUTS: dict[str, int] = {
     "advanced/e_commerce": 300,
     "reasoning/math_tutor": 300,
+    # three phases, each a whole agent loop: 681 s and 736 s measured on a local 27b model
+    "agents/agent_per_state": 1000,
     "agents/reflexion": 240,
     "agents/debate": 360,
     "agents/evaluator_optimizer": 360,

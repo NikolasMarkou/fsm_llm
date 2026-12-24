@@ -32,7 +32,7 @@ Upgrading from 0.16.0, the changes most callers meet first:
 
 This is the short version: every change that breaks a caller is one of the entries marked BREAKING below, with the old form and the new one. The list of every change follows.
 
-Known limit: the test suite uses scripted models. It says nothing about model quality, and no full live evaluation of this release was made.
+Known limit: the test suite uses scripted models and says nothing about model quality. One live evaluation was made, with one local model: 93.7% on the 67 examples before the scripts it found at fault were repaired (`EVALUATE.md`, Run 001).
 
 ### Added
 

@@ -4,7 +4,7 @@ Orchestrator with Specialist Agents
 
 Demonstrates the Orchestrator pattern with real specialist agents (not
 mock workers). The orchestrator decomposes a task and delegates subtasks
-to specialized ReactAgents, each with domain-specific tools.
+to specialized agents, each with domain-specific tools.
 
 Architecture:
   - Orchestrator: Decomposes and synthesizes
@@ -128,15 +128,32 @@ def create_specialist_worker(model: str):
     risk_registry = ToolRegistry()
     risk_registry.register(risk_evaluation._tool_definition)
 
+    # native_fc ends when the model asks for no further tool: a specialist whose tools
+    # cannot answer everything reports what it found instead of looking on
     specialists = {
         "financial": Agent(
-            "react", fin_registry, model=model, max_iterations=6, temperature=0.5
+            "native_fc",
+            fin_registry,
+            model=model,
+            max_iterations=6,
+            temperature=0.5,
+            max_tokens=4000,
         ),
         "technical": Agent(
-            "react", tech_registry, model=model, max_iterations=6, temperature=0.5
+            "native_fc",
+            tech_registry,
+            model=model,
+            max_iterations=6,
+            temperature=0.5,
+            max_tokens=4000,
         ),
         "risk": Agent(
-            "react", risk_registry, model=model, max_iterations=6, temperature=0.5
+            "native_fc",
+            risk_registry,
+            model=model,
+            max_iterations=6,
+            temperature=0.5,
+            max_tokens=4000,
         ),
     }
 
@@ -180,6 +197,7 @@ def main():
         model=model,
         max_iterations=15,
         temperature=0.7,
+        max_tokens=4000,
         worker_factory=worker,
         max_workers=4,
     )
