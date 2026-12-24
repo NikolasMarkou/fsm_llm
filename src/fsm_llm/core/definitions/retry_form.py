@@ -21,8 +21,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .call_chain import edge, status_in
-from .derived_forms import form_config, require_failure_edge, silent
+from .call_chain import edge, silent_state, status_in
+from .derived_forms import form_config, require_failure_edge
 from .kinds import CallStateConfig
 from .limits import (
     DEFAULT_RETRY_MAX_ATTEMPTS,
@@ -91,7 +91,9 @@ def expand(
     emitted: dict[str, dict[str, Any]] = {
         state_id: {**base, "origin": ORIGIN, "call": call, "transitions": edges},
         gate: {
-            **silent(gate, "Decide whether to try the call again", ORIGIN),
+            **silent_state(
+                gate, description="Decide whether to try the call again", origin=ORIGIN
+            ),
             "transitions": [
                 edge(
                     state_id,
@@ -105,7 +107,9 @@ def expand(
     }
     if config.backoff_seconds is not None:
         emitted[backoff] = {
-            **silent(backoff, "Wait before trying again", ORIGIN),
+            **silent_state(
+                backoff, description="Wait before trying again", origin=ORIGIN
+            ),
             "wait": {
                 "timeout_seconds": config.backoff_seconds,
                 "on_timeout": gate,

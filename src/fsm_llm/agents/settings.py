@@ -39,8 +39,6 @@ class AgentSettings(BaseModel):
     """Maximum tokens per LLM response, not the token budget of the run."""
     output_schema: type | None = Field(default=None, exclude=True)
     """A pydantic model class: the answer is validated against it (``Agent.parsed``)."""
-    transition_config: Any = Field(default=None, exclude=True)
-    """A ``TransitionEvaluatorConfig`` for the run's ``API``; ``None`` is the core default."""
     max_history_size: int | None = None
     """Cap on the conversation history kept per turn; ``None`` is the core ``API`` default."""
     enable_prompt_cache: bool = False

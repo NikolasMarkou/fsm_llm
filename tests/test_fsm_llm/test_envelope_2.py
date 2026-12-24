@@ -90,12 +90,15 @@ def test_the_path_of_a_body_error_starts_at_the_body() -> None:
     assert raised.value.problems[0].startswith("body.nope: "), raised.value.problems
 
 
-def test_the_removed_workflow_body_is_refused_in_one_line() -> None:
-    document = _doc({"initial_step_id": "one", "steps": {}})
-    assert ex.adapter_label(document) == "workflow"
-    with pytest.raises(ex.ExecutableDocumentError) as raised:
-        ex.parse_executable(document)
-    assert raised.value.problems == (f"body: {ex.WORKFLOW_REFUSAL}",)
+def test_an_older_document_is_refused_by_the_models() -> None:
+    for old, line in (
+        (_doc({"initial_step_id": "one", "steps": {}}), "body.initial_step_id: "),
+        ({**_doc(), "kind": "fsm"}, "kind: "),
+        ({**_doc(), "schema_version": "1.0"}, "schema_version: version '1.0'"),
+    ):
+        envelope, report = load_executable(old)
+        assert envelope is None
+        assert any(e.startswith(f"[schema] {line}") for e in report.errors), line
 
 
 def _model(body: dict[str, Any], **over: Any) -> list[str]:

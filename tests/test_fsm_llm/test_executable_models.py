@@ -11,16 +11,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.resources
 import json
-import os
 import subprocess
 import sys
 import types
 import typing
 from typing import Any
 
-import pydantic
 import pytest
 
 from fsm_llm.core.codes import Lifecycle
@@ -38,10 +35,6 @@ from tests.test_fsm_llm import kind_corpus as kc
 
 _CASES = corpus.fsm_cases()
 _INDEX = json.loads(corpus.INDEX_PATH.read_text(encoding="utf-8"))
-_REGENERATE = (
-    "regenerate: python -m tests.executables_corpus --write "
-    f"(the bytes depend on the pinned pydantic, here {pydantic.VERSION})"
-)
 
 
 def _fsm(**state_a: Any) -> dict[str, Any]:
@@ -630,23 +623,9 @@ class TestInstantiation:
         assert issubclass(ex.InstanceIdentityMismatchError, ex.InstantiationError)
 
 
-class TestTheShippedSchema:
-    def test_it_equals_the_models(self):
-        shipped = json.loads(ex.SCHEMA_PATH.read_text(encoding="utf-8"))
-
-        assert shipped == ex.executable_json_schema(), _REGENERATE
-
-    def test_it_is_found_through_the_package(self):
-        resource = importlib.resources.files("fsm_llm.core.definitions").joinpath(
-            "schemas/executable.schema.json"
-        )
-
-        assert resource.read_text(encoding="utf-8") == ex.SCHEMA_PATH.read_text(
-            encoding="utf-8"
-        )
-
+class TestTheEnvelopeShape:
     def test_it_has_one_body_shape_no_kind_and_no_identity(self):
-        schema = ex.executable_json_schema()
+        schema = ex.ExecutableEnvelope.model_json_schema()
 
         assert schema["properties"]["body"] == {"$ref": "#/$defs/GraphBody"}
         assert "schema" in schema["properties"]
@@ -655,29 +634,6 @@ class TestTheShippedSchema:
         assert "kind" not in schema["$defs"].get("State", {}).get(
             "properties", {}
         )  # d454fd62/D-015
-
-    def test_it_is_the_same_under_three_hash_seeds(self):
-        code = (
-            "from fsm_llm.core.definitions.executable import schema_text; "
-            "print(schema_text(), end='')"
-        )
-        shipped = ex.SCHEMA_PATH.read_text(encoding="utf-8")
-        children = {
-            seed: subprocess.Popen(
-                [sys.executable, "-c", code],
-                env={**os.environ, "PYTHONHASHSEED": seed},
-                stdout=subprocess.PIPE,
-                text=True,
-            )
-            for seed in ("0", "1", "12345")
-        }
-        for (
-            seed,
-            child,
-        ) in children.items():  # started together: one import time, not three
-            out, _ = child.communicate(timeout=120)
-            assert child.returncode == 0
-            assert out == shipped, f"PYTHONHASHSEED={seed}; {_REGENERATE}"
 
 
 def test_the_schema_id_constant_is_the_literal_of_the_model():

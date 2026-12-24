@@ -107,8 +107,6 @@ class AgentRunContext:
         settings: dict[str, Any] = {}
         if self.config.max_history_size is not None:
             settings["max_history_size"] = self.config.max_history_size
-        if self.config.transition_config is not None:
-            settings["transition_config"] = self.config.transition_config
         # the registry the run's `API` serves: the agent's, a view of it, or a private one
         tools = graph_kwargs.get("tools")
         return RunContext(
@@ -148,8 +146,6 @@ class AgentRunContext:
             self._event_log is not None
         ):  # the host's log holds every conversation of the run
             kwargs["event_log"] = self._event_log
-        if self.config.transition_config is not None:
-            kwargs["transition_config"] = self.config.transition_config
         if self.config.max_history_size is not None:
             kwargs["max_history_size"] = self.config.max_history_size
         if self.config.enable_prompt_cache:

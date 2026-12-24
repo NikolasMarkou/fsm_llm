@@ -74,12 +74,6 @@ class TestRegistryShape:
         assert bare.conversation is None and sk.kind_of(bare) is sk.CONVERSATION
         assert sk.CONVERSATION.minted_keys(bare) == ()
 
-    def test_the_vocabulary_enum_equals_the_registry_names(self):
-        assert [m.value for m in sk.StateKindName] == [s.name for s in sk.KINDS]
-        assert sk.StateKindName.from_string("llm") is (sk.StateKindName.LLM)
-        with pytest.raises(ValueError):
-            sk.StateKindName.from_string("Completion ")
-
     def test_config_fields_equal_the_model_valued_optional_fields_of_state(self):
         """Guards: a new `State` kind field with no spec (and a spec naming no field)."""
         declared = {s.config_field for s in sk.KINDS}
@@ -92,11 +86,6 @@ class TestRegistryShape:
     def test_specs_are_frozen(self):
         with pytest.raises(Exception):
             sk.LLM.name = "other"  # type: ignore[misc]
-
-    def test_get_kind_finds_by_name_and_refuses_an_unknown_one(self):
-        assert sk.get_kind("call") is sk.CALL
-        with pytest.raises(KeyError, match="nope"):
-            sk.get_kind("nope")
 
 
 class TestKindOf:
@@ -736,17 +725,6 @@ class TestVerifierHooks:
     _WANTED = ("LLM state '", "a key only the host or an llm call")
 
     @staticmethod
-    def _stage_warnings(fsm_data: dict[str, Any]) -> list[str]:
-        """The warnings of the validator's kind stage alone (raw shapes that never
-        load reach it too): `_validate_kind_states`, which the parent spelled
-        `_validate_completion_states`."""
-        from fsm_llm.core.verify import FSMValidator
-
-        validator = FSMValidator(copy.deepcopy(fsm_data))
-        validator._validate_kind_states()
-        return list(validator.result.warnings)
-
-    @staticmethod
     def _kind_warnings(fsm_data: dict[str, Any]) -> list[str]:
         """The kind warnings of a whole `validate()` run."""
         from fsm_llm.core.verify import FSMValidator
@@ -765,37 +743,17 @@ class TestVerifierHooks:
 
     # ---- no kind branch in the readers -------------------------------
 
-    def test_the_validator_asks_the_kinds_for_its_raw_rules(self):
-        """`FSMValidator` never names a kind config: no `.get("llm")`."""
-        # `FSMValidator` is a shell over two mixins (step 75 of plan d454fd62):
-        # read the three classes, or the check would see only the shell.
+    def test_the_validator_asks_the_kinds_for_their_rules(self):
+        """No rule of `FSMValidator` reads a kind config itself (`state.llm`)."""
         verify = self._ROOT / "core" / "verify"
-        classes = {
-            "validator.py": "FSMValidator",
-            "structure.py": "StructureMixin",
-            "graph.py": "GraphMixin",
+        read = {
+            node.attr
+            for module in ("validator.py", "structure.py", "graph.py")
+            for node in ast.walk(ast.parse((verify / module).read_text("utf-8")))
+            if isinstance(node, ast.Attribute)
         }
-        found = []
-        for module, class_name in classes.items():
-            tree = ast.parse((verify / module).read_text(encoding="utf-8"))
-            found += [
-                n
-                for n in ast.walk(tree)
-                if isinstance(n, ast.ClassDef) and n.name == class_name
-            ]
-        assert len(found) == len(classes)
-        named = {
-            call.args[0].value
-            for cls in found
-            for call in ast.walk(cls)
-            if isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and call.func.attr == "get"
-            and call.args
-            and isinstance(call.args[0], ast.Constant)
-            and call.args[0].value in {"llm", "synthesize"}
-        }
-        assert named == set()
+        assert "conversation" in read
+        assert not read & {"llm", "call", "parallel", "wait"}
 
     # ---- equality with the parent rules ------------------------------
 
@@ -846,11 +804,6 @@ class TestVerifierHooks:
             "s": ("any", ()),
         }
 
-    def _stage_kind_warnings(self, raw: dict[str, Any]) -> list[str]:
-        return [
-            w for w in self._stage_warnings(raw) if any(p in w for p in self._WANTED)
-        ]
-
     @staticmethod
     def _raw_shapes():
         edge = {"target_state": "b", "description": "go"}
@@ -893,13 +846,10 @@ class TestVerifierHooks:
                 "gated-all": [all_three],
                 "unconditional": [edge],
                 "mixed": [gated, edge],
-                "none": [],
             }.items():
                 yield f"{label}/{edges_label}", completion, edges
 
-    def test_the_raw_lint_equals_the_old_rule_over_raw_shapes(self):
-        """Raw dicts that never load (no transitions, odd keys) are linted too:
-        the validator reads raw dicts and must say what it said before."""
+    def test_the_lint_equals_the_old_rule_over_the_shapes_that_load(self):
         checked = warned = 0
         for label, completion, edges in self._raw_shapes():
             for channel in (None, "completion_result", "res", "handlers"):
@@ -919,7 +869,7 @@ class TestVerifierHooks:
                 if channel:
                     other["conversation"]["required_context_keys"] = [channel]
                     other["conversation"]["field_extractions"] = [
-                        {"field_name": channel, "field_type": "str"}
+                        {"field_name": channel, "extraction_instructions": "x"}
                     ]
                 raw = {
                     "name": "N",
@@ -929,20 +879,11 @@ class TestVerifierHooks:
                     "states": {"a": state, "b": other},
                 }
                 expected = self._old_kind_warnings(raw)
-                assert self._stage_kind_warnings(raw) == expected, (label, channel)
+                FSMDefinition(**copy.deepcopy(raw))
+                assert self._kind_warnings(raw) == expected, (label, channel)
                 checked += 1
                 warned += bool(expected)
-        assert checked == 60 and warned >= 30
-
-    def test_a_non_dict_completion_is_not_linted(self):
-        raw = {
-            "name": "N",
-            "description": "d",
-            "initial_state": "a",
-            "states": {"a": {"id": "a", "llm": "nope"}},
-        }
-        assert self._stage_kind_warnings(raw) == []
-        assert self._old_kind_warnings(raw) == []
+        assert checked == 48 and warned >= 24
 
     # ---- a new kind needs no edit in the readers ---------------------
 
@@ -1078,21 +1019,15 @@ class TestVerifierHooks:
         )
         assert [f.code for f in analyze_liveness(definition)] == ["cycle-no-exit"]
 
-    def test_a_kind_with_its_own_raw_lint_needs_no_edit_in_the_validator(
-        self, monkeypatch
-    ):
-        from dataclasses import replace
+    def test_a_kind_with_its_own_lint_needs_no_edit_in_the_validator(self, monkeypatch):
+        from fsm_llm.core.verify import FSMValidator
 
-        def lint(state_id, state, fsm_data, services):
-            return [f"marker state '{state_id}' says {sorted(state['marker'])}"]
-
-        marker = replace(
-            sk.CONVERSATION,
-            name="marker",
-            config_field="marker",
-            lint_raw=lint,
-            raw_result_key=lambda state, services: state["marker"].get("key"),
+        self._swap_conversation(
+            monkeypatch,
+            lint=lambda state, definition: [f"marker {state.id} of {definition.name}"],
+            result_key=lambda state: "mk" if state.id == "a" else None,
         )
+        monkeypatch.setattr("fsm_llm.core.verify.structure.kind_of", sk.kind_of)
         raw = {
             "name": "N",
             "description": "d",
@@ -1101,27 +1036,17 @@ class TestVerifierHooks:
                 "a": {
                     "id": "a",
                     "description": "d",
-                    "conversation": {
-                        "purpose": "p",
-                    },
-                    "marker": {"key": "mk", "x": 1},
                     "transitions": [{"target_state": "b", "description": "go"}],
                 },
                 "b": {
                     "id": "b",
                     "description": "d",
-                    "conversation": {
-                        "purpose": "p",
-                        "required_context_keys": ["mk"],
-                    },
+                    "conversation": {"purpose": "p", "required_context_keys": ["mk"]},
                 },
             },
         }
-        from fsm_llm.core.verify import FSMValidator
-
-        monkeypatch.setattr(sk, "KINDS", (*sk.KINDS, marker))
         warnings = FSMValidator(raw).validate().warnings
-        assert "marker state 'a' says ['key', 'x']" in warnings
+        assert "marker a of N" in warnings
         assert any("State 'b' required_context_keys names 'mk'" in w for w in warnings)
 
 
@@ -1368,13 +1293,11 @@ def _edge(target: str):
 class TestLeafModule:
     #: The `fsm_llm` modules the registry may import: its sibling leaves (plan baa37f40,
     #: D-014: the edge rule the result-key kinds share; D-037: the completion hooks; plan
-    #: 32019baf step 3: the hook defaults; plan b437dce8 step 2: ``RawLintServices`` and the
-    #: synthesize samples; none imports anything from `fsm_llm`).
+    #: 32019baf step 3: the hook defaults; none imports anything from `fsm_llm`).
     _SIBLING_LEAVES = (
         "fsm_llm.core.kind_call",
         "fsm_llm.core.kind_llm",
         "fsm_llm.core.kind_hooks",
-        "fsm_llm.core.state_kinds_forms",
     )
 
     def _imports(self, module: Path = _MODULE) -> list[str]:
@@ -1440,8 +1363,7 @@ class TestTheWaitKind:
     def test_a_wait_state_is_of_the_wait_kind(self):
         state = self._state()
         assert state.kind == "wait"
-        assert sk.kind_of(state) is sk.WAIT is sk.get_kind("wait")
-        assert sk.StateKindName.from_string("wait") is sk.StateKindName.WAIT
+        assert sk.kind_of(state) is sk.WAIT
 
     def test_its_result_key_is_handler_only_and_dropped_on_push(self):
         assert sk.WAIT.result_key(self._state()) == "wait_result"
@@ -1478,16 +1400,6 @@ class TestTheWaitKind:
             "failed",
             "aborted",
         ]
-
-    def test_the_raw_result_key_reads_the_raw_dict(self):
-        services = sk.RawLintServices(
-            default_result_key="r", string_literals=lambda node: set()
-        )
-        assert sk.WAIT.raw_result_key({"wait": {}}, services) == "wait_result"
-        assert sk.WAIT.raw_result_key({"wait": {"result_key": "k"}}, services) == "k"
-        assert sk.WAIT.raw_result_key({"wait": {"result_key": 5}}, services) == (
-            "wait_result"
-        )
 
 
 class TestRawDeclaredTargets:

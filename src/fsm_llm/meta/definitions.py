@@ -64,7 +64,7 @@ class MetaBuilderConfig(BaseModel):
     A standalone model (plan f2de25c6 D-016) with fields of its own. It is
     ``extra="forbid"``: every setting of an agent that the meta-builder never reads
     (``max_iterations``, ``instructions``, ``enable_prompt_cache``, ``max_history_size``,
-    ``transition_config``, ``output_schema``, ``reflect_every_n``, ``auto_summarize_after``,
+    ``output_schema``, ``reflect_every_n``, ``auto_summarize_after``,
     ``verification_fn``, ``force_final_tool``) is refused by name, whatever its value.
     """
 

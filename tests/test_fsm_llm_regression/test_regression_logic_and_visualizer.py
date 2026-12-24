@@ -90,7 +90,7 @@ class TestFailedStartCleanup:
 
 
 class TestEarlyTerminationRemoved:
-    """VB4: early_termination config should be removed from TransitionEvaluatorConfig."""
+    """VB4: no transition is skipped because an earlier one passes."""
 
     def test_all_transitions_evaluated(self):
         """All transitions should be evaluated regardless of confidence."""

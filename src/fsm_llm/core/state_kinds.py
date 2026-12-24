@@ -17,8 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from enum import Enum
-from typing import Any, TypeVar
+from typing import Any
 
 from fsm_llm.core.kind_call import (
     DEFAULT_CALL_RESULT_KEY,
@@ -26,46 +25,30 @@ from fsm_llm.core.kind_call import (
     DEFAULT_WAIT_RESULT_KEY,
     EdgeRule,
     call_edge_rule,
-    call_lint_raw,
+    call_lint,
     call_raw_declared_targets,
-    call_raw_result_key,
     call_read_keys,
     check_result_edges,
     parallel_check_definition,
     parallel_edge_rule,
     parallel_raw_declared_targets,
-    parallel_raw_result_key,
     parallel_read_keys,
     wait_edge_rule,
     wait_raw_declared_targets,
-    wait_raw_result_key,
     wait_read_keys,
 )
 from fsm_llm.core.kind_hooks import (
-    _no_declared_tools,
-    _no_definition_problem,
-    _no_lint,
-    _no_minted_keys,
-    _no_raw_declared_targets,
-    _no_raw_declared_tools,
-    _no_raw_result_key,
-    _no_read_keys,
-    _no_result_key,
-    _no_say_text,
-    _no_state_problem,
+    _empty,
+    _none,
     _on_failure_check,
     _result_key_of,
 )
 from fsm_llm.core.kind_llm import (
     _llm_check_state,
     _llm_declared_tools,
-    _llm_lint_raw,
+    _llm_lint,
     _llm_raw_declared_tools,
-    _llm_raw_result_key,
     _llm_say_text,
-)
-from fsm_llm.core.state_kinds_forms import (
-    RawLintServices,
 )
 
 __all__ = [
@@ -75,46 +58,17 @@ __all__ = [
     "KINDS",
     "PARALLEL",
     "WAIT",
-    "StateKindName",
     "KindSpec",
-    "RawLintServices",
     "declared_tool_names",
     "classified",
     "definition_problem",
     "extracted",
-    "get_kind",
     "kind_of",
     "owned_result_keys",
     "raw_conversation",
     "raw_kinds",
     "state_problem",
 ]
-
-_E = TypeVar("_E", bound=Enum)
-
-
-class StateKindName(str, Enum):
-    """The names of the five built-in state kinds (the values of ``State.kind``).
-
-    Named for the state kinds, not ``codes.CompletionKind`` (the ``kind`` of a
-    model reply: calls, final, malformed). Use ``.value`` in messages.
-    """
-
-    CONVERSATION = "conversation"
-    LLM = "llm"
-    CALL = "call"
-    PARALLEL = "parallel"
-    WAIT = "wait"
-
-    @classmethod
-    def from_string(cls: type[_E], value: str) -> _E:
-        """The member for *value*; ``ValueError`` for an unknown string."""
-        for member in cls:
-            if member.value == value:
-                return member
-        raise ValueError(
-            f"unknown state kind {value!r}; expected one of {[m.value for m in cls]}"
-        )
 
 
 def extracted(state: Any) -> list[Any]:
@@ -164,11 +118,6 @@ def _conversation_say_text(state: Any, data: Any) -> str | None:
     """The static ``say`` text of a conversation state, else ``None``."""
     text: str | None = getattr(getattr(state, "conversation", None), "say", None)
     return text
-
-
-def _conversation_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    key = raw_conversation(state).get("result_key")
-    return key if isinstance(key, str) else None
 
 
 def _produced_keys(
@@ -307,8 +256,8 @@ class KindSpec:
     """One state kind: its name, config field, declarative rules and verifier hooks.
 
     Frozen: a spec is shared by every state of its kind. A hook takes a ``State``
-    (or any object with the same attributes); a ``raw_*`` hook and ``lint_raw`` take
-    the RAW state dict and never raise.
+    (or any object with the same attributes); a ``raw_*`` hook takes
+    the RAW state dict and never raises.
     """
 
     # The value of `State.kind`.
@@ -318,7 +267,7 @@ class KindSpec:
     # The context key the kind writes its result to, or None. Such a key is
     # handler-only: no extraction may write it, and a push drops a caller's
     # value of it from the child's initial context.
-    result_key: Callable[[Any], str | None] = _no_result_key
+    result_key: Callable[[Any], str | None] = _none
     # The result key of a state whose config names none. None for `llm` too: its
     # default is a kernel constant this leaf cannot import.
     default_result_key: str | None = None
@@ -330,34 +279,27 @@ class KindSpec:
     # False when gate G6a does not judge the edges leaving the state.
     dryrun_judged: bool = True
     # The ordered names the pipeline mints a plain extraction for.
-    minted_keys: Callable[[Any], tuple[str, ...]] = _no_minted_keys
+    minted_keys: Callable[[Any], tuple[str, ...]] = _empty
     # `(state, handler_only, result_names=None)`: the keys the state can write on
     # arrival or while the conversation sits in it; the one arrival rule of G3 and G4.
     produced_keys: Callable[..., frozenset[str]] = _produced_keys
     # The kind's rule over one state: a message without the state id, or None.
-    check_state: Callable[[Any], str | None] = _no_state_problem
+    check_state: Callable[[Any], str | None] = _none
     # `(definition, state, evaluator, logic_keys)`: the cross-state rule, a message
     # or None. Run by the loader, never by `validator.py` (never stricter than it).
     check_definition: Callable[
         [Any, Any, Any, Callable[[Any], set[str]]], str | None
-    ] = _no_definition_problem
-    # `(state_id, state_dict, fsm_data, services)`: WARNING messages, never an
-    # error. Called only when the raw config value is a dict.
-    lint_raw: Callable[[str, dict[str, Any], dict[str, Any], Any], list[str]] = _no_lint
-    # The raw twin of `result_key`: `(state_dict, services)`.
-    raw_result_key: Callable[[dict[str, Any], Any], str | None] = _no_raw_result_key
+    ] = _none
+    # `(state, definition)`: WARNING messages over a loaded definition, never an error.
+    lint: Callable[[Any, Any], Iterable[str]] = _empty
     # The tool names the config declares, unnamed entries skipped.
-    declared_tools: Callable[[Any], tuple[str, ...]] = _no_declared_tools
+    declared_tools: Callable[[Any], tuple[str, ...]] = _empty
     # The raw twin for gate G5: one entry per declared tool, None for one with no
     # readable name (G5 refuses it).
-    raw_declared_tools: Callable[[dict[str, Any]], tuple[str | None, ...]] = (
-        _no_raw_declared_tools
-    )
+    raw_declared_tools: Callable[[dict[str, Any]], tuple[str | None, ...]] = _empty
     # The executable ids a raw config names as targets, None for an unreadable one.
     # G5 refuses a state that names any, so `parallel` and `wait` never answer ().
-    raw_declared_targets: Callable[[dict[str, Any]], tuple[str | None, ...]] = (
-        _no_raw_declared_targets
-    )
+    raw_declared_targets: Callable[[dict[str, Any]], tuple[str | None, ...]] = _empty
     # False when a stored procedure may not hold the kind.
     supported_in_procedure: bool = True
     # True when the state names its target by id: an engine with no target resolver
@@ -365,19 +307,18 @@ class KindSpec:
     requires_targets: bool = False
     # The keys the state READS on arrival, in order. G3 finds each declared on
     # every path to the state (`undeclared-input`); a read is not a write.
-    read_keys: Callable[[Any], tuple[str, ...]] = _no_read_keys
+    read_keys: Callable[[Any], tuple[str, ...]] = _empty
     # The `Role` fields a state of the kind takes; empty refuses a role at load.
     role_fields: tuple[str, ...] = ()
     # `(state, data)`: the reply text the state speaks with NO model call, else
     # None. The turn asks this hook and never reads a kind's config field.
-    say_text: Callable[[Any, Any], str | None] = _no_say_text
+    say_text: Callable[[Any, Any], str | None] = _none
 
 
 CONVERSATION = KindSpec(
-    name=StateKindName.CONVERSATION.value,
+    name="conversation",
     config_field="conversation",
     result_key=_result_key_of("conversation"),
-    raw_result_key=_conversation_raw_result_key,
     writer_label="the conversation executor",
     model_writable=True,
     minted_keys=_conversation_minted_keys,
@@ -386,14 +327,13 @@ CONVERSATION = KindSpec(
 )
 
 LLM = KindSpec(
-    name=StateKindName.LLM.value,
+    name="llm",
     config_field="llm",
     result_key=_result_key_of("llm"),
     model_writable=True,
     dryrun_judged=False,
     check_state=_llm_check_state,
-    lint_raw=_llm_lint_raw,
-    raw_result_key=_llm_raw_result_key,
+    lint=_llm_lint,
     declared_tools=_llm_declared_tools,
     raw_declared_tools=_llm_raw_declared_tools,
     # A stored procedure may not hold an llm state (reason code
@@ -409,7 +349,7 @@ LLM = KindSpec(
 # The engine writes the result key (a record with a `status`); the target is resolved
 # through the `TargetResolver` an API is given.
 CALL = KindSpec(
-    name=StateKindName.CALL.value,
+    name="call",
     config_field="call",
     result_key=_result_key_of("call"),
     default_result_key=DEFAULT_CALL_RESULT_KEY,
@@ -419,8 +359,7 @@ CALL = KindSpec(
     check_state=_on_failure_check("call"),
     check_definition=_call_check_definition,
     produced_keys=_produced_with_returns("call"),
-    lint_raw=call_lint_raw,
-    raw_result_key=call_raw_result_key,
+    lint=call_lint,
     read_keys=call_read_keys,
     raw_declared_targets=call_raw_declared_targets,
     supported_in_procedure=False,
@@ -439,7 +378,7 @@ CALL = KindSpec(
 # judged by the call rule. `requires_targets` stays False, and with no `role_fields` a
 # role on a parallel state is refused at load.
 PARALLEL = KindSpec(
-    name=StateKindName.PARALLEL.value,
+    name="parallel",
     config_field="parallel",
     result_key=_result_key_of("parallel"),
     default_result_key=DEFAULT_PARALLEL_RESULT_KEY,
@@ -448,7 +387,6 @@ PARALLEL = KindSpec(
     check_state=_on_failure_check("parallel"),
     check_definition=_parallel_check_definition,
     produced_keys=_produced_with_returns("parallel"),
-    raw_result_key=parallel_raw_result_key,
     read_keys=parallel_read_keys,
     raw_declared_targets=parallel_raw_declared_targets,
     supported_in_procedure=False,
@@ -456,7 +394,7 @@ PARALLEL = KindSpec(
 
 # `wait` takes no `role_fields` and no `requires_targets`.
 WAIT = KindSpec(
-    name=StateKindName.WAIT.value,
+    name="wait",
     config_field="wait",
     result_key=_result_key_of("wait"),
     default_result_key=DEFAULT_WAIT_RESULT_KEY,
@@ -465,21 +403,12 @@ WAIT = KindSpec(
     check_state=_on_failure_check("wait", "on_failure", "on_timeout"),
     check_definition=_wait_check_definition,
     produced_keys=_produced_with_returns("wait"),
-    raw_result_key=wait_raw_result_key,
     read_keys=wait_read_keys,
     raw_declared_targets=wait_raw_declared_targets,
     supported_in_procedure=False,
 )
 
 KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, CALL, PARALLEL, WAIT)
-
-
-def get_kind(name: str) -> KindSpec:
-    """The spec named *name*; ``KeyError`` for an unknown kind."""
-    for spec in KINDS:
-        if spec.name == name:
-            return spec
-    raise KeyError(f"unknown state kind {name!r}")
 
 
 def kind_of(state: Any) -> KindSpec:

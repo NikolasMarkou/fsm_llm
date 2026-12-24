@@ -351,7 +351,7 @@ class TestSaveFsmWithACatalog:
         self, tmp_path: Path
     ) -> None:
         body = _one_role(model="ghost")
-        facts = RoleFacts.from_dict(_catalog_facts())
+        facts = read_facts(_catalog_facts())
         with pytest.raises(LibraryError) as caught:
             save_fsm(tmp_path, "bot", body, catalog=facts)
         assert caught.value.code == "invalid"
@@ -372,7 +372,7 @@ class TestSaveFsmWithACatalog:
                 tmp_path,
                 "bot",
                 _one_role(model="ghost"),
-                catalog=RoleFacts.from_dict(_catalog_facts()),
+                catalog=read_facts(_catalog_facts()),
             )
         message = str(caught.value)
         assert message.startswith("the FSM does not load: ")
@@ -382,7 +382,7 @@ class TestSaveFsmWithACatalog:
         self,
     ) -> None:
         report = check_fsm(
-            _one_role(model="ghost"), catalog=RoleFacts.from_dict(_catalog_facts())
+            _one_role(model="ghost"), catalog=read_facts(_catalog_facts())
         )
         assert any("ghost" in m for m in report.load_errors)
 

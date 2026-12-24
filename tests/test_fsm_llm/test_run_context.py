@@ -15,7 +15,6 @@ import pytest
 
 from fsm_llm.core.definitions import FSMError, RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
-from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.context import (
     CancelToken,
     RunBudget,
@@ -67,22 +66,16 @@ class TestRunContextFields:
 
 class TestApiSettings:
     """``RunContext.api_settings`` (plan f2de25c6 step 1.1, D-003, D-020): the allow-listed settings of the
-    run's own ``API`` (``max_history_size``, ``transition_config``), frozen, carried
+    run's own ``API`` (``max_history_size``), frozen, carried
     by ``derive``."""
 
     def test_a_bare_context_has_none(self) -> None:
         assert RunContext().api_settings is None
 
-    def test_the_two_allowed_settings_are_kept_as_a_read_only_mapping(self) -> None:
-        config = TransitionEvaluatorConfig(detailed_logging=True)
-        context = RunContext(
-            api_settings={"max_history_size": 9, "transition_config": config}
-        )
+    def test_the_allowed_setting_is_kept_as_a_read_only_mapping(self) -> None:
+        context = RunContext(api_settings={"max_history_size": 9})
         assert context.api_settings is not None
-        assert dict(context.api_settings) == {
-            "max_history_size": 9,
-            "transition_config": config,
-        }
+        assert dict(context.api_settings) == {"max_history_size": 9}
         with pytest.raises(TypeError):
             context.api_settings["max_history_size"] = 1  # type: ignore[index]
 
@@ -156,14 +149,6 @@ class TestApiSettings:
             with subtests.test(bad=bad):
                 with pytest.raises(ValueError, match="max_history_size"):
                     RunContext(api_settings={"max_history_size": bad})
-
-    def test_a_transition_config_that_is_none_of_the_evaluator_config_is_refused(
-        self, subtests
-    ) -> None:
-        for bad in [{}, "strict", 1, None]:
-            with subtests.test(bad=bad):
-                with pytest.raises(ValueError, match="transition_config"):
-                    RunContext(api_settings={"transition_config": bad})
 
     def test_derive_and_replace_carry_it(self) -> None:
         context = RunContext(api_settings={"max_history_size": 4}, max_steps=5)

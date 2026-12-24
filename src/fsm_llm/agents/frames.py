@@ -46,7 +46,6 @@ _TASK = "task"
 _API_SETTINGS = (
     "enable_prompt_cache",
     "max_history_size",
-    "transition_config",
 )
 
 

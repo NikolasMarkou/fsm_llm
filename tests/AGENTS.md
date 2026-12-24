@@ -49,7 +49,7 @@ Written from the working tree. Run the command, then review the diff in the same
 | --- | --- |
 | `fixtures/api_snapshot.txt` | `make api-snapshot` |
 | `fixtures/em_dash_allowlist.json` | `python -m tests.test_fsm_llm_regression.test_em_dash_ratchet --write` |
-| `fixtures/executables/` (the corpus, its index, and the shipped schema `src/fsm_llm/core/definitions/schemas/executable.schema.json`) | `python -m tests.executables_corpus --write` |
+| `fixtures/executables/` (the corpus and its index) | `python -m tests.executables_corpus --write` |
 | `fixtures/request_rows_golden.json` | `python -m tests.test_fsm_llm.request_rows_corpus --write`, only when a request or an outcome is meant to change |
 | `fixtures/executables/builtin_pin.json` | `python -m tests.test_fsm_llm_agents.test_builtin_pin --write` |
 | `test_fsm_llm_agents/fixtures/shipped_pattern_findings.json` | `python -m tests.test_fsm_llm_agents.test_shipped_pattern_findings --write` |

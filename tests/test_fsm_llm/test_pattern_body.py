@@ -853,9 +853,9 @@ class TestTheRunBlock:
         assert "body.agent.step_budget" in problem
 
 
-class TestTheShippedSchemaNamesThePattern:
+class TestTheEnvelopeNamesThePattern:
     def test_the_schema_has_the_graph_body_with_its_template_fields(self):
-        schema = ex.executable_json_schema()
+        schema = ex.ExecutableEnvelope.model_json_schema()
 
         body = schema["$defs"]["GraphBody"]
         assert set(body["properties"]) == {

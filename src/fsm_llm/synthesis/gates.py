@@ -1,8 +1,8 @@
 """Synthesis gates: G1 to G5 and G6a composed into one report, and stored-form checks.
 
-G1 loads the compile as an ``FSMDefinition``, G2 is ``FSMValidator``, G3 and G4
-are ``fsm_llm.core.verify.flow``, G5 is ``policy.check_policy`` and G6a is
-``dryrun``. Every finding becomes one ``GateFinding``. Nothing here raises on a
+G1 loads the compile as an ``FSMDefinition``, which holds every structure rule, so G2
+(a label of the stored records) passes with it. G3 and G4 are
+``fsm_llm.core.verify.flow``, G5 is ``policy.check_policy`` and G6a is ``dryrun``. Every finding becomes one ``GateFinding``. Nothing here raises on a
 hostile compile, logs or does I/O.
 
 Never stop at the first failing gate: one repair message lists everything.
@@ -19,7 +19,6 @@ from pydantic import BaseModel, ValidationError
 
 from fsm_llm.constants import ALLOWED_JSONLOGIC_OPERATIONS, SAFE_TEXT_CHARS
 from fsm_llm.core.definitions import FSMDefinition, logic_has_extra_negation_operands
-from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.flow import analyze_data_flow, analyze_liveness
 from fsm_llm.text import capped_line, capped_lines, safe_text
 
@@ -183,15 +182,6 @@ def _load(data: Any) -> tuple[FSMDefinition | None, list[GateFinding]]:
         return None, [GateFinding("G1", "not-loadable", "", text)]
 
 
-def _structure(data: dict[str, Any]) -> list[GateFinding]:
-    """G2: the validator's errors; its warnings never fail a compile."""
-    errors = FSMValidator(data).validate().errors
-    return [
-        GateFinding("G2", "structure", "", capped_line(m, _MESSAGE_CHARS))
-        for m in errors
-    ]
-
-
 # `{"!": [a, b]}` is `not a`, and G6a found a witness in a falsy `a`, so refuse it by syntax; never teach the dry-run fragment `!`.
 def _negation_operands(definition: FSMDefinition) -> list[GateFinding]:
     """G6a ``negation-operands``: an edge whose logic gives ``!`` or ``!!`` two operands."""
@@ -233,7 +223,6 @@ def run_gates(
     if definition is None:
         skipped = ("G2", "G3", "G4", "G6a")
     else:
-        findings += _structure(data)
         findings += [
             GateFinding("G3", f.code, f.state, f.message)
             for f in analyze_data_flow(

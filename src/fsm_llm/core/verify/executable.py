@@ -21,12 +21,10 @@ from typing import Any
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import (
-    ENVELOPE_1X_REFUSAL,
     PROBLEM_LINE_CHARS,
     ExecutableDocumentError,
     ExecutableEnvelope,
     adapter_label,
-    is_envelope_1x,
     parse_executable,
     scan_placeholders,
 )
@@ -114,10 +112,6 @@ def _read_document(
     A flat envelope of ``None`` ends the load: with the written one for a preset whose base
     cannot be loaded here, with ``(None, None)`` for a document that was refused.
     """
-    # A 1.x document is refused here in one line naming the command; never convert it where a document is run (no second reader of 1.x).
-    if is_envelope_1x(data):
-        verdict.note("schema", "error", ENVELOPE_1X_REFUSAL)
-        return None, None
     try:
         written = parse_executable(data)
     except ExecutableDocumentError as error:

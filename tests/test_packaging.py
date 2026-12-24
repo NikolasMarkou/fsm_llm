@@ -1218,7 +1218,6 @@ class TestNoRangeAdmitsAnUntestedMajor:
 #: glob would shrink both sides of the comparison and still pass.
 _WHEEL_DATA_GLOBS = (
     "py.typed",
-    "core/definitions/schemas/*.json",
     "reasoning/strategies/*.json",
     "agents/patterns/*.json",
     "agents/teams/*.json",
@@ -1617,7 +1616,6 @@ class TestWheelContent:
         # Non-vacuous: modules, the typing marker and nested data files.
         assert "fsm_llm/__init__.py" in expected and "fsm_llm/py.typed" in expected
         assert any(n.startswith("fsm_llm/agents/patterns/") for n in expected)
-        assert any(n.startswith("fsm_llm/core/definitions/schemas/") for n in expected)
         assert _wheel_file_problems(names, expected) == []
 
     def test_the_wheel_holds_no_file_of_another_distribution(self, built_wheel):

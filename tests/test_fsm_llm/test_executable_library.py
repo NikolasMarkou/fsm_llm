@@ -135,12 +135,10 @@ class TestARefusedSaveWritesNothing:
 
         assert any("names a role" in m for m in error.details["errors"])
 
-    def test_the_removed_workflow_body_is_refused_naming_the_upgrade(
-        self, tmp_path: Path
-    ) -> None:
+    def test_the_removed_workflow_body_is_refused(self, tmp_path: Path) -> None:
         doc = _good()
         doc["body"] = {"initial_step_id": "one", "steps": {}}
-        self._refused(tmp_path, doc, "--upgrade")
+        self._refused(tmp_path, doc, "initial_step_id")
 
     def test_a_document_that_is_no_object_is_refused(self, tmp_path: Path) -> None:
         self._refused(tmp_path, ["not", "an", "object"], "must be a JSON object")

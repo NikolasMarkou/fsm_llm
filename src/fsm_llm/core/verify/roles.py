@@ -94,7 +94,7 @@ class RoleFacts:
     """What the host catalog can back, as names-only plain data.
 
     It stands wherever a catalog does, for a caller that holds no live one. Build
-    it with ``from_catalog``, ``from_dict`` or ``from_json``, which fail closed
+    it with ``from_catalog``, ``read_facts`` or ``from_json``, which fail closed
     with ``ValueError``. ``read_facts`` reads a hand-built instance again, so it
     cannot smuggle a malformed shape past the checker.
 
@@ -140,13 +140,6 @@ class RoleFacts:
         For a builder that may write persona, instructions and context scope only.
         """
         return cls((), MappingProxyType({}), MappingProxyType({}), host=False)
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> RoleFacts:
-        """The facts of a mapping of the frozen shape; ``ValueError`` if malformed."""
-        if not isinstance(data, Mapping):
-            raise _bad("source", "must be a mapping of facts")
-        return read_facts(data)
 
     @classmethod
     def from_json(cls, path: str | os.PathLike[str]) -> RoleFacts:

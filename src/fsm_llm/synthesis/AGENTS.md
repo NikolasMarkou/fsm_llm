@@ -33,9 +33,9 @@ Purpose: Runtime FSM synthesis: a model compiles a goal into an FSM, gates judge
 
 ## Rules
 
-- A model-written FSM runs only after the gates: G1 loads, G2 structure, G3 data flow, G4 liveness, G5 policy allow-list, G6a dead edges through the real evaluator, G6b bounded simulation, G7 approval.
+- A model-written FSM runs only after the gates: G1 loads, G2 structure (held by the load, a label of the stored records), G3 data flow, G4 liveness, G5 policy allow-list, G6a dead edges through the real evaluator, G6b bounded simulation, G7 approval.
 - `verified` means those gates passed over a model-written spec and model-written scenarios. It is not a proof of correctness. `trusted` (a human approval) is separate provenance.
-- Gate order is fixed and every failure is reported together: G1; G2, G3, G4 and G6a only when G1 loaded; G5 always, on the raw dict. Do not stop at the first failing gate and do not make G2 stricter than the loader.
+- Gate order is fixed and every failure is reported together: G1; G3, G4 and G6a only when G1 loaded; G5 always, on the raw dict. Do not stop at the first failing gate.
 - Model text never becomes a setting. G5 is an allow-list that only gets stricter: it refuses a persona, a `roles` table, a state `role`, an `origin`, a `template`, a classification `model` or `prompt_config`, a regex `pattern`, an llm call setting, an unknown key, a `parallel` or `wait` state, a nested `synthesize`, and a `call` that evaluates, spawns, hands over history or names an executable outside `policy.allowed_executables` (empty by default).
 - The predicates G5 shares with the model-origin executable check live once, in `core/verify/executable_model.py`. Edit them there.
 - A priority in a compile is a real `int` of 1 or more (`priority-reserved`, `priority-type`). Do not make that rule lenient: a stored procedure that fails it is skipped and compiled again.

@@ -102,7 +102,7 @@ from .core.loaders import load_fsm_definition, load_fsm_from_file
 # --------------------------------------------------------------
 # Transition Evaluation Components
 # --------------------------------------------------------------
-from .core.transition_evaluator import TransitionEvaluator, TransitionEvaluatorConfig
+from .core.transition_evaluator import TransitionEvaluator
 
 # --------------------------------------------------------------
 # Validation Components
@@ -226,7 +226,6 @@ __all__ = [
     "FieldExtractionPromptBuilder",
     # Transition evaluation
     "TransitionEvaluator",
-    "TransitionEvaluatorConfig",
     # Context utilities
     "ContextCompactor",
     # Working memory

@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
     adapter_label,
-    is_envelope_1x,
 )
 from fsm_llm.core.names import NameCollisionError, NameRegistry
 from fsm_llm.fileio import read_bytes
@@ -425,12 +424,7 @@ class ReadingMixin:
                 by_id.setdefault(loaded[label].id.casefold(), {})[label] = loaded[label]
             return problem
 
-        old = {str(d.get("id")).casefold() for _, d in documents if is_envelope_1x(d)}
-
         def fail(item: tuple[str, dict[str, Any]], problem: str) -> None:
-            base = _extends_of(item[1])
-            if base is not None and base.casefold() in old:
-                problem += " (its base may be a 1.x document: convert that file first)"
             failed[item[0]] = [problem]
             keep.add(item[0])
 

@@ -16,11 +16,8 @@ input.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
-from enum import Enum
-from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -32,7 +29,7 @@ from pydantic import (
     model_validator,
 )
 
-from fsm_llm.core.codes import Lifecycle
+from fsm_llm.core.codes import Lifecycle, _Vocabulary
 from fsm_llm.text import capped_line
 
 from .errors import FSMError
@@ -44,14 +41,11 @@ from .limits import (
     EXECUTABLE_NAME_MAX_LENGTH,
     nests_deeper_than,
 )
-from .schema import parse_version
 
 __all__ = [
-    "ENVELOPE_1X_REFUSAL",
     "ENVELOPE_SCHEMA_VERSION_DEFAULT",
     "MAX_DOCUMENT_DEPTH",
     "PROBLEM_LINE_CHARS",
-    "WORKFLOW_REFUSAL",
     "Capability",
     "Contract",
     "ExecutableDocumentError",
@@ -63,29 +57,13 @@ __all__ = [
     "Requires",
     "StrategyDecl",
     "adapter_label",
-    "executable_json_schema",
-    "has_workflow_body",
-    "is_envelope_1x",
     "parse_executable",
     "scan_placeholders",
-    "schema_text",
 ]
 
 #: The format version an omitted ``schema_version`` takes. Never the FSM definition version
 #: (``schema.SCHEMA_VERSION_DEFAULT``).
 ENVELOPE_SCHEMA_VERSION_DEFAULT = "2.0"
-
-#: The one line of a 1.x document: no release from 0.17 on reads or converts one.
-ENVELOPE_1X_REFUSAL = (
-    "this is a 1.x executable document, which this release does not read: convert it with "
-    "`fsm-llm-validate --upgrade` of llm-fsm 0.16"
-)
-
-#: The one line of a document with the removed ``workflow`` body.
-WORKFLOW_REFUSAL = (
-    "a `workflow` body is no longer read: convert it with "
-    "`fsm-llm-validate --upgrade` of llm-fsm 0.16, or rebuild it as a graph"
-)
 
 #: Deepest container nesting a document may have. A valid FSM body nests about 100 levels
 #: (a JsonLogic maximum of 50 operators) below the header. The identity walks the free-form
@@ -96,9 +74,6 @@ MAX_DOCUMENT_DEPTH = 200
 #: the longest key or path part inside one: a line carries document text, so it is bounded.
 PROBLEM_LINE_CHARS = 300
 _PROBLEM_PART_CHARS = 60
-
-#: The shipped JSON Schema, generated from the models (package data).
-SCHEMA_PATH = Path(__file__).with_name("schemas") / "executable.schema.json"
 
 _PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}")
 _MAX_ITEMS = EXECUTABLE_MAX_ITEMS
@@ -145,22 +120,13 @@ class InstanceIdentityMismatchError(InstantiationError):
         self.actual = actual
 
 
-class Capability(str, Enum):
+class Capability(_Vocabulary):
     """What an executable claims to do (a claim, never authorization)."""
 
     TOOLS = "tools"
     HITL = "hitl"
     STRATEGY = "strategy"  # selectable by reasoning
     CONVERSATIONAL = "conversational"  # talks to a user
-
-    @classmethod
-    def from_string(cls, value: Capability | str) -> Capability:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        try:
-            return cls(value)
-        except ValueError:
-            valid = [m.value for m in cls]
-            raise ValueError(f"unknown capability {value!r}; valid: {valid}") from None
 
 
 class _Model(BaseModel):
@@ -225,14 +191,12 @@ class ExecutableEnvelope(_Model):
     @field_validator("schema_version")
     @classmethod
     def _readable_version(cls, value: str) -> str:
-        parsed = parse_version(value)
-        newest = parse_version(ENVELOPE_SCHEMA_VERSION_DEFAULT)
-        if parsed is None or newest is None:
-            raise ValueError(f"{value!r} is not an N.M version")
-        if parsed[0] != newest[0]:
+        # the pattern of the field has passed: N.M in ASCII digits
+        major = ENVELOPE_SCHEMA_VERSION_DEFAULT.split(".")[0]
+        if int(value.split(".")[0]) != int(major):
             raise ValueError(
                 f"version {value!r} is not readable (this release reads "
-                f"{ENVELOPE_SCHEMA_VERSION_DEFAULT} to {newest[0]}.x)"
+                f"{ENVELOPE_SCHEMA_VERSION_DEFAULT} to {major}.x)"
             )
         return value
 
@@ -276,7 +240,7 @@ def parse_executable(data: object) -> ExecutableEnvelope:
     """V1: *data* as an envelope.
 
     Raises ``ExecutableDocumentError`` (one line per refusal in ``problems``) for a
-    non-mapping, a ``workflow`` body, a document nested deeper than ``MAX_DOCUMENT_DEPTH``
+    non-mapping, a document nested deeper than ``MAX_DOCUMENT_DEPTH``
     or any model error, and nothing else.
     """
     if not isinstance(data, Mapping):
@@ -284,9 +248,6 @@ def parse_executable(data: object) -> ExecutableEnvelope:
             "an executable document must be a JSON object",
             problems=("document: must be a JSON object",),
         )
-    if has_workflow_body(data):
-        line = f"body: {WORKFLOW_REFUSAL}"
-        raise ExecutableDocumentError(line, problems=(line,))
     try:
         if nests_deeper_than(data, MAX_DOCUMENT_DEPTH):
             raise RecursionError
@@ -301,25 +262,6 @@ def parse_executable(data: object) -> ExecutableEnvelope:
         ) from None
 
 
-def has_workflow_body(document: object) -> bool:
-    """True for a raw document with the removed ``workflow`` body. Never raises."""
-    body = document.get("body") if isinstance(document, Mapping) else None
-    return isinstance(body, Mapping) and "initial_step_id" in body
-
-
-def is_envelope_1x(document: object) -> bool:
-    """True for an executable document of format 1.x: a ``kind`` or a major-1 ``schema_version``.
-
-    ``schema_version`` may be omitted by a 1.x document, ``kind`` may not. Never raises.
-    """
-    if not isinstance(document, Mapping):
-        return False
-    version = parse_version(document.get("schema_version"))
-    return document.get("schema") == "fsm-llm/executable" and (
-        "kind" in document or (version is not None and version[0] == 1)
-    )
-
-
 # A pattern mark is a value a full dump of another document never writes; never mark by the presence of `options_schema` or `variants`, never read `model_fields_set`.
 def adapter_label(document: object) -> str | None:
     """The adapter label (``Executable.kind``) of an envelope or a raw, unchecked document.
@@ -327,9 +269,7 @@ def adapter_label(document: object) -> str | None:
     A graph body with ``extends``, ``agent``, declared options or variants is ``pattern``,
     else with ``strategy`` is ``strategy``; else ``metadata`` with ``provenance`` is
     ``procedure``; else ``fsm``. An empty ``agent`` or ``provenance`` counts, an empty options
-    schema or variant table declares nothing. A raw document with the removed body is
-    ``workflow``; a raw 1.x document is read by its ``kind`` (``""`` when that is not a
-    string). ``None`` for a raw value that is no executable document. Never raises.
+    schema or variant table declares nothing. ``None`` for a raw value that is no executable document. Never raises.
     """
     if isinstance(document, ExecutableEnvelope):
         body = document.body
@@ -344,13 +284,8 @@ def adapter_label(document: object) -> str | None:
     else:
         if not isinstance(document, Mapping):
             return None
-        if "kind" in document:  # a 1.x document
-            kind = document["kind"]
-            return kind if isinstance(kind, str) else ""
         if document.get("schema") != "fsm-llm/executable":
             return None
-        if has_workflow_body(document):
-            return "workflow"
         raw = _mapping(document.get("body"))
         schema = _mapping(raw.get("options_schema"))
         marks = (
@@ -370,24 +305,6 @@ def adapter_label(document: object) -> str | None:
 
 def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
-
-
-# ---- the generated schema -------------------------------------------------------------------
-
-
-def executable_json_schema() -> dict[str, Any]:
-    """The JSON Schema of ``ExecutableEnvelope`` (its one body shape is ``GraphBody``)."""
-    return ExecutableEnvelope.model_json_schema()
-
-
-def schema_text() -> str:
-    """The canonical text of the shipped schema: sorted keys, indent 2, ASCII, one newline."""
-    return (
-        json.dumps(
-            executable_json_schema(), indent=2, sort_keys=True, ensure_ascii=True
-        )
-        + "\n"
-    )
 
 
 # ---- placeholders (read by the envelope validator, so they stay with the models) ------------

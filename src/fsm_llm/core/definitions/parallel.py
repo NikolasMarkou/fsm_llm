@@ -7,13 +7,12 @@ nothing from this module.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -22,15 +21,15 @@ from .kinds import (
     CallApplication,
     ResultKey,
     StateId,
+    TargetId,
     check_record_keys,
     check_result_key,
     checked_public_names,
+    checked_returns,
 )
 from .limits import (
     DEFAULT_PARALLEL_CONCURRENCY,
     DEFAULT_PARALLEL_RESULT_KEY,
-    EXECUTABLE_ID_MAX_LENGTH,
-    EXECUTABLE_ID_PATTERN,
     PARALLEL_ITEM_NAME,
     PARALLEL_MAX_BRANCHES,
     PARALLEL_MAX_CONCURRENCY,
@@ -39,13 +38,6 @@ from .limits import (
 from .role import ROLE_ID_MAX_LENGTH
 
 _AGGREGATE = "aggregate"
-
-_AggregateTarget = Annotated[
-    str,
-    StringConstraints(
-        pattern=EXECUTABLE_ID_PATTERN, min_length=1, max_length=EXECUTABLE_ID_MAX_LENGTH
-    ),
-]
 
 
 def _is_output(name: str) -> bool:
@@ -171,7 +163,7 @@ class ParallelStateConfig(BaseModel):
         strict=True,
     )
     join: str | dict[str, int] | None = None
-    aggregate: _AggregateTarget | None = None
+    aggregate: TargetId | None = None
     returns: dict[str, str] = Field(default_factory=dict)
     on_failure: StateId
     result_key: ResultKey = DEFAULT_PARALLEL_RESULT_KEY
@@ -179,13 +171,7 @@ class ParallelStateConfig(BaseModel):
     @field_validator("returns", mode="before")
     @classmethod
     def _validate_returns(cls, value: object) -> object:
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"parallel returns must be a mapping, not {type(value).__name__}"
-            )
-        checked_public_names(list(value), argument="parallel returns")
-        checked_public_names(list(value.values()), argument="parallel returns")
-        if not all(_is_output(output) for output in value.values()):
+        if not all(map(_is_output, checked_returns("parallel", value))):
             raise ValueError(
                 "parallel returns may name only the outputs 'value' (the list of entries), "
                 "'aggregate' and 'aggregate.<field>' (the value of the aggregate tool)"

@@ -22,7 +22,8 @@ from fsm_llm.constants import DEFAULT_COMPLETION_RESULT_KEY
 from fsm_llm.core.kind_call import EdgeRule, check_result_edges
 from fsm_llm.core.state_kinds import KINDS
 
-from .derived_forms import form_config, require_failure_edge, silent
+from .call_chain import edge, silent_state, status_in
+from .derived_forms import form_config, require_failure_edge
 from .kinds import SynthesizeConfig
 from .limits import DEFAULT_SYNTHESIS_RESULT_KEY, DEFAULT_SYNTHESIZE_MAX_STEPS
 from .limits import SYNTHESIZE_ORIGIN as ORIGIN
@@ -53,19 +54,10 @@ def procedure_id_key(run_result_key: str) -> str:
     return run_result_key.removesuffix("_run") + "_id"
 
 
-def _edge(target: str, text: str, priority: int, key: str, statuses: list[str]) -> dict[str, Any]:  # fmt: skip
-    return {
-        "target_state": target,
-        "description": text,
-        "priority": priority,
-        "conditions": [
-            {
-                "description": text,
-                "requires_context_keys": [key],
-                "logic": {"in": [{"var": f"{key}.status"}, statuses]},
-            }
-        ],
-    }
+def _status_edge(
+    target: str, text: str, priority: int, key: str, statuses: list[str]
+) -> dict[str, Any]:
+    return edge(target, priority, status_in(key, *statuses), requires=[key], text=text)
 
 
 def _text(path: str) -> dict[str, Any]:
@@ -184,12 +176,16 @@ def expand(
                 "result_key": compile_key,
             },
             "transitions": [
-                _edge(count, "No procedure could be obtained", 1, compile_key, failed),
-                _edge(run, "A procedure was obtained", 10, compile_key, ["ok"]),
+                _status_edge(
+                    count, "No procedure could be obtained", 1, compile_key, failed
+                ),
+                _status_edge(run, "A procedure was obtained", 10, compile_key, ["ok"]),
             ],
         },
         run: {
-            **silent(run, "Run the obtained procedure", ORIGIN),
+            **silent_state(
+                run, description="Run the obtained procedure", origin=ORIGIN
+            ),
             "call": {
                 "eval": {"graph": {"var": f"{key}_graph"}},
                 "inputs": list(config.inputs),
@@ -198,10 +194,16 @@ def expand(
                 "on_failure": count,
                 "result_key": f"{key}_run",
             },
-            "transitions": [_edge(count, "The run is over", 1, f"{key}_run", _ENDED)],
+            "transitions": [
+                _status_edge(count, "The run is over", 1, f"{key}_run", _ENDED)
+            ],
         },
         count: {
-            **silent(count, "Report and count the run of the procedure", ORIGIN),
+            **silent_state(
+                count,
+                description="Report and count the run of the procedure",
+                origin=ORIGIN,
+            ),
             "set": {key: _result_value(key)},
             "call": {
                 "target": RECORD_RUN_TOOL,
@@ -215,11 +217,13 @@ def expand(
                 "result_key": f"{key}_count",
             },
             "transitions": [
-                _edge(done, "The run was counted", 1, f"{key}_count", _ENDED)
+                _status_edge(done, "The run was counted", 1, f"{key}_count", _ENDED)
             ],
         },
         done: {
-            **silent(done, "Report the outcome of the procedure", ORIGIN),
+            **silent_state(
+                done, description="Report the outcome of the procedure", origin=ORIGIN
+            ),
             "clear": [
                 f"{key}_{part}"
                 for part in ("graph", "id", "version", "compile", "run", "count")

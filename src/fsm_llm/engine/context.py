@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fsm_llm.core.definitions.errors import FSMError, RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
-from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.fsm.budget import EndedFrameOffer, TurnBudget, check_turn_limits
 from fsm_llm.engine.kinds.primitives import check_tools
 from fsm_llm.llm.interface import LLMInterface
@@ -385,7 +384,7 @@ class RunContext:
 #: The settings of the run's own ``API`` a context may carry. Everything else an ``API`` takes
 #: is either another field of the context or host authority (``tools``, ``approver``), never a
 #: context's.
-API_SETTINGS = ("max_history_size", "transition_config")
+API_SETTINGS = ("max_history_size",)
 
 
 def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -408,13 +407,6 @@ def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
     ):
         raise ValueError(
             f"api_settings max_history_size must be an int of at least 1, got {size!r}"
-        )
-    if "transition_config" in copy and not isinstance(
-        copy["transition_config"], TransitionEvaluatorConfig
-    ):
-        raise ValueError(
-            "api_settings transition_config must be a TransitionEvaluatorConfig, got "
-            f"{type(copy['transition_config']).__name__}"
         )
     return MappingProxyType(copy)
 

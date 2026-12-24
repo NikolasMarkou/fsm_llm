@@ -25,7 +25,7 @@ from fsm_llm.constants import (
 from fsm_llm.core.definitions import FSMInstance, State, TransitionEvaluationError
 from fsm_llm.core.definitions.arrival import definition_counts_visits, visit_overlay
 from fsm_llm.core.expressions import evaluate_logic
-from fsm_llm.core.state_kinds import StateKindName, kind_of
+from fsm_llm.core.state_kinds import CALL, LLM, PARALLEL, WAIT, kind_of
 from fsm_llm.engine.kinds.call_records import is_own_record
 
 from .surface import _PipelineSurface
@@ -68,10 +68,10 @@ class ArrivalMixin(_PipelineSurface):
         state = self.get_state(instance, conversation_id)
         spec = kind_of(state)
         if spec.name not in (
-            StateKindName.CALL.value,
-            StateKindName.PARALLEL.value,
-            StateKindName.WAIT.value,
-            StateKindName.LLM.value,
+            CALL.name,
+            PARALLEL.name,
+            WAIT.name,
+            LLM.name,
         ):
             return
         key = spec.result_key(state)

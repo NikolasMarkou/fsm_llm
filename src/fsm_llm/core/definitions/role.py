@@ -8,8 +8,7 @@ and judges the shape and imports nothing that could resolve a name (no ``llm``, 
 ``tools`` or ``agents``); the host gives the objects behind the names in a catalog the
 engine reads. A role is a claim and never authorizes anything.
 
-``role_problem`` is the one loader rule; ``FSMDefinition`` raises it as a ``ValueError``, so
-``FSMValidator`` reports the same defect and is never stricter than the loader.
+``role_problem`` is the one loader rule; ``FSMDefinition`` raises it as a ``ValueError``.
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from fsm_llm.constants import MAX_PERSONA_LENGTH
-from fsm_llm.core.state_kinds import get_kind, kind_of
+from fsm_llm.core.state_kinds import CALL, kind_of
 
 from .kinds import ContextScope, _positive_number
 from .limits import _ASCII_IDENTIFIER, EXECUTABLE_MAX_ITEMS
@@ -193,7 +192,7 @@ def worn_roles(state: Any) -> tuple[tuple[str, str], ...]:
 def _branch_role_problem(state: Any, roles: Any) -> str | None:
     """The first defect of a role a branch of *state* wears: its run takes the fields of a
     ``call`` state's role."""
-    takes = get_kind("call").role_fields
+    takes = CALL.role_fields
     for name, where in worn_roles(state):
         role = roles.get(name)
         if role is None:

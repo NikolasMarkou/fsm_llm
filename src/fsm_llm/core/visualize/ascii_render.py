@@ -1,139 +1,139 @@
-"""The ASCII renderer: ``visualize_fsm_ascii``, its header and its legend.
-
-The geometry is in ``ascii_layout``; the diagram generator is in ``ascii_styles``.
-"""
+"""The ASCII renderer ``visualize_fsm_ascii``: ``FSMGraph`` as one line per state and edge."""
 
 from __future__ import annotations
 
 import textwrap
 from typing import Any
 
-from .ascii_layout import (
-    _SECTION_BOX_INNER_WIDTH,
-    ARROW_STYLES,
-    BOX_STYLES,
-    ICONS,
-    _fit,
-    _section_box_row,
-    build_graph_representation,
-)
-from .ascii_styles import (
-    generate_compact_ascii_diagram,
-)
-from .shapes import (
-    _DEFAULT_NAME,
-    _one_line,
-    _require_definition_shapes,
-    _require_initial_state,
-    _require_text_fields,
-    _require_valid_transition_targets,
-)
+from .graph import FSMGraph, FSMGraphNode, build_fsm_graph
+from .shapes import _role_tag
+
+# The inner width of every box, borders excluded, and of a whole diagram line.
+_BOX_WIDTH = 60
+_LINE_WIDTH = 80
+
+# The per-state prefix, by (is_initial, is_terminal).
+_PREFIXES = {
+    (True, True): "╔═╤═╝ ",
+    (True, False): "╔═══> ",
+    (False, True): "┗━━━> ",
+    (False, False): "────> ",
+}
+_ARROW = "→"
+_INPUT, _BRANCHING, _MERGE, _KEY = "*", "+", "o", "#"
 
 
 def visualize_fsm_ascii(fsm_data: dict[str, Any]) -> str:
     """The ASCII diagram of the FSM definition dict ``fsm_data``, as one string.
 
-    Raises ``ValueError`` when ``states``, a state or a transition is not a mapping, a key
-    list is not a list of strings, a ``description``, ``purpose`` or ``persona`` is not text,
-    ``initial_state`` is not a key of ``states`` or a transition names a ``target_state``
-    that is not one: a renderer failure is never hidden behind a half diagram.
+    Raises ``ValueError`` for what ``build_fsm_graph`` refuses and for a ``persona`` that
+    is not text: a renderer failure is never hidden behind a half diagram.
     """
-    states = fsm_data.get("states", {})
-    initial_state = fsm_data.get("initial_state", "")
-    persona = fsm_data.get("persona", None)
-
-    _require_definition_shapes(states)
-    _require_text_fields(fsm_data)
-    _require_initial_state(states, initial_state)
-    _require_valid_transition_targets(states)
-
-    graph, state_metrics = build_graph_representation(states, initial_state)
-    terminal_states = {s for s, m in state_metrics.items() if m["is_terminal"]}
-
-    lines = build_fancy_header(_one_line(fsm_data.get("name"), _DEFAULT_NAME))
+    graph = build_fsm_graph(fsm_data)
+    persona = fsm_data.get("persona")
+    if persona is not None and not isinstance(persona, str):
+        raise ValueError(
+            f"'persona' of the definition must be text, got {type(persona).__name__}"
+        )
+    name = f" {_fit(graph.name, _BOX_WIDTH - 2)} "
+    lines = [*_box(name, "FINITE STATE MACHINE VISUALIZATION"), ""]
     if persona:
-        lines.append("╭" + "─" * 60 + "╮")
-        # The row goes through `_section_box_row`, never hand-padded: its width must
-        # equal the border.
-        label = "PERSONA:  "
-        lines.append(
-            _section_box_row(
-                label
-                + textwrap.shorten(persona, width=_SECTION_BOX_INNER_WIDTH - len(label))
+        shown = "PERSONA:  " + textwrap.shorten(persona, width=_BOX_WIDTH - 12)
+        lines += [*_box(f" {shown}".ljust(_BOX_WIDTH)), ""]
+    lines += ["", *_box(" STATE DIAGRAM "), "", *_legend(graph), ""]
+    return "\n".join([*lines, *_diagram(graph)])
+
+
+def _fit(content: str, width: int) -> str:
+    """``content`` cut in the middle to ``width`` characters, so that a kept tail still
+    tells two names of one prefix apart."""
+    if len(content) <= width:
+        return content
+    head = width // 2
+    return f"{content[:head]}…{content[len(content) - (width - 1 - head) :]}"
+
+
+def _box(*rows: str) -> list[str]:
+    """A border around *rows*, each centered."""
+    edge = "─" * _BOX_WIDTH
+    return [f"╭{edge}╮", *(f"│{row.center(_BOX_WIDTH)}│" for row in rows), f"╰{edge}╯"]
+
+
+def _legend(graph: FSMGraph) -> list[str]:
+    """What each symbol of the diagram means; a symbol the graph cannot show is left out."""
+    legend = ["Legend:", "  ╔═══╗  - Initial state", "  ┏━━━┓  - Terminal state"]
+    if any(node.is_initial and node.is_terminal for node in graph.nodes):
+        legend.append("  ╔═══╗  - State that is both initial and terminal")
+    legend.append(f"  {_ARROW}  - Transition")
+    if any(node.requires for node in graph.nodes):
+        legend += [
+            f"  {_INPUT}  - State that collects user input",
+            f"  {_KEY}  - Required input data",
+        ]
+    return [
+        *legend,
+        f"  {_BRANCHING}  - Branching state (multiple outgoing transitions)",
+        f"  {_MERGE}  - Merge state (multiple incoming transitions)",
+    ]
+
+
+def _ordered(graph: FSMGraph) -> list[FSMGraphNode]:
+    """The initial state, the others by their distance from it, then the terminal ones by id."""
+    depth = {graph.initial_state: 0}
+    queue = [graph.initial_state]
+    for state_id in queue:
+        for edge in graph.edges:
+            if edge.source == state_id and edge.target not in depth:
+                depth[edge.target] = depth[state_id] + 1
+                queue.append(edge.target)
+
+    def rank(node: FSMGraphNode) -> tuple[bool, bool, str, int]:
+        name = node.id if node.is_terminal else ""
+        return (not node.is_initial, node.is_terminal, name, depth.get(node.id, 0))
+
+    return sorted(graph.nodes, key=rank)
+
+
+def _shortened(text: str, taken: int) -> str:
+    """*text* in what a line has left past *taken* characters, ``""`` when that is no room."""
+    room = _LINE_WIDTH - taken - 5
+    return textwrap.shorten(text, width=room) if text and room > 10 else ""
+
+
+def _diagram(graph: FSMGraph) -> list[str]:
+    """One line per state (its marks, role and purpose) and one per edge out of it."""
+    lines = []
+    for node in _ordered(graph):
+        outgoing = [edge for edge in graph.edges if edge.source == node.id]
+        marks = [
+            mark
+            for mark, on in (
+                (_INPUT, node.requires),
+                (_BRANCHING, len(outgoing) > 1),
+                (_MERGE, sum(edge.target == node.id for edge in graph.edges) > 1),
             )
+            if on
+        ]
+        line = _PREFIXES[node.is_initial, node.is_terminal] + " ".join(
+            [node.id, *marks]
         )
-        lines.append("╰" + "─" * 60 + "╯")
+        if node.role:
+            line += f" {_role_tag(node.role)}"
+        if purpose := _shortened(node.purpose, len(line)):
+            line += f" - {purpose}"
+        lines.append(line)
+        if node.is_terminal:
+            continue
+        # a self-loop is not drawn; the last DRAWN edge gets the closing connector
+        drawn = [edge for edge in outgoing if edge.target != node.id]
+        for position, edge in enumerate(drawn, 1):
+            branch = "    └─" if position == len(drawn) else "    ├─"
+            keys = f" [{_KEY} {', '.join(edge.requires)}]" if edge.requires else ""
+            text = _shortened(
+                edge.description, len(branch) + len(edge.target) + len(keys)
+            )
+            lines.append(
+                f"{branch} {_ARROW} {edge.target}{f': {text}' if text else ''}{keys}"
+            )
         lines.append("")
-
-    lines.append("")
-    lines.append("╭" + "─" * 60 + "╮")
-    lines.append("│" + " STATE DIAGRAM ".center(60) + "│")
-    lines.append("╰" + "─" * 60 + "╯")
-    lines.append("")
-    lines.extend(
-        build_legend(
-            initial_state in terminal_states,
-            any(len(m["required_keys"]) > 0 for m in state_metrics.values()),
-        )
-    )
-    lines.append("")
-    lines.extend(
-        generate_compact_ascii_diagram(
-            graph, initial_state, terminal_states, states, state_metrics
-        )
-    )
-    return "\n".join(lines)
-
-
-def build_fancy_header(name: str) -> list[str]:
-    """Create a fancy header for the FSM visualization."""
-    # The header box is 60 wide like its siblings and a long name is elided through `_fit()`; never let the width grow with the name.
-    width = 60
-    display_name = _fit(name, width - 2)
-    lines = [
-        "╭" + "─" * width + "╮",
-        "│" + f" {display_name} ".center(width) + "│",
-        "│" + "FINITE STATE MACHINE VISUALIZATION".center(width) + "│",
-        "╰" + "─" * width + "╯",
-        "",
-    ]
     return lines
-
-
-def build_legend(is_initial_terminal: bool, has_input_states: bool) -> list[str]:
-    """Create a legend explaining the diagram symbols."""
-    legend = [
-        "Legend:",
-        f"  {BOX_STYLES['initial']['topleft']}{BOX_STYLES['initial']['horizontal'] * 3}{BOX_STYLES['initial']['topright']}  - Initial state",
-        f"  {BOX_STYLES['terminal']['topleft']}{BOX_STYLES['terminal']['horizontal'] * 3}{BOX_STYLES['terminal']['topright']}  - Terminal state",
-    ]
-
-    if is_initial_terminal:
-        legend.append(
-            f"  {BOX_STYLES['both']['topleft']}{BOX_STYLES['both']['horizontal'] * 3}{BOX_STYLES['both']['topright']}  - State that is both initial and terminal"
-        )
-
-    legend.extend(
-        [
-            f"  {ARROW_STYLES['forward']} {ARROW_STYLES['connector']}  - Forward transition",
-            f"  {ARROW_STYLES['backward']} {ARROW_STYLES['connector']}  - Backward transition (loop)",
-            f"  {ARROW_STYLES['self']}  - Self-loop",
-        ]
-    )
-
-    if has_input_states:
-        legend.extend(
-            [
-                f"  {ICONS['input']}  - State that collects user input",
-                f"  {ICONS['key']}  - Required input data",
-            ]
-        )
-
-    legend.extend(
-        [
-            f"  {ICONS['branching']}  - Branching state (multiple outgoing transitions)",
-            f"  {ICONS['merge']}  - Merge state (multiple incoming transitions)",
-        ]
-    )
-
-    return legend

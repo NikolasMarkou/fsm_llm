@@ -23,7 +23,7 @@ from fsm_llm.core.definitions import (
     State,
 )
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
-from fsm_llm.core.state_kinds import KINDS, get_kind, kind_of
+from fsm_llm.core.state_kinds import CALL, KINDS, kind_of
 from tests.conftest import compact_param_id
 from tests.state_shapes import raw_state
 
@@ -186,7 +186,7 @@ class TestCallLoads:
     def test_the_state_kind_is_call(self):
         state = FSMDefinition(**_parent()).states["work"]
         assert state.kind == "call"
-        assert kind_of(state) is get_kind("call")
+        assert kind_of(state) is CALL
         assert KINDS[2].name == "call"
 
     def test_choose_key_may_be_a_handler_only_key(self):

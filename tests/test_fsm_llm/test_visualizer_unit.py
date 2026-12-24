@@ -2,11 +2,9 @@
 Unit tests for the fsm_llm.core.visualize package (the old fsm_llm.visualizer).
 
 Tests cover:
-- visualize_fsm_ascii: basic FSM, multi-state FSM
-- generate_enhanced_ascii_diagram: diagram generation
-- sort_states_logically: ordering guarantees
-- build_state_boxes: box generation
-- Output is always a non-empty string containing state names
+- visualize_fsm_ascii: the facts it shows, malformed input
+- build_fsm_graph and the Mermaid and DOT exporters
+- the command
 """
 
 from __future__ import annotations
@@ -137,54 +135,6 @@ def _multi_state_fsm_data():
     }
 
 
-# ==================================================================
-# visualize_fsm_ascii
-# ==================================================================
-
-
-# ==================================================================
-# generate_enhanced_ascii_diagram
-# ==================================================================
-
-
-# ==================================================================
-# sort_states_logically
-# ==================================================================
-
-
-# ==================================================================
-# build_state_boxes
-# ==================================================================
-
-
-# ------------------------------------------------------------------
-# Regression: empty / None / whitespace-only text fields (S3)
-# ------------------------------------------------------------------
-
-
-def _reproducer_fsm_data():
-    """The exact reproducer dict from findings/prompts-and-tooling.md #2.
-
-    Deliberately a RAW dict: `visualize_fsm_ascii` is an exported public
-    function whose input is never routed through the `FSMDefinition` pydantic
-    model, so `description`/`purpose` carry no min_length guarantee here.
-    """
-    return {
-        "name": "Test",
-        "description": "",
-        "initial_state": "s1",
-        "states": {
-            "s1": {
-                "id": "s1",
-                "conversation": {
-                    "purpose": "p",
-                },
-                "transitions": [],
-            }
-        },
-    }
-
-
 # ------------------------------------------------------------------
 # F-04 / SC-16: the CLI must actually PRINT the diagram
 # ------------------------------------------------------------------
@@ -215,144 +165,55 @@ class TestVisualizeCliEmitsOutput:
         assert "not found" in output
 
 
-class TestVisualizeSurvivesAnUnencodableStdout:
-    """The default diagram is box drawing. A stdout that cannot encode it (a
-    redirected Windows stdout is cp1252, a pipe under a legacy locale likewise)
-    must get the diagram as `\\uXXXX` text through the shared
-    `cli_support.escape_unencodable_output`, not a UnicodeEncodeError."""
-
-
-# ------------------------------------------------------------------
-# F-17 / SC-18: the STATES section must render an intact box
-# ------------------------------------------------------------------
-
-_SECTION_END = "└" + "─" * 60 + "┘"
-
-
-def _states_section_lines(output):
-    """Return the STATES section's lines, header and footer included.
-
-    Args:
-        output: a full `style="full"` render.
-
-    Returns:
-        The contiguous block from the "STATES" title row through the
-        section's closing border.
-    """
-    lines = output.split("\n")
-    start = next(i for i, line in enumerate(lines) if " STATES " in line)
-    end = next(i for i, line in enumerate(lines[start:], start) if line == _SECTION_END)
-    return lines[start : end + 1]
-
-
-# Glyphs that OPEN and CLOSE a box at the start of a line. Nested per-state boxes
-# inside the STATES section start with the section's own "│", so they are never
-# mistaken for a top-level box here.
-_BOX_OPENERS = ("┌", "╭", "┏", "╔")
-_BOX_CLOSERS = ("└", "╰", "┗", "╚")
-# Horizontal run glyphs that may appear BETWEEN a border line's two corners.
-_BOX_HORIZONTALS = set("─═━")
-# Width of every top-level SECTION box: "┌" + 60 * "─" + "┐".
-_SECTION_WIDTH = 62
-
-
-def _is_border_line(line, corners):
-    """True if `line` is a pure box border: a corner, a horizontal run, a corner.
-
-    The flow diagram draws arrows with the SAME glyphs that open boxes
-    (`╔═══> state`, `┗━━━> tail`), so "starts with ╔" is not sufficient — a
-    border line must contain nothing but box-drawing characters.
-    """
-    return (
-        len(line) >= 2
-        and line.startswith(corners)
-        and set(line[1:-1]) <= _BOX_HORIZONTALS
-        and not line[-1].isalnum()
-    )
-
-
-def _bordered_boxes(output):
-    """Split a render into every complete top-level box it contains.
-
-    Unlike `_states_section_lines`, this does NOT privilege one section — it
-    returns every box in the document so an alignment claim can be checked
-    against the whole render rather than against the one box a fix touched.
-
-    Args:
-        output: a full render at any style.
-
-    Returns:
-        List of boxes, each a list of lines from its opening border through its
-        closing border inclusive.
-    """
-    boxes = []
-    current = None
-    for line in output.split("\n"):
-        if current is None:
-            if _is_border_line(line, _BOX_OPENERS):
-                current = [line]
-        else:
-            current.append(line)
-            if _is_border_line(line, _BOX_CLOSERS):
-                boxes.append(current)
-                current = None
-    return boxes
-
-
-def _long_id_fsm_data():
-    """FSM whose ids, purpose and required keys all overflow the box."""
-    long_id = "overflowing_state_identifier_" + "x" * 71  # exactly 100 chars
-    assert len(long_id) == 100
-    return long_id, {
-        "name": "OverflowFSM",
-        "initial_state": long_id,
-        "states": {
-            long_id: {
-                "id": long_id,
-                "description": "d " * 60,
-                "conversation": {
-                    "purpose": "p " * 80,
-                    "required_context_keys": ["k" * 90, "another_very_long_key" * 3],
-                },
-                "transitions": [{"target_state": "tail", "description": "go"}],
-            },
-            "tail": {"id": "tail", "description": "end", "transitions": []},
-        },
-    }
-
-
-class TestStatesSectionBoxIntegrity:
-    """F-17. `build_states_section` baked a literal "│ " into the state-id line
-    and then wrapped that line in the box border AGAIN, so every state box in the
-    default `full` style rendered a doubled glyph ("║│ greeting"). It also never
-    truncated its content, unlike `build_state_boxes`, so a long id, purpose or
-    required-keys list pushed the right border out of alignment.
-    """
-
-
-class TestWholeRenderBoxAlignment:
-    """SC-18 says "a 100-char state id does not break box alignment" — about the
-    RENDER, not about one section. The original pinning test measured only the
-    STATES section (the box step 14 touched) via `_states_section_lines`, so the
-    suite stayed green while `build_metadata_section` emitted a 119-char row,
-    `build_transitions_section` a 127-char row, and `build_persona_section` a
-    stray 58-char spacer, all against the same 62-char border. These tests
-    measure EVERY bordered row of the WHOLE document instead, so a fix applied to
-    one section builder and not its twins cannot pass.
-    """
-
-
-# ------------------------------------------------------------------
-# D-019 / fresh-audit-sweep.md finding #12: build_fancy_header computed its
-# own width from `max(60, len(name) + 10)`, growing wider than every sibling
-# 60-col section box (METADATA/STATES/TRANSITIONS/PERSONA) for a name over
-# ~50 chars -- and never truncated a name that still did not fit.
-# ------------------------------------------------------------------
-
-
 # ------------------------------------------------------------------
 # F-18 / SC-19: a missing `initial_state` must say so
 # ------------------------------------------------------------------
+
+
+class TestTheAsciiDiagram:
+    def test_every_fact_of_a_small_machine(self):
+        """States in order (initial, by distance, terminal by id), marks, role, keys."""
+        states = {
+            "zed": {},
+            "far": {"transitions": [{"target_state": "zed"}, {"target_state": "ask"}]},
+            "ask": {
+                "role": "clerk",
+                "conversation": {"purpose": "Get it", "required_context_keys": ["k"]},
+                "transitions": [
+                    {"target_state": "ask", "description": "again"},
+                    {
+                        "target_state": "far",
+                        "description": "on",
+                        "conditions": [{"requires_context_keys": ["k", "j"]}],
+                    },
+                ],
+            },
+            "bye": {},
+        }
+        states["far"]["transitions"].append({"target_state": "bye"})
+        fsm = {"name": "M", "persona": "P", "initial_state": "ask", "states": states}
+        text = visualize_fsm_ascii(fsm)
+        assert text[text.index("╔═══> ") :].splitlines() == [
+            "╔═══> ask * + o [role: clerk] - Get it",
+            "    └─ → far: on [# k, j]",
+            "",
+            "────> far +",
+            "    ├─ → zed",
+            "    ├─ → ask",
+            "    └─ → bye",
+            "",
+            "┗━━━> bye",
+            "┗━━━> zed",
+        ]
+        assert "PERSONA:  P" in text and " M " in text
+
+    def test_every_box_row_has_one_width(self):
+        fsm = _linear_fsm_data()
+        fsm["name"], fsm["persona"] = "n" * 200, "word " * 100
+        rows = [
+            r for r in visualize_fsm_ascii(fsm).splitlines() if r[:1] in "╭│╰" and r
+        ]
+        assert len(rows) == 10 and {len(r) for r in rows} == {62}
 
 
 class TestMissingInitialStateIsDiagnosable:
@@ -370,22 +231,6 @@ class TestMissingInitialStateIsDiagnosable:
 # ------------------------------------------------------------------
 # G-18 / SC-17: a dangling `target_state` must say so
 # ------------------------------------------------------------------
-
-
-def _dangling_target_fsm_data():
-    return {
-        "name": "Dangling",
-        "initial_state": "a",
-        "states": {
-            "a": {
-                "id": "a",
-                "description": "first",
-                "transitions": [
-                    {"target_state": "nowhere", "description": "goes away"}
-                ],
-            },
-        },
-    }
 
 
 class TestDanglingTransitionTargetIsDiagnosable:
@@ -469,80 +314,6 @@ class TestTruncationIsVisibleAndUnambiguous:
         output = visualize_fsm_ascii(self._same_prefix_fsm())
         for marker in ("ALPHA", "BRAVO"):
             assert marker in output, marker
-
-
-# ==================================================================
-# D-002 / fresh-audit-sweep.md finding #1: build_state_boxes never got the
-# D-033 ellipsis fix
-# ==================================================================
-
-# A common prefix long enough that BOTH the "┃ " lead-in and the trailing
-# " (TERMINAL)" label survive a bare `[: box_width - 1]` == 59-character head
-# slice before the divergent tail (ALPHA/BRAVO) is ever reached. box_width is
-# capped at 60 (visualizer.py:1218) no matter how long the state id itself is.
-_STATE_DIAGRAM_PREFIX = (
-    "checkout_payment_authorization_pending_manual_review_workflow_stage_"
-)
-_STATE_DIAGRAM_A = _STATE_DIAGRAM_PREFIX + "ALPHA"
-_STATE_DIAGRAM_B = _STATE_DIAGRAM_PREFIX + "BRAVO"
-
-
-def _state_diagram_prefix_collision_fsm_data():
-    """Two TERMINAL states sharing a >60-char prefix, diverging only past the
-    old bare ``[: box_width - 1]`` cutoff -- the exact shape
-    ``findings/fresh-audit-sweep.md`` finding #1 describes for
-    ``build_state_boxes``.
-    """
-    return {
-        "name": "StateDiagramPrefixCollisionFSM",
-        "initial_state": "start",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                },
-                "transitions": [
-                    {"target_state": _STATE_DIAGRAM_A, "description": "to alpha"},
-                    {"target_state": _STATE_DIAGRAM_B, "description": "to bravo"},
-                ],
-            },
-            _STATE_DIAGRAM_A: {
-                "id": _STATE_DIAGRAM_A,
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                },
-                "transitions": [],
-            },
-            _STATE_DIAGRAM_B: {
-                "id": _STATE_DIAGRAM_B,
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                },
-                "transitions": [],
-            },
-        },
-    }
-
-
-def _state_diagram_rows(output):
-    """Return the two states' own id rows from the STATE DIAGRAM section.
-
-    Both A and B are TERMINAL (no outgoing transitions), so their box rows
-    start with the terminal style's vertical glyph (``"┃ "``), not the
-    default ``"│ "`` -- the STATES-section content filter
-    ``TestTruncationIsVisibleAndUnambiguous`` uses would not select these
-    rows at all; this is a genuinely different renderer (``build_state_boxes``,
-    not ``build_states_section``).
-    """
-    return [
-        line
-        for line in output.splitlines()
-        if line.startswith("┃ ") and "checkout_payment" in line
-    ]
 
 
 # ------------------------------------------------------------------
@@ -643,10 +414,6 @@ _DOT_STATEMENT = re.compile(
     rf"|{_DOT_STRING}(?: \[shape=(?:point|doublecircle)\])?"
     rf"|{_DOT_STRING} -> {_DOT_STRING}(?: \[label={_DOT_STRING}\])?);\Z"
 )
-_MERMAID_STATEMENT = re.compile(
-    r"    (?:state \"(?P<display>[^\"\n]*)\" as \w+"
-    r"|(?:\[\*\]|\w+) --> (?:\[\*\]|\w+)(?: : (?P<label>.+))?)\Z"
-)
 
 
 def _assert_well_formed_dot(text: str) -> None:
@@ -655,17 +422,6 @@ def _assert_well_formed_dot(text: str) -> None:
     assert lines[-1] == "}"
     for line in lines[1:-1]:
         assert _DOT_STATEMENT.match(line), f"not a DOT statement: {line!r}"
-
-
-def _assert_well_formed_mermaid(text: str) -> None:
-    lines = text.split("\n")
-    assert lines[0] == "stateDiagram-v2"
-    for line in lines[1:]:
-        match = _MERMAID_STATEMENT.match(line)
-        assert match, f"not a state-diagram statement: {line!r}"
-        free_text = match.group("display") or match.group("label") or ""
-        leftover = re.sub(r"#\w+;", "", free_text)
-        assert not set(leftover) & set('"#;:<>'), f"unescaped text in {line!r}"
 
 
 class TestFsmGraph:
@@ -683,6 +439,7 @@ class TestFsmGraph:
                 purpose="What should be accomplished",
                 is_initial=True,
                 is_terminal=False,
+                requires=("key1",),
             ),
             FSMGraphNode(
                 id="next",
@@ -698,6 +455,7 @@ class TestFsmGraph:
                 target="next",
                 description="When this transition should fire",
                 priority=100,
+                requires=("key1",),
             ),
         )
 
@@ -823,12 +581,6 @@ def _fsm(initial: str, **states: tuple[str, ...]) -> dict:
     }
 
 
-def _write(tmp_path: Path, data, name: str = "f.json") -> str:
-    path = tmp_path / name
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return str(path)
-
-
 class TestMaximumPathLength:
     """F-HV-02: the METADATA row is the longest path, not the shallowest depth
     of the deepest terminal."""
@@ -838,10 +590,6 @@ class TestMaximumPathLength:
         out = visualize_fsm_ascii(fsm)
         (row,) = [ln for ln in out.splitlines() if "Maximum Path Length" in ln]
         return row.strip("│ ").strip()
-
-
-class TestStyleIsValidated:
-    """F-HV-06: ``style`` is refused like ``output_format``."""
 
 
 class TestMalformedInputHasOneExitContract:
@@ -860,14 +608,6 @@ class TestMalformedInputHasOneExitContract:
         fsm = _fsm("a", a=("b",), b=())
         fsm["states"]["a"]["conversation"]["required_context_keys"] = [1, 2]
         return fsm
-
-
-class TestOneRawFsmJsonReader:
-    """F-HV-08: one reader (UTF-8, object check) for loader, validator, visualizer."""
-
-
-class TestBuildFsmGraphRefusesMalformedShapes:
-    """Review concern 6: the documented ``ValueError``, not ``AttributeError``."""
 
 
 class TestAsciiStylesRefuseNonTextFields:

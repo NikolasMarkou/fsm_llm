@@ -330,13 +330,10 @@ def wrap(case: str, raw: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def write_all() -> None:
-    """Regenerate every fixture, the index and the shipped schema; delete a fixture no case owns."""
-    from fsm_llm.core.definitions.executable import SCHEMA_PATH, schema_text
-
+    """Regenerate every fixture and the index; delete a fixture no case owns."""
     cases = fsm_cases()
     files = {fixture_path(case): render(d) for case, d in cases.items()}
     files[INDEX_PATH] = index_text()
-    files[SCHEMA_PATH] = schema_text()
     files.update(pattern_run_texts())
     for path, text in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)

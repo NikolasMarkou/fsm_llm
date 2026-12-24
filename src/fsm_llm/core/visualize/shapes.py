@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.core.state_kinds import raw_conversation
-
 # What an FSM without a name is called in every renderer.
 _DEFAULT_NAME = "Unnamed FSM"
 
@@ -102,35 +100,8 @@ def _require_definition_shapes(states: Any) -> None:
                     )
 
 
-def _require_text_fields(fsm_data: dict[str, Any]) -> None:
-    """Reject a definition whose optional text fields hold something but text.
-
-    ``ValueError`` naming the field (and the state) when ``description``,
-    ``purpose`` or ``persona`` of the definition, ``description`` of a state or
-    ``purpose`` of its conversation, or ``description`` of a transition is not text; ``None`` or absent is
-    read as empty. Call it after ``_require_definition_shapes``. For the ASCII
-    renderer only: the graph exporters refuse the same input through pydantic.
-    """
-
-    def check(owner: dict[str, Any], field: str, where: str) -> None:
-        value = owner.get(field)
-        if value is not None and not isinstance(value, str):
-            raise ValueError(
-                f"{field!r} of {where} must be text, got {type(value).__name__}"
-            )
-
-    for field in ("description", "purpose", "persona"):
-        check(fsm_data, field, "the definition")
-    for state_id, state in fsm_data.get("states", {}).items():
-        check(state, "description", f"state {state_id!r}")
-        check(raw_conversation(state), "purpose", f"state {state_id!r}")
-        for transition in _transitions_of(state):
-            check(transition, "description", f"a transition of state {state_id!r}")
-
-
 def _require_initial_state(states: dict[str, Any], initial_state: str) -> None:
     """``ValueError`` unless ``initial_state`` is text and a key of ``states``."""
-    # This guard runs here, before `build_graph_representation`, for every style; never skip unknown ids instead (hides a malformed definition).
     # A non-text id (a list or a dict is unhashable) is the same documented ValueError,
     # never the TypeError of the `in` test below.
     if not isinstance(initial_state, str):

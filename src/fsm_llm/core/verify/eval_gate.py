@@ -39,7 +39,6 @@ from .executable_model import (
     unwritable_forms,
 )
 from .key_positions import (
-    Kind,
     Position,
     form_written_keys,
     key_uses,
@@ -141,16 +140,16 @@ def read_graph_value(value: object) -> GraphValue | str:
     return GraphValue(hashlib.sha256(text.encode()).hexdigest(), text)
 
 
-#: The positions whose names a graph value is judged by. A ``synthesize`` field and the older
-#: ``completion`` field are not among them: the first is refused by presence, the second is
-#: read as ``llm`` before the gate runs.
+#: The positions whose names a graph value is judged by. A ``synthesize`` field is not among
+#: them: it is refused by presence.
 _JUDGED = frozenset(Position) - {
-    Position.COMPLETION_RESULT,
     Position.INPUT_OBJECT,
     Position.SYNTHESIZE_INPUT,
     Position.SYNTHESIZE_RETURN,
     Position.SYNTHESIZE_RESULT,
 }
+#: The written positions beside those of ``form_written_keys``.
+_WRITTEN = frozenset({Position.CLEAR, Position.SET, Position.RETURN_KEY})
 
 
 def _read_names(position: Position, expression: object) -> list[str]:
@@ -197,7 +196,7 @@ def _state_codes(
     for name in dict.fromkeys(u.name for u in uses if not u.implicit):
         for code, _words in refused_key_kinds(name):
             yield code
-    written = [u.name for u in uses if u.kind is Kind.WRITE]
+    written = [u.name for u in uses if u.position in _WRITTEN]
     for name in (*written, *form_written_keys(state)):
         if name in handler_only:
             yield "handler-only-key"

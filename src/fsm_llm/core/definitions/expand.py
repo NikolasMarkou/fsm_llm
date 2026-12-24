@@ -33,7 +33,6 @@ from fsm_llm.constants import (
 from fsm_llm.core.expressions import evaluate_logic
 
 from .errors import FSMError
-from .fsm import sorted_json_digest
 from .limits import STATE_ORIGIN_MAX_LENGTH
 from .transition import _logic_read_names, check_logic_operators
 
@@ -47,7 +46,6 @@ __all__ = [
     "expand_with_options",
     "is_template",
     "option_reads",
-    "template_identity",
     "template_syntax_found",
 ]
 
@@ -489,19 +487,3 @@ def expand_document(doc: Any, options: Mapping[str, Any] | None = None) -> Any:
         return doc
     template_id, effective = _effective(doc, options)
     return expand_template(doc, effective, template_id=template_id)
-
-
-def template_identity(doc: Any, options: Mapping[str, Any] | None = None) -> str:
-    """The 64-hex digest of the template document plus its effective options.
-
-    By the recipe of ``definition_digest`` (``fsm.sorted_json_digest``).
-    """
-    if not is_template(doc):
-        raise ExpansionError("not a template: no template header", code="bad_header")
-    _template_id, effective = _effective(doc, options)
-    budget = _Budget()
-    payload = {
-        "template": _copy_json(doc, budget, "the template"),
-        "options": _copy_json(effective, budget, "the options"),
-    }
-    return sorted_json_digest(payload)[0]

@@ -104,8 +104,3 @@ def require_failure_edge(
             f"State '{state_id}': {what} on_failure {on_failure!r} is not the "
             "target of any of its transitions"
         )
-
-
-def silent(state_id: str, text: str, origin: str) -> dict[str, Any]:
-    """A generated state of the form *origin* that asks no model and says nothing."""
-    return {"id": state_id, "description": text, "origin": origin}

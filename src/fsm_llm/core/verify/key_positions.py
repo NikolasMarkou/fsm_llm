@@ -19,15 +19,6 @@ from fsm_llm.core.definitions.limits import DEFAULT_CALL_RESULT_KEY
 from fsm_llm.core.state_kinds import raw_conversation
 
 
-class Kind(str, Enum):
-    """What a state does with the name at a position."""
-
-    READ = "read"
-    WRITE = "write"
-    DECLARE = "declare"
-    HANDOFF = "handoff"
-
-
 class Position(str, Enum):
     """A place of a raw state that names a context key."""
 
@@ -40,8 +31,6 @@ class Position(str, Enum):
     SCOPE_WRITE = "context_scope.write_keys"
     CONVERSATION_RESULT = "conversation.result_key"
     LLM_RESULT = "llm.result_key"
-    #: the older spelling of ``llm.result_key``
-    COMPLETION_RESULT = "completion.result_key"
     CLEAR = "clear"
     SET = "set"
     SET_READ = "set expression"
@@ -63,36 +52,6 @@ class Position(str, Enum):
     CONDITION_READ = "conditions.logic"
 
 
-_KINDS = {
-    Position.FIELD: Kind.DECLARE,
-    Position.FIELD_CONTEXT: Kind.READ,
-    Position.CLASSIFICATION: Kind.WRITE,
-    Position.CLASSIFICATION_CONTEXT: Kind.READ,
-    Position.REQUIRED: Kind.DECLARE,
-    Position.SCOPE_READ: Kind.READ,
-    Position.SCOPE_WRITE: Kind.DECLARE,
-    Position.LLM_RESULT: Kind.WRITE,
-    Position.COMPLETION_RESULT: Kind.WRITE,
-    Position.CLEAR: Kind.WRITE,
-    Position.SET: Kind.WRITE,
-    Position.SET_READ: Kind.READ,
-    Position.INPUT_READ: Kind.READ,
-    Position.INPUT_OBJECT: Kind.READ,
-    Position.INPUT_NAME: Kind.READ,
-    Position.INPUT_PARAMETER: Kind.HANDOFF,
-    Position.CHOOSE: Kind.READ,
-    Position.EVAL_READ: Kind.READ,
-    Position.CALL_RESULT: Kind.WRITE,
-    Position.RETURN_KEY: Kind.WRITE,
-    Position.RETURN_PATH: Kind.HANDOFF,
-    Position.SYNTHESIZE_INPUT: Kind.READ,
-    Position.SYNTHESIZE_RETURN: Kind.WRITE,
-    Position.SYNTHESIZE_RESULT: Kind.WRITE,
-    Position.CONDITION_KEY: Kind.READ,
-    Position.CONDITION_READ: Kind.READ,
-}
-
-
 @dataclass(frozen=True)
 class KeyUse:
     """One name at one position.
@@ -104,10 +63,6 @@ class KeyUse:
     name: str
     position: Position
     implicit: bool = False
-
-    @property
-    def kind(self) -> Kind:
-        return _KINDS[self.position]
 
 
 ExpressionReader = Callable[[Position, object], Iterable[str]]
@@ -146,11 +101,6 @@ def _form_results(state: Mapping[str, Any]) -> Iterator[KeyUse]:
     )
     yield from _result_key(
         Position.LLM_RESULT, state.get("llm"), DEFAULT_COMPLETION_RESULT_KEY
-    )
-    yield from _result_key(
-        Position.COMPLETION_RESULT,
-        state.get("completion"),
-        DEFAULT_COMPLETION_RESULT_KEY,
     )
 
 
