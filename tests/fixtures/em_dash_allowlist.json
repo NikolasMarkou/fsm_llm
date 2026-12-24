@@ -76,7 +76,6 @@
  "tests/test_fsm_llm/test_stack_lifecycle_seam.py": 5,
  "tests/test_fsm_llm/test_utilities_unit.py": 2,
  "tests/test_fsm_llm/test_validator_unit.py": 5,
- "tests/test_fsm_llm_agents/test_completion_guard.py": 1,
  "tests/test_fsm_llm_agents/test_definitions.py": 1,
  "tests/test_fsm_llm_agents/test_tools.py": 4,
  "tests/test_fsm_llm_agents/test_truncation.py": 1,
