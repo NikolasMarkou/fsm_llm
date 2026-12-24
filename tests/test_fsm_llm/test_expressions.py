@@ -292,7 +292,6 @@ class TestFailedArithmeticIsUndefined:
 def _b4_evaluate(
     condition: TransitionCondition,
     data: dict[str, Any],
-    extracted: dict[str, Any] | None = None,
 ) -> TransitionEvaluation:
     context = FSMContext()
     context.data.update(data)
@@ -301,7 +300,6 @@ def _b4_evaluate(
             [Transition(target_state="next", description="go", conditions=[condition])]
         ),
         context,
-        extracted,
     )
 
 
@@ -388,22 +386,6 @@ class TestStep09B1B4:
         source += inspect.getsource(transition_evaluator)
         assert "_not_found = object()" not in source
         assert "not_found = object()" not in source
-
-    def test_b4_extracted_none_does_not_overwrite_stored(self):
-        condition = TransitionCondition(
-            description="email is ada",
-            requires_context_keys=["email"],
-            logic={"==": [{"var": "email"}, "ada@example.com"]},
-        )
-        result = _b4_evaluate(
-            condition, {"email": "ada@example.com"}, extracted={"email": None}
-        )
-        assert result.result_type == TransitionEvaluationResult.DETERMINISTIC
-        # A non-None extracted value still overrides the stored one.
-        result = _b4_evaluate(
-            condition, {"email": "ada@example.com"}, extracted={"email": "bob@x.y"}
-        )
-        assert result.result_type == TransitionEvaluationResult.BLOCKED
 
 
 class TestStep09_2:
