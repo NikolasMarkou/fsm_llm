@@ -118,30 +118,31 @@ class TestLifecycle:
             lib.record_run(d.digest, True, trust_after_successes=1).lifecycle == "draft"
         )
 
-    def test_a_repaired_child_is_never_trusted_by_count_only_approve_does(
+    def test_a_repaired_child_of_an_old_library_is_never_trusted_by_count(
         self, lib: FSMLibrary
     ):
-        """D-038 item 4, D-062: a record with `repair` provenance."""
-        parent = _put(lib, lifecycle="verified")
-        child = lib.put(
-            _fsm("Child"),
-            goal=GOAL,
-            inputs_required=["party"],
-            return_keys=["slot"],
-            lifecycle="verified",
-            parent=parent.digest,
-            repair="ab" * 32,
-        )
+        """A record on disk with the provenance keys nothing writes any more still loads."""
+        rec = _put(lib, lifecycle="verified")
+        path = lib.root / "records" / f"{rec.digest}.json"
+        old = json.loads(path.read_text(encoding="utf-8"))
+        old["version"] = "1.1"
+        old["provenance"] |= {
+            "parent": "cd" * 32,
+            "parent_run": "3 failing runs",
+            "repair": "ab" * 32,
+            "replay": "3/3 vs 1/3",
+        }
+        path.write_text(json.dumps(old), encoding="utf-8")
+
         for _ in range(4):
-            out = lib.record_run(child.digest, True, trust_after_successes=1)
-        assert (out.lifecycle, out.stats["successes"]) == ("verified", 4)
-        assert out.provenance["approved_by"] is None
-        assert lib.approve(child.digest, "alice").lifecycle == "trusted"
-        # the control: the parent, with no repair provenance, still earns it
-        assert (
-            lib.record_run(parent.digest, True, trust_after_successes=1).lifecycle
-            == "trusted"
+            out = lib.record_run(rec.digest, True, trust_after_successes=1)
+        assert (out.version, out.lifecycle, out.stats["successes"]) == (
+            "1.1",
+            "verified",
+            4,
         )
+        assert out.provenance == old["provenance"]
+        assert lib.approve(rec.digest, "alice").lifecycle == "trusted"
 
     def test_record_run_without_a_threshold_never_trusts(self, lib: FSMLibrary):
         rec = _put(lib, lifecycle="verified")
@@ -194,7 +195,6 @@ class TestSafety:
                 tools_allowed=[],
                 min_lifecycle="draft",
             ),
-            lambda: _put(lib, "Child", parent=rec.digest),
         ):
             with pytest.raises(LibraryError):
                 act()
@@ -346,40 +346,14 @@ class TestSearch:
         assert got("trusted") == {t.digest}
 
 
-def _child(lib: FSMLibrary, parent: library.LibraryRecord, **kw: Any):
-    """A second definition stored as a repair of ``parent`` (same goal)."""
-    kw.setdefault("goal", GOAL)
-    return lib.put(
-        _fsm("Collect2"),
-        inputs_required=["party"],
-        return_keys=["slot"],
-        lifecycle="verified",
-        parent=parent.digest,
-        **kw,
+def test_a_tie_returns_the_later_version(lib: FSMLibrary) -> None:
+    first, later = (_put(lib, name, lifecycle="verified") for name in ("Collect", "B"))
+    path = lib.root / "records" / f"{later.digest}.json"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace('"version": "1.0"', '"version": "1.1"'), encoding="utf-8"
     )
 
-
-class TestRepairLineage:
-    def test_a_tie_returns_the_child_of_a_crash_between_the_two_writes(self, lib):
-        parent = _put(lib, lifecycle="verified")
-        child = _child(lib, parent)
-        assert (parent.version, child.version) == ("1.0", "1.1")
-        hits = TestSearch._q(lib, min_lifecycle="verified")
-        assert [h.record.digest for h in hits] == [child.digest, parent.digest]
-        assert hits[0].score == hits[1].score
-
-    def test_deprecate_can_leave_a_trusted_record_alone(self, lib):
-        rec = _put(lib, lifecycle="verified")
-        lib.approve(rec.digest, "boss")
-        assert lib.deprecate(rec.digest, keep_trusted=True).lifecycle == "trusted"
-        assert lib.get_record(rec.digest).lifecycle == "trusted"
-        other = _put(lib, "Other", lifecycle="verified")
-        assert lib.deprecate(other.digest, keep_trusted=True).lifecycle == "deprecated"
-        assert lib.deprecate(rec.digest).lifecycle == "deprecated"  # explicit call
-
-    def test_deprecate_keep_trusted_is_idempotent_on_a_deprecated_record(self, lib):
-        rec = _put(lib, lifecycle="verified")
-        lib.deprecate(rec.digest)
-        assert lib.deprecate(rec.digest, keep_trusted=True).lifecycle == "deprecated"
-        with pytest.raises(LibraryError):  # the plain call still refuses the edge
-            lib.deprecate(rec.digest)
+    hits = TestSearch._q(lib, min_lifecycle="verified")
+    assert [h.record.digest for h in hits] == [later.digest, first.digest]
+    assert hits[0].score == hits[1].score
