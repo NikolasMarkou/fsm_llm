@@ -11,44 +11,6 @@ from fsm_llm.core.loaders import load_fsm_definition, load_fsm_from_file
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from tests.conftest import cpu_timer
 
-# ------------------------------------------------------------------
-# Helpers
-# ------------------------------------------------------------------
-
-
-def _minimal_fsm_dict():
-    """Return the smallest valid FSM definition dict."""
-    return {
-        "name": "mini",
-        "description": "Minimal FSM",
-        "version": "4.1",
-        "initial_state": "start",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "Start state",
-                "conversation": {
-                    "purpose": "Begin",
-                },
-                "transitions": [
-                    {
-                        "target_state": "end",
-                        "description": "Go to end",
-                    }
-                ],
-            },
-            "end": {
-                "id": "end",
-                "description": "End state",
-                "conversation": {
-                    "purpose": "Finish",
-                },
-                "transitions": [],
-            },
-        },
-    }
-
-
 # ==================================================================
 # extract_json_from_text
 # ==================================================================

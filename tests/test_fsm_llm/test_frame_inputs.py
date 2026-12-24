@@ -180,9 +180,6 @@ _TOOL_SCHEMA = {
 }
 
 
-_TASK = ({"role": "user", "content": "judge this"},)
-
-
 def _asking() -> dict[str, Any]:
     """A child whose first state asks the model and ends on the answer."""
     return _fsm(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -18,7 +17,6 @@ from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm import observer as obs
 from tests.test_fsm_llm.event_log_support import _reply
 
-_SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 _SECRETS = {
     "api_key": "sk-SECRET",
     "api_base": "http://secret-host:1",

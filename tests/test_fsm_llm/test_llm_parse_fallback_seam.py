@@ -539,16 +539,6 @@ class _ReplyProv:
     def __exit__(self, *exc):
         self._stack.close()
 
-    def to_done(self, schema):
-        self.cid, greeting = self.api.start_conversation(
-            {"_output_response_format": schema} if schema else None
-        )
-        self.greeting = greeting
-        self.calls_after_start = self.pass2_calls
-        reply = self.api.converse("I love otters.", self.cid)
-        assert self.api.get_current_state(self.cid) == "done"
-        return reply
-
 
 _EMPTY = json.dumps({"message": "", "reasoning": ""})
 

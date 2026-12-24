@@ -38,31 +38,6 @@ from tests.test_fsm_llm.test_role_catalog_rules import (
 SECRET = "sk-proj-Zk3Qw9Lm2Xv8Rt5Yh1Bn7Cd4Fg6Js0Pa"
 
 
-def _document() -> dict[str, Any]:
-    """A role file with every part, valid."""
-    return {
-        "connections": {
-            "fast": {
-                "model": "ollama_chat/qwen3.5:4b",
-                "temperature": 0.2,
-                "max_tokens": 800,
-                "api_base": "http://localhost:11434",
-                "api_key_env": "MY_PROVIDER_KEY",
-            },
-            "slow": {"model": "anthropic/claude-sonnet-4-20250514"},
-        },
-        "tools": {
-            "reader": {"requires_approval": False, "read_only": True},
-            "sender": {
-                "requires_approval": True,
-                "read_only": False,
-                "open_world": True,
-            },
-        },
-        "approvals": {"asks": "flagged", "policy": "policy", "inert": "none"},
-    }
-
-
 def _write(tmp_path: Path, document: Any, name: str = "roles.json") -> Path:
     path = tmp_path / name
     path.write_text(

@@ -549,17 +549,6 @@ class TestClassificationPromptWithoutUserMessage:
     """The classifier prompt functions take the message; only ``None`` (no
     user message) changes their wording."""
 
-    def _schema(self):
-        from fsm_llm.core.definitions import ClassificationSchema, IntentDefinition
-
-        return ClassificationSchema(
-            intents=[
-                IntentDefinition(name="act", description="A tool call is needed"),
-                IntentDefinition(name="done", description="The task is answered"),
-            ],
-            fallback_intent="done",
-        )
-
     def test_context_block_lead_line(self):
         from fsm_llm.context.layout import build_classification_context_block
 
@@ -613,10 +602,6 @@ def _response_prompt(user_message, *, exchanges=None):
         previous_state="review",
         user_message=user_message,
     )
-
-
-def _section(prompt: str, tag: str) -> str:
-    return prompt.split(f"<{tag}>\n", 1)[1].split(f"\n</{tag}>", 1)[0]
 
 
 class TestResponsePromptWithoutUserMessage:

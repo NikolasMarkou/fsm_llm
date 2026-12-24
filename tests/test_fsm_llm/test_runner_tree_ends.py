@@ -171,13 +171,6 @@ class TestWhatFollowsAnEnd:
         assert sorted(runner.list_waiting()) == [root]
 
 
-class _Clock:
-    now = 1_000_000.0
-
-    def time(self) -> float:
-        return self.now
-
-
 # --------------------------------------------------------------------------------------
 
 

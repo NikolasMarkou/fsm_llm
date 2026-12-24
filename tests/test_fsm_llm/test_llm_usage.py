@@ -39,14 +39,6 @@ def _reply(content: str, usage: Any = None) -> ModelResponse:
     )
 
 
-def _usage(prompt: int, completion: int) -> dict[str, int]:
-    return {
-        "prompt_tokens": prompt,
-        "completion_tokens": completion,
-        "total_tokens": prompt + completion,
-    }
-
-
 def _patched(provider: Any):
     """Patch the provider binding and the supported-params lookup."""
     return (

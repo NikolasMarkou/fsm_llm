@@ -21,15 +21,12 @@ from litellm.types.utils import (
 from fsm_llm.aio import async_name
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
-    ClassificationSchema,
     CompletionRequest,
     FieldExtractionRequest,
-    IntentDefinition,
     ResponseGenerationRequest,
 )
 from fsm_llm.llm import LiteLLMEmbedder, LiteLLMInterface
 from fsm_llm.llm import observer as obs
-from fsm_llm.logging import logger
 
 _PROVIDER = "fsm_llm.llm.providers.litellm"
 _PARAMS = {"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]}
@@ -111,28 +108,6 @@ async def _send(llm: LiteLLMInterface, transport: str, params: dict[str, Any]) -
     return await llm._asend(params, call_type="response_generation")
 
 
-async def _outcome(awaitable: Awaitable[Any]) -> tuple[Any, ...]:
-    """What an awaited call did, comparable across transports (results by identity)."""
-    try:
-        value = await awaitable
-    except Exception as exc:
-        return ("raised", type(exc).__name__, str(exc))
-    return ("returned", value)
-
-
-@contextmanager
-def _warnings():
-    """The WARNING texts the library logs inside the block (its logger is off by default)."""
-    records: list[str] = []
-    sink = logger.add(lambda m: records.append(m.record["message"]), level="WARNING")
-    logger.enable("fsm_llm")
-    try:
-        yield records
-    finally:
-        logger.disable("fsm_llm")
-        logger.remove(sink)
-
-
 class TestTheSendFamilyOnBothTransports:
     """``_send`` and ``_asend`` share one family: the same feeding on every outcome."""
 
@@ -170,19 +145,6 @@ def _hanging(started: asyncio.Event) -> Callable[..., Awaitable[Any]]:
         await asyncio.Event().wait()
 
     return hang
-
-
-def _scripted(*replies: Any) -> Callable[..., Any]:
-    """A provider script that answers each call with the next reply (an exception is raised)."""
-    queue = iter(replies)
-
-    def script(**_: Any) -> Any:
-        reply = next(queue)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-    return script
 
 
 class TestACancelledRequest:
@@ -235,9 +197,6 @@ class TestACancelOfEveryMethod:
             assert [e[0] for e in rec.shape()] == ["begin", "fail"], method
             assert rec.shape()[1][1] == "CancelledError"
             assert (llm.usage().calls, llm.usage().errors) == (1, 1), method
-
-
-# --- the real library: litellm's own ``mock_response`` answers, no network, no patch -----
 
 
 # --- the subclass guard: it warns, it never changes dispatch -------------------
@@ -329,9 +288,6 @@ class TestOneBodyPerMethod:
         )  # first read, retry
 
 
-_SRC = Path(__file__).resolve().parents[2] / "src/fsm_llm"
-
-
 # --- the embedder twin (step 6.1): one body, two transports ----------------------------
 
 _EMBEDDER = "fsm_llm.llm.providers.embedder"
@@ -366,11 +322,3 @@ class TestTheEmbedderTwin:
                     await task
             usage = embedder.usage()
             assert (usage.calls, usage.errors) == ((0, 0) if mode == "sync" else (1, 1))
-
-
-# --- the classifier twins (step 6.2): one body per method ------------------------------
-
-
-def _schema(*names: str) -> ClassificationSchema:
-    intents = [IntentDefinition(name=n, description=f"The {n} intent") for n in names]
-    return ClassificationSchema(intents=intents, fallback_intent=names[-1])

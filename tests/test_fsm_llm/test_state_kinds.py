@@ -1279,12 +1279,6 @@ def _completion_config():
     return LLMStateConfig(**_completion())
 
 
-def _edge(target: str):
-    from fsm_llm.core.definitions import Transition
-
-    return Transition(target_state=target, description="go")
-
-
 class TestLeafModule:
     #: The `fsm_llm` modules the registry may import: its sibling leaves (plan baa37f40,
     #: D-014: the edge rule the result-key kinds share; D-037: the completion hooks; plan

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -28,8 +27,6 @@ from fsm_llm.core.verify.check import check_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from tests.state_shapes import raw_state
-
-REPO = Path(__file__).resolve().parents[2]
 
 
 def _var(name: str) -> dict[str, Any]:

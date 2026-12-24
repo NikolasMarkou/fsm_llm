@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -26,8 +25,6 @@ from fsm_llm.core.verify.validator import validate_fsm_from_file
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
 from tests.state_shapes import raw_state
-
-REPO = Path(__file__).resolve().parents[2]
 
 
 def _var(name: str) -> dict[str, Any]:
@@ -249,12 +246,6 @@ class TestBounds:
 
 
 # ---------------------------------------------------------------- documents with no template
-
-
-#: shipped plain documents (no ``template`` header): the strategy files of ``reasoning`` hold their FSM in
-#: ``body.fsm``. The static graph twins of react and reflexion that pinned this rule before plan b6b24aef
-#: became templates (``tests/fixtures/graph_templates/``).
-_PLAIN = ("analytical", "deductive", "critical", "classifier")
 
 
 # ---------------------------------------------------------------- the load pipeline

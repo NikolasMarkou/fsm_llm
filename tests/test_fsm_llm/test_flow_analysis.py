@@ -2,38 +2,15 @@
 
 from __future__ import annotations
 
-import glob
-import json
 import random
 from collections import Counter
-from pathlib import Path
 
 import pytest
 
 from fsm_llm.core import definitions
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify import flow as flow_analysis
 from tests.state_shapes import raw_state
-
-_REPO = Path(__file__).resolve().parents[2]
-
-
-def _graph(edges: dict[str, list[str]]) -> dict:
-    """An FSM dict from `{state: [targets]}`; the first key is the initial
-    state, a state with no targets is terminal, dict order is definition order."""
-    return {
-        "name": "G",
-        "initial_state": next(iter(edges)),
-        "states": {
-            state: {
-                "id": state,
-                "transitions": [{"target_state": target} for target in targets],
-            }
-            for state, targets in edges.items()
-        },
-    }
-
 
 # --------------------------------------------------------------
 # strongly_connected_components
@@ -749,19 +726,3 @@ class TestAnalyzeLivenessTable:
     def test_every_code_has_a_case(self):
         codes = {c for _, expected, _ in _LIVE_CASES.values() for c, _ in expected}
         assert codes == {_TRAP, _NO_EXIT, _SHADOW, _TIE, _BUDGET}
-
-
-# --------------------------------------------------------------
-# Examples probe (read-only): G3 and G4 over every loadable example
-# --------------------------------------------------------------
-
-
-def _clean_examples():
-    for path in sorted(glob.glob(str(_REPO / "examples/**/*.json"), recursive=True)):
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        try:
-            definition = FSMDefinition(**data)
-        except Exception:
-            continue
-        if FSMValidator(data).validate().is_valid:
-            yield str(Path(path).relative_to(_REPO)), definition

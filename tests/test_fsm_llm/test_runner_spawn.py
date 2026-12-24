@@ -54,16 +54,6 @@ def _children(log: EventLog, parent: str) -> list[str]:
     return found
 
 
-def _replies(llm: Gated, state: str) -> int:
-    """How many replies the double wrote for *state*."""
-    return sum(
-        1
-        for name, request in llm.call_history
-        if name == "generate_response"
-        and state_in_prompt(request.system_prompt) == state
-    )
-
-
 def _boot(
     log: EventLog, llm: Gated | None = None, *docs: dict[str, Any], **context: Any
 ) -> tuple[Runner, Gated]:

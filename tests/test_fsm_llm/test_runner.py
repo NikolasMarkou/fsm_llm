@@ -183,23 +183,6 @@ class TestTheCap:
 # ---- a restart ---------------------------------------------------------------------------------
 
 
-_CHILD = """
-import json, sys
-from pathlib import Path
-from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry, Runner
-from fsm_llm.testing import ScriptedLLM
-root = Path(sys.argv[1])
-registry = ExecutableRegistry()
-registry.add_document(json.loads((root / "doc.json").read_text("utf-8")))
-context = RunContext(llm_interface=ScriptedLLM(default_response="r"), event_log=root / "log")
-runner = Runner(registry, context=context)
-result = runner.start("pay")
-runner.close()
-print(result.status.value, result.reason.value, result.handle)
-"""
-
-
 class TestAStartThatStops:
     def test_a_start_a_budget_stops_is_indexed_and_resume_continues_it(self, tmp_path):
         """Review R3: the first leg of a run is a leg like the others: a budget that

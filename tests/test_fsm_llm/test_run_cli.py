@@ -221,25 +221,6 @@ class TestLookup:
         assert len(err.splitlines()) == 1 and "'missing'" in err and "--list" in err
 
 
-def _plain_fsm() -> dict[str, Any]:
-    return {
-        "name": "Chat",
-        "description": "d",
-        "initial_state": "s",
-        "persona": "p",
-        "states": {
-            "s": {
-                "id": "s",
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                    "response_instructions": "Say hi",
-                },
-            }
-        },
-    }
-
-
 class TestList:
     def test_a_library_without_an_executables_directory_lists_nothing_and_creates_none(
         self, tmp_path, capsys, monkeypatch

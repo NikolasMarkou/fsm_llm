@@ -133,42 +133,6 @@ class TestBound:
             _eval({"obj": args})
 
 
-def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
-    start: dict[str, Any] = {
-        "id": "start",
-        "description": "Start",
-        "conversation": {
-            "purpose": "Begin",
-            "response_instructions": "Say hi",
-        },
-        "transitions": [
-            {
-                "target_state": "done",
-                "description": "finish",
-                "conditions": [{"description": "gate", "logic": logic}],
-            }
-        ],
-    }
-    if extracted:
-        start["conversation"]["required_context_keys"] = ["items", "a", "b"]
-    return {
-        "name": "ObjProbe",
-        "description": "obj operator probe",
-        "initial_state": "start",
-        "states": {
-            "start": start,
-            "done": {
-                "id": "done",
-                "description": "Done",
-                "conversation": {
-                    "purpose": "End",
-                    "response_instructions": "Bye",
-                },
-            },
-        },
-    }
-
-
 class TestLoadTimeWalk:
     def test_a_bogus_operator_in_a_value_is_refused(self):
         with pytest.raises(ValueError, match="bogus"):

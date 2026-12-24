@@ -23,21 +23,13 @@ from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.usage import (
     fold,
 )
-from fsm_llm.runtime import EventLog, bind
+from fsm_llm.runtime import bind
 from tests.test_fsm_llm.event_log_support import greeting_request as _request
 from tests.test_fsm_llm.event_log_support import usage_reply as _reply
 from tests.test_fsm_llm.test_event_log_producers import _FSM, _script
 
 ROOT = "root-1"
 COMPLETION = "fsm_llm.llm.providers.litellm.completion"
-_FIELDS = (
-    "calls",
-    "errors",
-    "usage_missing",
-    "prompt_tokens",
-    "completion_tokens",
-    "total_tokens",
-)
 
 
 def projection() -> ModuleType:
@@ -47,10 +39,6 @@ def projection() -> ModuleType:
 
 def _llm() -> LiteLLMInterface:
     return LiteLLMInterface(model="gpt-4o", api_key="sk-unused")
-
-
-def _events(log: EventLog, *types: str) -> list[dict[str, Any]]:
-    return list(log.query(ROOT, types=types or None))
 
 
 def _dump(usage: LLMUsage) -> dict[str, Any]:

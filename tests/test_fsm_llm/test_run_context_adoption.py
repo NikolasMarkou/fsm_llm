@@ -145,7 +145,6 @@ class TestAgentUnderContext:
     def test_a_cancelled_adapt_subtask_ends_the_run(self, tmp_path: Path) -> None:
         """Kills: `RunCancelledError` missing from `RUN_ENDING_ERRORS` and from ADaPT's `except`."""
         from fsm_llm.agents.run_guards import RUN_ENDING_ERRORS, RunEndingErrorHolder
-        from fsm_llm.engine.context import RunCancelledError
 
         assert RunCancelledError in RUN_ENDING_ERRORS
         holder = RunEndingErrorHolder()
@@ -535,223 +534,13 @@ class TestEveryRunLoopPassesTheHook:
         ]
 
 
-# ---- the cross-runner acceptance: the done-when, literally -----------------
-#
-# ONE context, three runners: an agent run, a reasoning solve and an FSM executable. They write to ONE log (an `EventLog`
-# OBJECT), stop on ONE cancellation and share ONE ledger. Every count is exact: a scripted double,
-# no clock, no sleep; a thread waits only on an `Event` or a `Barrier` with a timeout.
-
 import asyncio
 
 from fsm_llm.agents import Agent
 
-#: the steps of each runner under the rig below (agent: react; solve: the deductive solve, its
-#: classifier frame included; flow: the FSM `a -> b -> c`)
-# the agent is the graph react (nine steps: start, think, select, the call state twice, tool_ran, recorded,
-# think, conclude); the handler loop it replaced took three
-_AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 9, 14, 2
-_TOTAL = _AGENT_STEPS + _SOLVE_STEPS + _FLOW_STEPS
 
-
-def _everyone() -> type:
-    """The ONE interface of the acceptance rig: the agent's, the solve's and the FSM executable's."""
-    from tests import pattern_runs as pr
-
-    class Everyone(pr.ScriptedModel):
-        """``ScriptedModel`` answers the agent and the FSM executable; the scripted solve answers the
-        fields of the reasoning script. ``triggers`` maps a field name to a callable that runs when
-        that field is asked (a cancel, a clock): the way a double acts INSIDE a runner."""
-
-        def __init__(self, triggers: dict[str, Any] | None = None) -> None:
-            super().__init__()
-            self.inner = sc._ScriptedLLM(sc._VALID_SCRIPT)
-            self.triggers = triggers or {}
-
-        @property
-        def calls(self) -> int:
-            return (
-                len(self.log) + len(self.inner.requests) + len(self.inner.completions)
-            )
-
-        def _fire(self, names: Any) -> None:
-            for name in names:
-                if name in self.triggers:
-                    self.triggers[name]()
-
-        def extract_field(self, request: Any) -> Any:
-            self._fire([request.field_name])
-            if request.field_name in sc._VALID_SCRIPT:
-                return self.inner.extract_field(request)
-            return super().extract_field(request)
-
-        def extract_bulk_data(self, request: Any) -> Any:
-            names = pr._BULK_NAME.findall(request.system_prompt)
-            self._fire(names)
-            if any(n in sc._VALID_SCRIPT for n in names):
-                return self.inner.extract_bulk_data(request)
-            return super().extract_bulk_data(request)
-
-        def complete(self, request: Any) -> Any:
-            return self.inner.complete(request)
-
-    return Everyone
-
-
-class _Three:
-    """One context over three runners: the agent, the reasoning engine and an FSM executable."""
-
-    def __init__(
-        self,
-        tmp_path: Path,
-        *,
-        triggers: dict[str, Any] | None = None,
-        on_tool: Any = None,
-        hitl: Any = None,
-        path_log: bool = False,
-        **context: Any,
-    ) -> None:
-        from fsm_llm.core.names import NameRegistry
-        from fsm_llm.engine.executables import ExecutableRegistry
-        from fsm_llm.runtime import EventLog
-        from tests import pattern_runs as pr
-
-        self.model = _everyone()(triggers)
-        self.path = tmp_path
-        self.log = EventLog(tmp_path / "logs")
-        shared = tmp_path if path_log else self.log
-        self.token = context.pop("cancel", None) or CancelToken()
-        names: NameRegistry[Any] = NameRegistry("callables")
-        if hitl is not None:
-            names.register("hitl", hitl)
-        registry = ExecutableRegistry()
-        self.chain = registry.add_document(rig.chain_document())
-        self.registry = registry
-        self.ctx = RunContext(
-            llm_interface=self.model,
-            event_log=shared,
-            cancel=self.token,
-            callables=names,
-            registry=registry,
-            **context,
-        )
-        self.agent = Agent(
-            "react", _agent_tools(on_call=on_tool), **pr._config(), context=self.ctx
-        )
-        self.apis: list[Any] = []
-
-    @property
-    def taken(self) -> int:
-        assert self.ctx.budget is not None
-        return self.ctx.budget.steps_taken
-
-    async def agent_run(self, how: str) -> Any:
-        from tests import pattern_runs as pr
-
-        if how == "sync":
-            return await asyncio.to_thread(self.agent.run, pr._TASK)
-        return await self.agent.arun(pr._TASK)
-
-    def solve_now(self) -> RunResult:
-        with rig.solve_apis() as apis:
-            try:
-                return solve(sc._PROBLEM, context=self.ctx)
-            finally:
-                self.apis += apis
-
-    async def solve(self, how: str) -> Any:
-        if how == "sync":
-            return await asyncio.to_thread(self.solve_now)
-        with rig.solve_apis() as apis:
-            try:
-                return await asolve(sc._PROBLEM, context=self.ctx)
-            finally:
-                self.apis += apis
-
-    async def flow(self, how: str) -> Any:
-        inputs = {"topic": "t"}
-        if how == "sync":
-            return await asyncio.to_thread(self.chain.run, inputs, context=self.ctx)
-        return await self.chain.arun(inputs, context=self.ctx)
-
-    async def attempt(self, run: Any, how: str) -> tuple[Any, BaseException | None]:
-        try:
-            return await run(how), None
-        except Exception as exc:
-            return None, exc
-
-    def types(self) -> list[str]:
-        return rig.event_types(self.log)
-
-    def paired(self) -> bool:
-        return rig.requests_paired(self.log)
-
-    def idle(self) -> bool:
-        return rig.apis_idle(self.apis)
-
-    def close(self) -> None:
-        self.log.close()
-
-
-@pytest.fixture
-def three(tmp_path: Path) -> Any:
-    made: list[_Three] = []
-
-    def make(**kw: Any) -> _Three:
-        made.append(_Three(tmp_path / f"t{len(made)}", **kw))
-        return made[-1]
-
-    yield make
-    for t in made:
-        t.close()
-
-
-HOW = pytest.mark.parametrize("how", ["sync", "async"])
-
-
-def _cancelled(who: str, result: Any, error: BaseException | None) -> bool:
-    """Did runner ``who`` end because the token of the context was set?"""
-    if who == "agent_run":
-        return isinstance(error, RunCancelledError)
-    return error is None and (result.status, result.reason) == (
-        Status.ABORTED,
-        Reason.CANCELLED,
-    )
-
-
-def _roots(t: _Three) -> dict[str, list[str]]:
-    """The event types of every conversation tree of the log, by the state it started in."""
-    roots: dict[str, list[str]] = {}
-    for cid in t.log.conversation_ids():
-        events = list(t.log.read(cid))
-        first = next(e["state"] for e in events if e.get("state"))
-        roots[first] = [e["type"] for e in events]
-    return roots
-
-    # an agent that is the last runner ends as the value ``aborted/budget_spent`` on ``Agent`` (D-004 of plan
-    # f2de25c6) where the removed classes raised: its legs are held by ``test_agent.py``
-
-
-class TestNoGrant:
-    """Invariant 1 across the three runners: a context carries no grant and no approver."""
-
-    @staticmethod
-    def _spy(monkeypatch: pytest.MonkeyPatch) -> list[set[str]]:
-        """Every key set any ``API.update_context`` of the process was asked to write."""
-        from fsm_llm import API
-
-        writes: list[set[str]] = []
-        original = API.update_context
-
-        def spy(self: Any, conversation_id: str, update: dict[str, Any]) -> Any:
-            writes.append(set(update))
-            return original(self, conversation_id, update)
-
-        monkeypatch.setattr(API, "update_context", spy)
-        return writes
-
-    def test_the_approver_spy_fires_for_an_agent_that_holds_the_approver(self) -> None:
-        """The negative control: the detector of the row below is able to FAIL (the same two
-        spies on an agent's OWN ``hitl`` are consulted)."""
+class TestAnAgentsOwnApprover:
+    def test_an_agent_asks_the_approver_it_was_given(self) -> None:
         from fsm_llm.policy import HumanInTheLoop
         from tests import pattern_runs as pr
 
@@ -929,7 +718,6 @@ class TestApiRunLoopsComposeTheContextHook:
     def test_with_no_ledger_and_no_caller_hook_the_loop_still_checks_the_token(
         self,
     ) -> None:
-        from fsm_llm.engine.context import RunCancelledError
 
         api, cid, llm, ctx = _ctx_api()
         ctx.cancel.cancel()

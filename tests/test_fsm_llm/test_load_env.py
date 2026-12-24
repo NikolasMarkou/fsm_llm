@@ -14,7 +14,6 @@ import fsm_llm
 from fsm_llm.core.definitions import ModelNotConfiguredError
 from tests.test_fsm_llm.support import _child_env
 
-_SRC = Path(fsm_llm.__file__).resolve().parent
 _MESSAGE = ModelNotConfiguredError.DEFAULT_MESSAGE
 
 

@@ -8,7 +8,6 @@ Skills reads, the rest cover the tolerant parser, trust tiers and staleness.
 from __future__ import annotations
 
 import ast
-import enum
 import errno
 import json
 import os
@@ -2049,9 +2048,6 @@ class TestLoadedImpliesWritable:
 
 
 class TestIncompleteBundle:
-    def _five(self, tmp_path: Path) -> Path:
-        return _write(tmp_path, {f"{n}.md": _doc() for n in "abcde"})
-
     def test_only_stops_count_not_skipped_files_or_other_errors(self) -> None:
         issues = [
             OKFIssue(severity="error", code="not-utf8", message="m", path="a.md"),
@@ -2066,10 +2062,6 @@ class TestIncompleteBundle:
             assert code == "check-deadline" or loader_module._LOAD_PROBLEMS[code][
                 0
             ] == ("error")
-
-
-def _wide(n: int, items: int) -> dict[str, Any]:
-    return {f"k{i}": list(range(items)) for i in range(n)}
 
 
 def _hostile_meta() -> dict[str, Any]:
@@ -2157,11 +2149,6 @@ class TestWrittenImpliesLoadable:
 
 
 class TestStopIssueSurvivesTheIssueCap:
-    def _plain_files(self, tmp_path: Path, count: int) -> Path:
-        return _write(
-            tmp_path, {f"c{i:03d}.md": "no frontmatter\n" for i in range(count)}
-        )
-
     def test_capped_keeps_stops_first_then_errors_warnings_info(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -2239,10 +2226,6 @@ class TestIndexIsBounded:
         assert text.endswith("* ... and 5 more concepts\n")
 
 
-class _Color(str, enum.Enum):
-    RED = "red"
-
-
 class TestDepthIsCheckedBesideASurrogate:
     def test_a_deep_block_list_next_to_a_lone_surrogate_is_flagged_at_load(
         self,
@@ -2275,13 +2258,3 @@ class TestWriterNamesWhatItCannotRender:
             write_bundle(bundle, tmp_path / "out")
 
         assert not (tmp_path / "out").exists()
-
-
-class _Clock:
-    """Stand-in for ``time`` inside the okf modules: moves only when ticked."""
-
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def monotonic(self) -> float:
-        return self.now

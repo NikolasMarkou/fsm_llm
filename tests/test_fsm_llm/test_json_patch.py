@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,8 +17,6 @@ from fsm_llm.core.definitions import (
     JsonPatchError,
     apply_json_patch,
 )
-
-_SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
 #: Every code core raises.
 CORE_CODES = frozenset(

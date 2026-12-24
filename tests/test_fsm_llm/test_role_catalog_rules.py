@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,8 +19,6 @@ from fsm_llm.core.verify.check import (
 )
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.roles import catalog_findings, read_facts
-
-REPO = Path(__file__).resolve().parents[2]
 
 CODES = (
     "role-connection-unknown",
@@ -382,15 +379,6 @@ class TestNoCatalogChangesNothing:
             _fsm(),
             _fsm({}),
         ]
-
-    @staticmethod
-    def _shape(report: CheckReport):
-        return (
-            report.as_dict(),
-            report.as_verdict(),
-            report.repair_text(),
-            [(f.severity, f.code, f.state, f.message, f.fix) for f in report.findings],
-        )
 
     def test_a_catalog_adds_findings_and_moves_none_of_the_others(self):
         for body in self._bodies():

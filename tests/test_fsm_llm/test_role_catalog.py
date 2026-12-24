@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 import traceback
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,7 +21,6 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolAnnotations, ToolRegistry
 
-_REPO = Path(__file__).resolve().parents[2]
 _SECRET = "sk-secret-credential-0123456789"
 
 
