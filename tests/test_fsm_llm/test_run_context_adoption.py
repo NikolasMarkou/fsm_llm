@@ -1,69 +1,8 @@
-"""RunContext adoption by every runner (plan 7efd5cb4, roadmap row 1.14): the parity class.
-
-Invariant 8 of the plan: with ``context=`` unset every runner is byte for byte what it was at the
-plan base 51366ed3. ``tests/run_context_rig.collect_sections`` runs the parity matrix (PG-agent,
-PG-reasoning, PG-adapters, and PG-api from step 11: request bytes as sha256 of the normalised JSON, the stable
-fields of every event, the results, the errors, the step numbers every ``before_step`` hook
-received) and ``tests/fixtures/run_context_parity_golden.json`` holds what the same function
-returned on a ``git archive`` of the base. The golden is the PARENT's, written by an out-of-repo
-script that imports the archive copy: never regenerate it from the tree to make a row pass (a
-difference is a runner that now sends, logs or counts something else; a deliberate change names the
-decision and the section it moves).
-
-The comparer is shown able to FAIL: ``TestTheComparerCanFail`` plants a changed request byte, an
-extra hook call, an extra event and a dropped result field in a copy of the golden, and every one
-is reported.
-
-One deliberate delta in the golden besides the hooked solve (D-048 of plan 276ef57a, step 22): the eight
-chat strategy files gained a ``context_scope`` per state, so the request bytes (``sha256``) and the
-identities (``instance_identity``, ``template_identity``, ``fsm_id``) of a run of such a strategy moved. Five
-cases run one: ``PG-reasoning`` ``analytical_ok``, ``deductive_ok``, ``retry_loop`` and ``stream_ok``, and
-``PG-adapters`` ``solve_ok``. Those 128 leaves were rewritten in place from the tree, and only those leaves
-(a script compared every other leaf of the five cases and found each equal to the base: results, events,
-errors, step numbers, hook calls); every other case is still the base's.
+"""RunContext adoption by every runner: the parity class.
 
 The version is part of the identity of a code-backed executable, so the three ``template_identity`` leaves of ``PG-adapters`` (``solve_ok``, ``solve_cancelled``, ``solve_budget``) were rewritten from the tree at the bump to 0.14.0, and only those three leaves move at a bump.
 
-A second deliberate delta (D-080 of plan 276ef57a, step 20.1): `analytical` gained the read key `relationships` at its last state, so 12 leaves of `PG-reasoning` `analytical_ok` moved and only those: the two identities of one event (`instance_identity`, `template_identity`), the `fsm_id` of two events (the content hash of the file), and the seven request hashes of the last state (`requests[53]` to `requests[59]`, the prompt now shows that key). A script compared every other leaf of the three cases that differ from the golden and found only the hooked-solve leaves (`hook`, `steps`) of the first delta.
-
-A third deliberate delta (plan 2026-12-01T194323-0bcc06f1 step 15, audit claim 10, D-007 of that plan): the retry of a still-missing field extraction is now seeded with the field values of the same turn, so a dependent field's retry prompt shows the value its first prompt showed. Two request hashes moved and only those: `PG-reasoning` `calculator_ok` `requests[7]` (`domain_indicators`, which now sees `problem_domain`) and `never_ending_7` `requests[3]` (`problem_components`, which now sees `problem_type`). They were rewritten in place from the tree after a script compared the prompts of the base and the tree (the only difference is that one context key); every other leaf is still the base's.
-
-A fourth deliberate delta (plan b6b24aef step 5): the shipped ``react`` and ``reflexion`` are graph templates run on the engine's own tool and approval path, so a run is a different set of steps, events and prompts. Eleven cases were rewritten in place from the tree, and only those: `PG-agent` `react_ok`, `react_arun`, `react_stream`, `react_max_iterations`, `react_timeout`, `react_tool_error`, `react_cut_reply` and `reflexion_ok`, and `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled` (the last differs in one leaf, the template identity of the document). A script compared the whole matrix and found every other case, `PG-api`, `PG-reasoning`, `PG-workflow`, `parallel_react_ok`, `react_flagged_no_hitl` and `pattern_react_max_steps` included, equal to the base. The handler loop these cases used to run is still run by the presets and pinned by the handler-order and request-byte goldens of ``test_pattern_handler_order.py``.
-
-A fifth deliberate delta (plan b6b24aef step 8, the live smoke): the failed-call state of the graph `react` and `reflexion` wrote the unknown-outcome sentence for every failed tool, and now writes `[TOOL FAILED] Error: Tool '<name>' failed (<reason>)` unless the reason is `tool_timeout`. Four cases were rewritten in place from the tree: `PG-agent` `react_tool_error` (one request hash, the observation) and `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled` (the template and instance identities of the document). A script compared the whole matrix and found every other case equal.
-
-A sixth deliberate delta (plan 791517ca step 9.2, D-017 of that plan): the observation of the graph `react` and `reflexion` now says the call used the model's earlier ``tool_input`` and the denied-call feedback has its own sentence. Eleven cases were rewritten in place, and only these leaves: the request ``sha256`` of `PG-agent` `react_ok`, `react_arun`, `react_stream`, `react_max_iterations`, `react_timeout`, `react_tool_error`, `react_cut_reply` and `reflexion_ok`, and the ``template_identity`` of `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled`. A script compared the whole matrix of the parent and of the tree and showed that each moved request is the parent's with the changed lines rewritten.
-
-A seventh deliberate delta (plan e2f26d0e step 4, D-009 of that plan): the shipped ``react.json`` writes its shared loop edges once through ``$each``, so its TEMPLATE identity moved. Only the ``template_identity`` leaf of `PG-adapters` `pattern_react_ok`, `pattern_react_seconds` and `pattern_react_cancelled` was rewritten; every instance identity, ``fsm_id`` and request hash is unchanged.
-
-An eighth deliberate delta (plan e2f26d0e step 6.3, D-015 of that plan): the reasoning strategy handlers are gone. Six cases were rewritten in place from the tree, and only these leaves: the `events` of `PG-adapters` `solve_ok` and of `PG-reasoning` `analytical_ok`, `deductive_ok`, `retry_loop` and `stream_ok` lost the one `handler` record of the calculator finalizer; `PG-reasoning` `calculator_ok` `events` holds the primitive call (`executable/resolve`, `tool/call`, `tool/result`, two `context/record`) and one more child turn instead of the executor handler record, and its `requests[34]` to `requests[39]` moved with the identity of the calculator file alone (the prompts are equal once digests are masked).
-
-A ninth deliberate delta (plan e2f26d0e step 6.4, D-017 of that plan): the classifier is a frame of the solve's own run, and the choice and the validator are private primitives. Nine cases were rewritten in place from the tree, and only those: `PG-adapters` `solve_ok` and `solve_budget` and every case of `PG-reasoning`. A solve is one run loop (there was a second one for the classifier) over one conversation tree, its default budget is 180 (170), the log holds the classifier push and the primitive calls and no `handler` record, `reasoning_trace.steps` is a list of state names, the classifier replies are replies of the solve, and a spent classifier budget is a failed step of the solve.
-
-A tenth deliberate delta (plan e2f26d0e step 6.5, D-018 of that plan): `ReasoningEngine` is gone and a solve is `solve`. `PG-reasoning` `stream_ok` was removed (no streaming solve); the other `PG-reasoning` cases lost `default_steps`, gained `result.status`, show a hooked run loop (`runs[0].hook`, `steps`), and the two spent budgets are results where they were errors; the three `solve_*` cases of `PG-adapters` show kind `fsm`, both identities and the output name `final_solution`. Every request hash and event is equal.
-
-An eleventh deliberate delta (plan e2f26d0e step 10.2, D-042 to D-044 of that plan): `parallel_react agent` is the graph file `patterns/parallel_react.json` (a `parallel` map over the model's tool calls and a private tool that records the batch), so `PG-agent` `parallel_react_ok` was rewritten in place from the tree and only that case: its events, requests and run loop steps are those of a graph run (`runs[0].max_steps` 56 and ten hooked steps against 15 and three), and `result.context_keys` gained `call_result` (the record call state, as in the `react` graph). The answer, the status, the stop reason, the iteration count and the tool calls are equal to the base.
-
-A twelfth deliberate delta (plan f2de25c6 step 5.1, D-029): the pattern executable has no ``config`` host object, so the refusal of ``max_steps`` no longer names it. One leaf of one case was edited by hand: `PG-adapters` `pattern_react_max_steps` `error.message` reads "max_steps is not a budget of an agent pattern: build the agent with max_iterations instead" where it read "... set AgentSettings.max_iterations (the 'config' callable) instead". The case is otherwise the parent's (the ValueError, the type, the step it is raised at).
-
-A thirteenth deliberate delta (plan f2de25c6 step 5.1, D-029, D-006): a pattern executable reports the public context of the run as ``outputs`` (it reported the structured output dumped, ``{}`` here). Two cases were rewritten in place from the tree, one leaf each: `PG-adapters` `pattern_react_ok` and `pattern_react_seconds`, ``result.outputs`` (ten keys: the public context of the scripted react run). A script compared the whole matrix and found every other leaf of both cases, and every other case, equal to the parent's.
-
-A fourteenth deliberate delta (plan f2de25c6 step 7.1, D-038): the two cases of `PG-agent` that read a class surface the removed classes had were edited by hand in the golden and the rig: `react_flagged_no_hitl` (the message of the construction refusal names `Agent`, where it named `react agent`; one leaf) and `react_stream` (the case is deleted from the rig and the golden: the stream of an agent is gone, D-007). The class rows of this file that read a raised `RunCancelledError`, `BudgetExhaustedError` or `AgentTimeoutError` out of an agent run (a cancel or a spent ledger is now the value `aborted/cancelled` or `aborted/budget_spent`, D-004) were removed with the classes (16 test functions and the agent leg of three parametrized rows); the `Agent` rows of `test_agent.py` hold the value form.
-
-A fifteenth deliberate delta (plan 9ee64bbc step 5, D-013, D-021): the run loops stop a run that stands still (`dwell_steps` defaults to 3), and the step-1 census of that plan named the two cases of this matrix that spent their whole budget standing still: `PG-reasoning` `never_ending_7` and `PG-adapters` `solve_budget` (the orchestrator stalls in `problem_analysis` from step 2 on). Both were rewritten in place from the tree, and only those two: each is now `aborted/needs_user_input` after 4 steps with `detail.suspended` true and `steps_done` 4 (no `budget` or `limit`), and its `events`, `requests` and hooked `runs[0].steps` are a strict PREFIX of the parent's (62 of 104 events and 18 of 30 requests, 62 of 90 events, steps 1 to 4): the run is the same run, cut at the round the dwell rule stops it. A script compared the whole matrix on the tree and found every other case equal to the golden.
-
-A sixteenth deliberate delta (plan 9ee64bbc step 7, D-024): an FSM-body executable whose run context holds an event log is resumable, so its run writes `run/start` right after its start record and `run/end` when it ends. Two cases were rewritten in place from the tree, and only those: `PG-adapters` `fsm_ok` and `fsm_budget` (`run/end` `ok` and `aborted/budget_spent`), whose `events` gained the pair and whose later events of the root moved one or two `seq` up. With the pair taken out and the `seq` lowered back, every event and every other leaf of both cases is the golden's; a script compared the whole matrix and found every other case equal (`fsm_cancelled` is refused before its start and writes no `run/start`; the solve, pattern and workflow cases own no continuation).
-
-A seventeenth deliberate delta (plan 9ee64bbc step 13, review R3, D-039): a STOP of a held run (a spent budget, a set token, a provider failure) leaves it open, so its run writes no `run/end`. One case was rewritten in place from the tree, and only that: `PG-adapters` `fsm_budget`, whose `events` lost its last event, the `run/end` `aborted/budget_spent` of the sixteenth delta. A script compared the whole matrix and found every other case equal, and every leaf outside `events` of this case is the golden's (the result is still `aborted/budget_spent`).
-
-The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
-acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
-``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
-reasoning solve and an FSM executable under ONE context and pin: one log, one cancellation, one ledger, no grant. The sweep
-class at the end requires every run loop of the two packages to pass ``before_step``.
-
-The ``PG-workflow`` section and the ``workflow_*`` cases of ``PG-adapters`` left the golden with the
-workflow engine; no other line of it moved.
+A seventeenth deliberate delta (review R3): a STOP of a held run (a spent budget, a set token, a provider failure) leaves it open, so its run writes no `run/end`. One case was rewritten in place from the tree, and only that: `PG-adapters` `fsm_budget`, whose `events` lost its last event, the `run/end` `aborted/budget_spent` of the sixteenth delta. A script compared the whole matrix and found every other case equal, and every leaf outside `events` of this case is the golden's (the result is still `aborted/budget_spent`).
 """
 
 from __future__ import annotations
@@ -83,7 +22,7 @@ def test_the_module_under_test_is_this_checkout() -> None:
     assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
 
 
-# ---- the agent row (plan 7efd5cb4 step 5, D-008) -------------------------------------------------
+# ---- the agent row -------------------------------------------------
 
 
 def _agent_tools(on_call: Any = None, *, flagged: bool = False) -> Any:
@@ -258,7 +197,7 @@ class TestAgentContextHoldsNoGrant:
         assert r.model.log == []
 
 
-# ---- the reasoning engine (plan 7efd5cb4 step 6, D-009) ----------------------------------------
+# ---- the reasoning engine ----------------------------------------
 
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
@@ -360,7 +299,7 @@ _SPENT = (Status.ABORTED, Reason.BUDGET_SPENT)
 
 @pytest.mark.usefixtures("no_model")
 class TestReasoningUnderContext:
-    """ONE log, ONE cancel, ONE budget for ``solve(context=)`` (D-009)."""
+    """ONE log, ONE cancel, ONE budget for ``solve(context=)``."""
 
     def test_a_seconds_ledger_is_the_shared_budget_too(
         self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch
@@ -603,7 +542,7 @@ class TestEveryRunLoopPassesTheHook:
         ]
 
 
-# ---- the cross-runner acceptance (plan 7efd5cb4 step 8): the done-when, literally -----------------
+# ---- the cross-runner acceptance: the done-when, literally -----------------
 #
 # ONE context, three runners: an agent run, a reasoning solve and an FSM executable. They write to ONE log (an `EventLog`
 # OBJECT), stop on ONE cancellation and share ONE ledger. Every count is exact: a scripted double,
@@ -838,7 +777,7 @@ class TestNoGrant:
         assert {"policy", "callback"} <= set(asked)
 
 
-# ---- API(context=) (plan 7efd5cb4 step 11, D-013) ------------------------------------------------
+# ---- API(context=) ------------------------------------------------
 
 
 def _api_pieces() -> Any:
@@ -1030,7 +969,8 @@ class TestApiRunLoopsComposeTheContextHook:
 @pytest.mark.usefixtures("no_model")
 class TestApiNarrowsEachRunNotTheLifetime:
     """O-4 of D-002: the limits of the context narrow each run-loop CALL; the lifetime turn budget
-    of the conversation is the constructor's and is never read from the context."""
+    of the conversation is the constructor's and is never read from the context.
+    """
 
     def test_a_context_with_no_limit_changes_nothing(self) -> None:
         api, cid, _, _ = _ctx_api()
@@ -1096,7 +1036,8 @@ class TestApiRefusesAStoppedContextBeforeTheGreeting:
 
 class TestAdoptRunContextChecksTheClashFirst:
     """``adopt_run_context`` refuses a keyword that clashes with the context BEFORE it calls
-    ``resolve_llm()`` (a user ``llm_factory`` may run, or raise, there). Plan 8525c797 step 11."""
+    ``resolve_llm()`` (a user ``llm_factory`` may run, or raise, there). Plan 8525c797 step 11.
+    """
 
     @staticmethod
     def _context(resolve: Any, *, event_log: Any = None, registry: Any = None) -> Any:

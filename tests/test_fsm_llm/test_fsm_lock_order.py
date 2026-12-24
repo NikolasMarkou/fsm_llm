@@ -228,7 +228,7 @@ _PINNED: dict[str, list[str]] = {
     "set_conversation_state": ["lock+", "lock-", "conv+", "conv-"],
     # a write: conv_lock taken without waiting while _lock is still held
     "update_conversation_context": ["lock+", "conv+nb", "lock-", "conv-"],
-    # the detach of API.detach (plan 9ee64bbc D-024): every gate taken without waiting and the
+    # the detach of API.detach: every gate taken without waiting and the
     # records dropped in ONE _lock hold, the gate released after _lock, never a wait
     "detach_conversations": ["lock+", "conv+nb", "lock-", "conv-"],
     # end: _lock for the lookup, the bounded conv_lock, then _lock again for the cleanup UNDER
@@ -431,10 +431,11 @@ class _Recording(dict):
 
 
 class TestSettleKeepsTheOrder:
-    """``settle`` (``engine/api/calls.py``, plan baa37f40 D-023) runs after the turn released its
+    """``settle`` (``engine/api/calls.py``) runs after the turn released its
     conversation lock and reads through ``peek_turn``: a whole call flow (the request, the push,
     the child's turns, the pop with its merge) takes no manager lock under a conversation lock
-    and awaits no conversation lock while ``_lock`` is held."""
+    and awaits no conversation lock while ``_lock`` is held.
+    """
 
     async def test_a_whole_call_flow_keeps_the_lock_rules(self):
         from tests.test_fsm_llm.test_call_settle import _flow
@@ -454,10 +455,11 @@ class TestSettleKeepsTheOrder:
 
 
 class TestSettleOfAParallelStateKeepsTheOrder:
-    """The branches of a ``parallel`` state (plan e2f26d0e step 9.2) run on worker threads while
+    """The branches of a ``parallel`` state run on worker threads while
     ``settle`` holds no conversation lock: the whole flow, with a tool that reads its own
     conversation from a worker, takes no manager lock under a conversation lock and awaits no
-    conversation lock while ``_lock`` is held, and a worker takes none of them on a lane."""
+    conversation lock while ``_lock`` is held, and a worker takes none of them on a lane.
+    """
 
     async def test_a_whole_parallel_flow_keeps_the_lock_rules(self):
         from fsm_llm import API
@@ -496,7 +498,8 @@ class TestNoManagerLockInALaneJob:
     lane job never takes ``_lock``, a ``conv_lock`` or the definition cache lock, because the
     turn task that awaits it holds the turn's conversation lock and a job that waited for a
     manager lock could never finish. The state blob and the request body are built on the loop
-    BEFORE the hop, so the job only writes."""
+    BEFORE the hop, so the job only writes.
+    """
 
     async def test_a_logged_async_conversation_takes_no_manager_lock_on_a_lane_thread(
         self, tmp_path
@@ -528,8 +531,9 @@ class TestNoManagerLockInALaneJob:
 
 
 class TestTheDetach:
-    """``FSMManager.detach_conversations`` (plan 9ee64bbc step 7, D-024): the frames of a stack
-    leave at once under the turn's own lock order, or nothing leaves."""
+    """``FSMManager.detach_conversations``: the frames of a stack
+    leave at once under the turn's own lock order, or nothing leaves.
+    """
 
     def test_a_held_gate_refuses_at_once_and_drops_nothing(self):
         manager, conversation_id, events = _build()
@@ -585,11 +589,12 @@ def _leaf_problems(events: list[tuple[str, str, int]], leaf: str) -> list[str]:
 
 
 class TestANoticeKeepsTheOrder:
-    """``API.notify`` (plan 9ee64bbc step 9, D-029): the inbox lock is a LEAF (nothing is taken
+    """``API.notify``: the inbox lock is a LEAF (nothing is taken
     while it is held) and the one write a notice makes, the wait record and its returns, is the
     update path of ``update_conversation_context``: ``_lock`` held while the conversation lock is
     taken without waiting. Every other manager lock taken is a ``_lock``-only read
-    (``peek_turn``, ``copy_raw_context_data``). Kills: the inbox lock held across the write."""
+    (``peek_turn``, ``copy_raw_context_data``). Kills: the inbox lock held across the write.
+    """
 
     def _recorded(self) -> tuple[object, str, list[tuple[str, str, int]]]:
         from tests.test_fsm_llm.test_wait_engine import _waiting

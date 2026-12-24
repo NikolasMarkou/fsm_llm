@@ -1,8 +1,4 @@
-"""The tree objects of a run (plan b437dce8 step 5, roadmap 3B.1).
-
-``WorkingMemory.set_if`` (compare-and-set), ``RunBudget.max_runs`` and ``charge_run``,
-``RunContext.depth``, ``RunContext.memory``, ``RunContext.runner`` and ``CancelToken(parent=)``.
-"""
+"""The tree objects of a run."""
 
 from __future__ import annotations
 

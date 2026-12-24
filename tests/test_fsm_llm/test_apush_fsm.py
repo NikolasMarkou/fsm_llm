@@ -1,4 +1,4 @@
-"""``API.apush_fsm``, the async twin of ``push_fsm`` (plan baa37f40, step 9, D-020).
+"""``API.apush_fsm``, the async twin of ``push_fsm``.
 
 ``apush_fsm`` is the one body (a mirror of ``astart_conversation``) and ``push_fsm`` is the thin
 ``run_sync`` wrapper over it: the sync name keeps every patch interception and its no-loop mode.

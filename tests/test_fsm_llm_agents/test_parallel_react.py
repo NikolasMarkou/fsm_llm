@@ -1,9 +1,4 @@
-"""Tests for parallel_react agent: the graph template ``patterns/parallel_react.json`` (plan e2f26d0e step 10.2).
-
-The machine is think -> select -> act (a ``parallel`` state applying the agent's own tools) -> record (the
-private tool ``parallel_react_record``) -> recorded -> think. These tests drive it through a scripted model,
-and hold ``record_batch`` and the safety rules of the old class against the new path.
-"""
+"""Tests for parallel_react agent: the graph template ``patterns/parallel_react.json``."""
 
 from __future__ import annotations
 
@@ -258,7 +253,8 @@ class TestRuns:
 
     def test_a_batch_of_only_unknown_names_records_nothing_and_gives_feedback(self):
         """D-012 of plan 3e4eb3e5: an unknown name is a no-tool call, so it can never satisfy the
-        conclude guard, and the next think turn is told which name was unknown."""
+        conclude guard, and the next think turn is told which name was unknown.
+        """
         feedback: list[Any] = []
         agent = Agent(
             "parallel_react",

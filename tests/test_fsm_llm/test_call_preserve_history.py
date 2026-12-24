@@ -1,4 +1,4 @@
-"""``call.preserve_history`` (plan b437dce8 step 9): the call form hands the caller's history over.
+"""``call.preserve_history``: the call form hands the caller's history over.
 
 ``preserve_history`` (default false) makes the pushed child frame what ``push_fsm(preserve_history=
 True)`` makes it: the child STARTS with the caller's exchanges as its conversation history (its
@@ -7,8 +7,6 @@ them) and the pop adds ``_sub_conversation_summary`` to the caller. A frame targ
 too); a tool has no history to receive, so a call that resolves to one ends ``failed/push_failed``
 and the tool never runs (the loader cannot know, resolution is at run time). A restart rebuilds
 the frame from what its push logged, flag included. A model never writes it (V7 and G5).
-
-Offline: a scripted model, a one-class resolver, a counting tool, no sleep.
 """
 
 from __future__ import annotations

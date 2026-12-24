@@ -79,7 +79,7 @@ class TestADaPTJSONLeakFix:
     # --- Part B: _extract_answer skips the envelope --------------------------
 
     def test_extract_answer_ignores_a_final_answer_key(self):
-        # D-046 (plan 07ad3f8c): no pattern writes final_answer; it is no
+        # D-046: no pattern writes final_answer; it is no
         # answer source, so the combine reply wins over a planted key.
         agent = Agent("adapt")
         answer = agent._extract_answer(
@@ -106,12 +106,6 @@ class TestADaPTJSONLeakFix:
 class _DecomposeScriptLLM(LLMInterface):
     """Scripted ADaPT model: the root attempt fails and decomposes into
     ``subtasks``; each subtask run answers from ``sub_success``.
-
-    Extraction reads ``task`` from the request context: a task that is one of
-    ``subtasks`` is a subtask run (depth 1), anything else the root run. The
-    typed ADaPT field prompts no longer show ``current_depth`` (fix 21.1 of
-    plan 06a5ec0a narrowed them to the task and the attempt). ``sub_tasks_seen`` records every subtask run
-    in order (one entry per subtask ``attempt`` extraction).
     """
 
     ROOT_ATTEMPT = "ROOT FAILED ATTEMPT that must never be the answer"
@@ -144,7 +138,7 @@ class _DecomposeScriptLLM(LLMInterface):
         if field == ContextKeys.SUBTASKS:
             return list(self.subtasks) if depth == 0 else None
         if field == ContextKeys.OPERATOR:
-            # Typed optional field of `decompose` (plan 07ad3f8c D-036; it
+            # Typed optional field of `decompose` (it
             # came from that state's bulk call before).
             return self.operator if depth == 0 else None
         if field == ContextKeys.FINAL_ANSWER:
@@ -239,8 +233,9 @@ class TestADaPTDecomposedOutcome:
 
 
 class TestShortAnswer:
-    """F-AM-02 (D-010): a short attempt result or reply ships as the answer;
-    the extraction-envelope skip and an empty value stay."""
+    """F-AM-02: a short attempt result or reply ships as the answer;
+    the extraction-envelope skip and an empty value stay.
+    """
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
         answer = Agent("adapt")._extract_answer(
@@ -250,7 +245,7 @@ class TestShortAnswer:
 
 
 # -------------------------------------------------------------------------
-# F-AP-16 (plan-2026-11-06T093029-0068b055 step 6, D-007, D-016 and D-017): ADaPT
+# F-AP-16 (plan-2026-11-06T093029-0068b055 step 6): ADaPT
 # runs no tool, so it neither advertises nor logs one.
 # -------------------------------------------------------------------------
 
@@ -293,7 +288,8 @@ class _AdaptLLM(LLMInterface):
 
 class TestADaPTRequestDifferences:
     """Plan e2f26d0e D-021: the requests of the pattern file against the handler pattern differ in three
-    named ways and no other; what the handlers wrote is still written."""
+    named ways and no other; what the handlers wrote is still written.
+    """
 
     @staticmethod
     def _run(initial_context: dict[str, Any] | None = None) -> tuple[Any, Any]:

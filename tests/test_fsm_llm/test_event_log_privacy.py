@@ -1,4 +1,4 @@
-"""Privacy of the event log (plan 5a6a1f80 step 10, roadmap row 1.11a): the ``shape`` level, the
+"""Privacy of the event log (roadmap row 1.11a): the ``shape`` level, the
 ``LogPrivacyError`` of every fold, and the user's redaction hook.
 
 Three layers: a whole scenario under ``shape`` read as bytes (the done-when: nothing the user
@@ -234,7 +234,7 @@ class TestAShapeLog:
             _call_play(_call_api(log))  # executable/resolve of a frame call
             extraction_turn(log, extraction_llm(data={}))  # miss and out_of_scope (5a)
             _scenario_resumable_run(log)  # the run pair (plan 9ee64bbc step 7)
-            # the notice pair (plan 9ee64bbc step 10): names and sizes, no payload blob
+            # the notice pair: names and sizes, no payload blob
             _scenario_notice(log)
             with capped.event_scope(
                 capped_id
@@ -584,8 +584,9 @@ class TestTheHookFailsClosed:
     def test_a_failing_prompt_hook_refuses_the_greeting_and_leaves_no_conversation(
         self, tmp_path: Path
     ):
-        """The greeting is a logged request now (plan 3f4530d3 step 2): the hook that cannot
-        redact its prompt means no model call, no registered conversation, no held writer."""
+        """The greeting is a logged request now: the hook that cannot
+        redact its prompt means no model call, no registered conversation, no held writer.
+        """
 
         def hook(kind: RedactionKind, value: Any) -> Any:
             if kind is RedactionKind.PROMPT:
@@ -681,7 +682,7 @@ class TestEveryProducerGoesThroughPutJson:
                     assert node.id != "BlobStore" or path.name == "__init__.py", path
 
     def test_inside_the_log_only_these_methods_touch_the_store(self):
-        # EventLog and its ToolEventsMixin (runtime/tool_events.py, plan 77e5fef9 step 2)
+        # EventLog and its ToolEventsMixin (runtime/tool_events.py)
         runtime = Path(fsm_llm.__file__).parent / "runtime"
         methods = {
             m.name: m

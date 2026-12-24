@@ -1,4 +1,4 @@
-"""The built-in agent patterns as executables (plan ace7a8c8 step 23.1, roadmap E2.4, D-061).
+"""The built-in agent patterns as executables.
 
 ``fsm_llm.agents`` registers one lazy source named ``agents`` in the ``executable_sources``
 namespace; ``ExecutableRegistry().load_sources()`` then serves the 17 patterns by id. Rows run the
@@ -345,7 +345,7 @@ class TestTheSource:
             "import sys\n"
             f"sys.path.insert(0, {str(REPO / 'src')!r})\n"
             "import fsm_llm.agents\n"
-            # the docstring of the package says exactly this (D-070): the engine package loads, the
+            # the docstring of the package says exactly this: the engine package loads, the
             # executables of the package itself do not
             "assert 'fsm_llm.engine.executables' in sys.modules\n"
             "from fsm_llm.engine.executables import EXECUTABLE_SOURCES, ExecutableRegistry\n"
@@ -692,8 +692,9 @@ def _raising(
 
 
 class TestSharedContextStops:
-    """Plan 7efd5cb4 step 3 (D-005): a cancel that reaches the executable from inside the run, and
-    the shared ledger, are mapped by a FACT of the error chain and of the context, never by text."""
+    """Plan 7efd5cb4 step 3: a cancel that reaches the executable from inside the run, and
+    the shared ledger, are mapped by a FACT of the error chain and of the context, never by text.
+    """
 
     def test_the_next_run_of_the_same_executable_is_not_poisoned(
         self, monkeypatch: pytest.MonkeyPatch, spy: list[_SpyAgent]
@@ -918,7 +919,7 @@ class TestCreateAgentBuildsAnAgent:
 
 
 class TestTheExecutableAwaitsTheAgent:
-    """Plan f2de25c6 step 5.1 (D-029): `agent.arun` is awaited, never offloaded."""
+    """Plan f2de25c6 step 5.1: `agent.arun` is awaited, never offloaded."""
 
     def test_the_module_no_longer_offloads_a_run(self) -> None:
         assert "aoffload" not in Path(module.__file__).read_text(encoding="utf-8")

@@ -1,4 +1,4 @@
-"""``source`` on ``turn/start`` (plan 3f4530d3 step 7, roadmap row 1.17, decision D-012).
+"""``source`` on ``turn/start`` (decision D-012).
 
 Every row drives PRODUCT code with a real ``EventLog``: a plain ``API.converse`` (``user``), the
 scripted user of ``fsm_llm.testing`` and the eval case runner (``simulator``) and the monitor send

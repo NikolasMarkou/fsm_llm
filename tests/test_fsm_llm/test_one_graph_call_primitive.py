@@ -1,11 +1,4 @@
-"""``call`` applies primitives in place (plan 31d45e86, step 7, roadmap Phase 1.3a).
-
-A call state whose target is a TOOL runs it once, in ``settle``, after the turn committed, behind
-a durable ``started`` marker, and merges the one output (``value``) through ``returns``. Inputs
-are a list of context key names (the shorthand) or a mapping ``{parameter: JsonLogic expression}``
-evaluated by the one evaluator over the context plus the ``visits`` overlay. Offline: the bare
-``API``, the public test doubles and a real ``ToolRegistry``; no model, no network.
-"""
+"""``call`` applies primitives in place (roadmap Phase 1.3a)."""
 
 from __future__ import annotations
 
@@ -587,7 +580,8 @@ class TestAcrossTheEventLog:
 
 class TestApprovalIsJudgedOnTheToolThatRuns:
     """Plan e2f26d0e completion fix 9.4b: the mount of ``targets=`` holds ``search`` unflagged and
-    ``tools=`` holds a flagged ``search``: the tool that runs is the flagged one (pre-existing)."""
+    ``tools=`` holds a flagged ``search``: the tool that runs is the flagged one (pre-existing).
+    """
 
     async def test_a_flagged_tool_of_tools_never_runs_unasked(self):
         """The flag of the tool that runs holds when the resolved primitive has none."""

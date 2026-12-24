@@ -1,11 +1,4 @@
-"""Presets replace the SOP dicts (plan a555dcfe step 22, D-033; roadmap E4.5).
-
-A preset is a ``pattern`` document whose body ``extends`` another pattern: ``resolve_extends`` makes
-the flat document, ``load_executable(bases=)`` checks it, ``contract.input_templates`` render the
-caller's arguments into an input value (``render_inputs``), the three SOPs of ``agents/sop.py`` are
-now files served by id, and the SOP module is gone (clean break). The old ``task_template`` texts
-below are the ones of the deleted ``BUILTIN_SOPS``.
-"""
+"""Presets replace the SOP dicts."""
 
 from __future__ import annotations
 
@@ -619,7 +612,8 @@ def _base_file(doc_id: str = "filebase", **options: Any) -> dict[str, Any]:
 
 class TestPresetFilesNeedNoOrder:
     """Plan 0bcc06f1 step 13a (audit claim 3): a preset file binds its base from what the same
-    pass loaded and from memory entries, never from a file entry of the previous snapshot."""
+    pass loaded and from memory entries, never from a file entry of the previous snapshot.
+    """
 
     def test_a_reload_makes_the_preset_follow_the_base_file_as_it_is_now(
         self, tmp_path
@@ -690,7 +684,7 @@ class TestPresetFilesNeedNoOrder:
         assert registry.get("pre").envelope.body.options["flavour"] == "mint"
 
     def test_a_removed_base_still_fails_the_preset_of_the_same_pass(self, tmp_path):
-        # control (D-013): the kept entry of a base file that was DELETED is never consulted
+        # control: the kept entry of a base file that was DELETED is never consulted
         base = _write(tmp_path, "a_base.json", _base_file())
         _write(tmp_path, "b_preset.json", _preset("pre", "filebase"))
         registry = ExecutableRegistry.from_paths([tmp_path])
@@ -798,7 +792,7 @@ class TestPresetFilesNeedNoOrder:
     def test_a_dependent_binds_the_new_base_not_the_kept_entry_of_a_waiting_file(
         self, tmp_path
     ):
-        # Plan 0bcc06f1 step 13.5 (D-015, reviewer pass 4 concern 2): `x` was plain and `g`
+        # Plan 0bcc06f1 step 13.5 (reviewer pass 4 concern 2): `x` was plain and `g`
         # extends it; in the next pass `x` becomes a preset of `y` and `y`, `dup` 2 and `dup`
         # 1 wait on each other as in the layout above. `g` must be built on the NEW `x`, in
         # the same reload and in the next one with no file changed.
@@ -832,7 +826,7 @@ class TestPresetFilesNeedNoOrder:
     def test_the_kept_entry_of_a_preset_that_waits_for_a_base_is_never_a_base(
         self, tmp_path
     ):
-        # Plan 0bcc06f1 step 13.5 (D-013, D-015): `x` was plain, `g` extends it; now `x`
+        # Plan 0bcc06f1 step 13.5: `x` was plain, `g` extends it; now `x`
         # extends an id nobody defines, so `x` fails and keeps its old entry. `g` must not
         # bind that old entry (it would be built on a file that no longer says that): it
         # fails too and keeps its own.
@@ -850,7 +844,7 @@ class TestPresetFilesNeedNoOrder:
     def test_a_preset_that_fails_for_its_own_reason_still_serves_its_dependents(
         self, tmp_path
     ):
-        # Plan 0bcc06f1 step 13.5 (D-013, D-015): `mid` is rewritten into an invalid preset
+        # Plan 0bcc06f1 step 13.5: `mid` is rewritten into an invalid preset
         # and fails HARD (not for want of a base), so it is served from its kept entry and
         # `top`, which sorts before it, binds that entry in the next round of the same pass.
         _write(tmp_path, "a_top.json", _preset("top", "mid"))
@@ -869,7 +863,7 @@ class TestPresetFilesNeedNoOrder:
     def test_a_greater_base_version_defined_by_a_later_preset_is_not_followed(
         self, tmp_path
     ):
-        # Plan 0bcc06f1 step 13.5 (D-015), the documented residual: `dup` 1 is plain and `dup`
+        # Plan 0bcc06f1 step 13.5, the documented residual: `dup` 1 is plain and `dup`
         # 2 is a preset of `q`; `third`, which sorts before it, is bound in the first round,
         # when only `dup` 1 is there. The registry then serves `dup` 2 and `third` stays on
         # `dup` 1, on every reload of the same files. Pinned so the text of the docs stays true.
@@ -906,7 +900,7 @@ class TestPresetFilesNeedNoOrder:
         assert registry.list() == []
 
     def test_a_casing_clash_is_never_the_base(self, tmp_path):
-        # Plan 0bcc06f1 step 13.5 (D-015, reviewer pass 4 concern 4): `X` (a preset of `q`) and
+        # Plan 0bcc06f1 step 13.5 (reviewer pass 4 concern 4): `X` (a preset of `q`) and
         # `x` (plain) differ only in case; the registry serves `X` and refuses `x`, so `third`,
         # which extends `x`, has no base and fails; it is not built on the refused file.
         _write(tmp_path, "a.json", dict(_preset("X", "q"), version="1"))
@@ -927,7 +921,7 @@ class TestPresetFilesNeedNoOrder:
     def test_an_item_that_raises_an_executable_error_is_reported_with_its_message(
         self,
     ):
-        # Plan 0bcc06f1 step 13.6 (D-016, reviewer pass 5 concern 5): the text says "by class
+        # Plan 0bcc06f1 step 13.6 (reviewer pass 5 concern 5): the text says "by class
         # name" for any other exception and the registry's own text for an `ExecutableError`
         # raised when the item is added (the same text an invalid document gets).
         from fsm_llm.core.names import NameRegistry
@@ -954,12 +948,13 @@ class TestPresetFilesNeedNoOrder:
 
 
 class TestDocumentedResidualsOfPresetBinding:
-    """Plan 0bcc06f1 step 13.6 (D-016): a dependent preset is bound to its base BEFORE the pass
+    """Plan 0bcc06f1 step 13.6: a dependent preset is bound to its base BEFORE the pass
     knows which entry the registry finally serves for that id. Each row pins a layout that the
     docs and the CHANGELOG name as a documented residual. A row is NOT a desirable behaviour: if
     the code ever binds the served entry in one of these layouts, update the row and the text
     together (the permanent one of step 13.5, `dup` 2 defined by a later preset, is
-    `test_a_greater_base_version_defined_by_a_later_preset_is_not_followed` above)."""
+    `test_a_greater_base_version_defined_by_a_later_preset_is_not_followed` above).
+    """
 
     @staticmethod
     def _tag(registry: ExecutableRegistry, doc_id: str) -> Any:
@@ -968,11 +963,12 @@ class TestDocumentedResidualsOfPresetBinding:
     def test_a_kept_base_refused_in_the_reload_that_bound_it_is_rebound_by_the_next_reload(
         self, tmp_path
     ):
-        """Documented residual (D-016), layout 3: `b_f.json` (the base `x`) breaks, so its kept
+        """Documented residual, layout 3: `b_f.json` (the base `x`) breaks, so its kept
         entry is offered to `g` in round 1; `a_c.json`, which sorts first, defines the same id
         and version as a preset in round 2, and the assembly of the SAME reload refuses the kept
         entry. `g` stays on the refused entry in that reload; the next reload, with no file
-        change, finds no kept entry and binds the entry now served."""
+        change, finds no kept entry and binds the entry now served.
+        """
         _write(tmp_path, "b_f.json", _base_file("x", classification=False))
         _write(tmp_path, "c_g.json", _preset("g", "x"))
         _write(tmp_path, "e_z.json", _base_file("z", classification=True))

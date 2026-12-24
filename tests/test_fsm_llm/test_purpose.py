@@ -1,4 +1,4 @@
-"""The purpose of a model call (plan 3f4530d3 step 6, D-011).
+"""The purpose of a model call.
 
 ``purpose`` is a ContextVar read where the events are written. The rows pin: every
 ``llm/request``, ``llm/response`` and ``provider/error`` of a scripted run carries one (the

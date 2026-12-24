@@ -1,4 +1,4 @@
-"""``fsm-llm-run --event-log``: suspend, notify, resume, list and expire (plan b437dce8 step 30).
+"""``fsm-llm-run --event-log``: suspend, notify, resume, list and expire.
 
 Each ``_run`` is one invocation of the command: it builds its own ``Runner`` and event log and closes
 both, so a second ``_run`` over the same directory is what a second process sees (the runs exist

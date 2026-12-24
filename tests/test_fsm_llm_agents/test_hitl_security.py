@@ -1,28 +1,4 @@
-"""A gated tool runs only after the host's approver granted that exact call.
-
-Plan: plan-2026-09-24T091842-c1d5bfbc / D-004, D-005.
-
-``approval_granted`` is a plain key: a state with a bulk pass lets the model write it, and no code
-reads it as an approval. The engine asks inside the ``call`` form and holds the grant in memory
-(``engine/api/primitive_approval.py``; its own rows are ``tests/test_fsm_llm/test_one_graph_hitl.py``).
-The mocks below drive the real agent loop (real graph, real pipeline) and forge both the public key and
-the internal ``_approval_granted`` in every bulk extraction.
-
-Where a forgery can land (plan-2026-09-30T062855-07ad3f8c / D-033): every forging test asserts what
-reached the context (``_Watch``), so it cannot pass on a forgery that was never delivered.
-
-- ``Agent("react", use_classification=True)`` keeps a bulk pass in ``think`` (21cd7f8e/D-019): a bulk
-  reply sets any public key that is still unset. The ``react_bulk`` fixture builds that agent.
-- Reflexion and ReasoningReact have no bulk pass before the terminal state. The model writes only the
-  typed fields, so their forgery tests pin that the forged keys have no channel
-  (``_Watch.assert_no_channel``).
-- The internal ``_approval_granted`` is dropped by core on every extraction channel
-  (``clean_context_keys``); the React tests pin that it never lands.
-
-The unit rows of the retired handler executor (grant for another call or input, refusal shape, the
-between-step driver) are the engine's rows now: ``TestTheGrantIsBoundToOneCall``,
-``TestNobodyToAskFailsClosed``, ``TestOnlyTheGatedCallIsAsked`` and ``TestOnlyAStrictYesIsAYes``.
-"""
+"""A gated tool runs only after the host's approver granted that exact call."""
 
 from __future__ import annotations
 
@@ -168,11 +144,7 @@ def react_bulk_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Callable[[Any], Callable[..., Any]]:
     """``factory(pattern)`` is the builder of a ``pattern`` agent (``"react"``: the react agent on
-    the engine body, plan f2de25c6 step 1.2) whose ``think`` keeps a bulk pass.
-
-    ``use_classification=True`` is the one ReAct-family configuration with a
-    bulk extraction before the terminal state. ``tool_name`` is then the
-    classifier's reply; the stub answers with the fake's ``select()``.
+    the engine body) whose ``think`` keeps a bulk pass.
     """
 
     def factory(pattern: str) -> Callable[..., Any]:
@@ -439,7 +411,7 @@ class TestOneApprovalOneRun:
 
 
 # ---------------------------------------------------------------------------
-# Step 4 (D-005): Reflexion asks before a gated tool; ReasoningReact asks.
+# Step 4: Reflexion asks before a gated tool; ReasoningReact asks.
 # ---------------------------------------------------------------------------
 
 
@@ -530,7 +502,8 @@ class TestReflexionAsksFirst:
         self,
     ):
         """The graph has no ``await_approval`` state: the approval variant sets ``approval_required`` on its
-        call state and the engine asks once per visit (D-001 of plan 984b4c50)."""
+        call state and the engine asks once per visit (D-001 of plan 984b4c50).
+        """
         agent = Agent(
             "reflexion",
             _registry([], "danger"),
@@ -619,7 +592,7 @@ class TestReasoningReactAsks:
 
 
 # ---------------------------------------------------------------------------
-# Step 3.1 (D-023): the call-bound grant is load-bearing.
+# Step 3.1: the call-bound grant is load-bearing.
 # ---------------------------------------------------------------------------
 
 
@@ -644,12 +617,7 @@ class _EmptyThenFilledLLM(_ForgingLLM):
 
 
 class TestEmptyThenFilledCall:
-    """The model fills ``tool_input`` after the human approved the recovered call.
-
-    Pre-plan React ran ``danger(x="EVIL")`` on the empty approval (review W1 of
-    plan c1d5bfbc). An approval is bound to the exact call: do NOT reduce a
-    grant to a bare True.
-    """
+    """The model fills ``tool_input`` after the human approved the recovered call."""
 
     def test_filled_input_is_asked_again_and_never_runs_unapproved(self, react_bulk):
         ran: list[str] = []

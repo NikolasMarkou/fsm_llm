@@ -1,10 +1,4 @@
-"""Native async of ``LiteLLMInterface`` (plan 51fde95b, part A, step 4).
-
-The provider is the patched ``completion`` (sync names) and ``acompletion`` (async names)
-bindings of ``fsm_llm.llm.providers.litellm``; the observer is a recording double. The
-parity rows drive the same scripted reply through the sync and the async name and compare
-the result, the observer events and the usage meter. Nothing here reaches a network.
-"""
+"""Native async of ``LiteLLMInterface`` (part A, step 4)."""
 
 from __future__ import annotations
 
@@ -203,7 +197,7 @@ def _scripted(*replies: Any) -> Callable[..., Any]:
 
 
 class TestACancelledRequest:
-    """D-008: a cancelled in-flight request is reported to the observer and the meter."""
+    """A cancelled in-flight request is reported to the observer and the meter."""
 
     async def test_a_cancel_is_a_failed_send_and_is_raised_again(self) -> None:
         llm, started = _llm(), asyncio.Event()
@@ -336,7 +330,7 @@ async def _stream(llm: LiteLLMInterface, transport: str) -> list[Any]:
 # --- the real library: litellm's own ``mock_response`` answers, no network, no patch -----
 
 
-# --- the subclass guard (D-009): it warns, it never changes dispatch -------------------
+# --- the subclass guard: it warns, it never changes dispatch -------------------
 
 _TWINS = (
     "generate_response",

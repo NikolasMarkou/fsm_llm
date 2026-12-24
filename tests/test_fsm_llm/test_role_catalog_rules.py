@@ -1,13 +1,4 @@
-"""The catalog rules of ``check_fsm`` and ``check_executable`` (plan 32019baf, step 8).
-
-Given the facts of a host catalog (an object with ``facts()``, a ``RoleCatalog`` or a plain
-mapping of the frozen shape), ``core/verify/roles.py`` judges every role of the table: a
-connection, a tool or an approval the host does not have, a flagged tool with no approval (errors),
-a tool that no approval gates and an open-world source feeding a side-effecting call (warnings).
-With no catalog nothing about the host is judged, so every report is what it was before the
-argument existed. Envelope rules: ``requires.tools`` lists every role tool (V3) and a role's text
-sits under the V4 text keys. The planted-mutant proofs are in the step log.
-"""
+"""The catalog rules of ``check_fsm`` and ``check_executable``."""
 
 from __future__ import annotations
 

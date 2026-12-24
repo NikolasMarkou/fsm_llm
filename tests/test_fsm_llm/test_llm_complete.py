@@ -1,12 +1,4 @@
-"""``LLMInterface.complete``: the one request primitive of the LLM layer.
-
-Covers the request model (``CompletionRequest``), the reply model
-(``CompletionResponse``), the request rules held once in
-``LiteLLMInterface._build_call_params`` and the reply normaliser
-(plan 944e2692, step 2, D-002). Provider replies are real litellm
-``ModelResponse`` objects; the provider is ``fsm_llm.llm.providers.litellm.completion``,
-patched.
-"""
+"""``LLMInterface.complete``: the one request primitive of the LLM layer."""
 
 from __future__ import annotations
 
@@ -286,7 +278,8 @@ class TestCompleteRequestRules:
 
     def test_a_structured_request_carries_no_tool_keys(self):
         """native_fc's repair turn: the schema and NO tool surface at all, not
-        merely ``tools: None`` (bf7ffe24/D-002, carried by D-027)."""
+        merely ``tools: None`` (bf7ffe24/D-002, carried by D-027).
+        """
         _, sent = _complete(
             CompletionRequest(messages=_TRANSCRIPT, response_format=_SCHEMA_FORMAT),
             _reply('{"answer": "5"}'),
@@ -448,7 +441,8 @@ class TestCompleteReplies:
     def test_an_unreadable_reply_shape_is_not_reported_as_an_outage(self):
         """A reply that cannot be read is named as such, chained from the
         reading error; only the provider call itself is an outage
-        (876e7164/D-006 [STALE], reshaped by D-019)."""
+        (876e7164/D-006 [STALE], reshaped by D-019).
+        """
         unreadable = type("_Reply", (), {"choices": [object()]})()
         with pytest.raises(
             LLMResponseError, match="Malformed LLM response shape"
@@ -558,10 +552,11 @@ class TestInterfaceSurface:
         ]
 
     def test_native_fc_holds_no_request_or_reply_rule(self):
-        """native_fc runs on core (step 16, D-027): the markers, the argument
+        """native_fc runs on core: the markers, the argument
         rule, the Ollama preparation and the reasoning-trace recovery live
         once, here, and the module of its private primitives (``native_fc_turns``, the one
-        module of the pattern left after plan f2de25c6 step 7.1) imports none of them (nor litellm)."""
+        module of the pattern left after plan f2de25c6 step 7.1) imports none of them (nor litellm).
+        """
         from fsm_llm.agents import native_fc_turns as native_fc
 
         for name in (

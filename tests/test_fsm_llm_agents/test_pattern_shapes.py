@@ -1,13 +1,4 @@
-"""The shape rules of the agent pattern FSMs, as rows over the definition dict (plan a555dcfe, step 8).
-
-Each rule was a comment in a builder under ``agents/fsm_definitions/``. E4.2 (steps 9 to 18) turns
-the builders into JSON files, which cannot carry a comment. The rules must outlive them, so each is
-a function over a plain definition dict that returns its problems, with one row on today's dicts
-(GREEN: the rule is true now) and one planted mutant on a copy (RED: the rule can fail). After a
-conversion the rows read the file instance: ``definitions()`` is
-``tests.executables_corpus.fsm_cases()``, which step 9 and the later ones re-point at the file.
-
-The rules:
+"""The shape rules of the agent pattern FSMs, as rows over the definition dict.
 
 - ``fallback``: the unconditional lowest-priority edge of ``think``, ``generate``, ``check``,
   ``assess``, ``decompose``.
@@ -34,7 +25,7 @@ from tests.executables_corpus import fsm_cases
 _Definition = dict[str, Any]
 _Problems = list[str]
 
-#: The one loop that keeps the ``think`` -> ``select`` shape (a graph template, plan e2f26d0e step 10.2). The shipped ``react`` and
+#: The one loop that keeps the ``think`` -> ``select`` shape (a graph template). The shipped ``react`` and
 #: ``reflexion`` are graph templates (no ``think`` -> ``act`` fallback edge: the call states are generated
 #: and the model's stop is the ``no_tool`` route; their shape is pinned by ``test_graph_pattern_bytes.py``
 #: and ``test_premature_terminate_guard.py``). The ``think`` rules below read the graph instances too.

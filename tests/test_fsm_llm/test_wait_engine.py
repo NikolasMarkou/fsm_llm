@@ -1,16 +1,4 @@
-"""The ``wait`` form in the engine and ``API.notify`` (plan 9ee64bbc step 9; D-029).
-
-A ``wait`` state only DECIDES, on arrival or in Pass 1: the handler-only ``running`` record
-``{status, state, mode: wait}``. A notice sent with ``API.notify`` waits in the conversation's
-inbox until a waiting state takes it in ``settle``, after the turn committed: the record becomes
-``ok`` with the payload as ``value`` and the declared ``returns`` merge, and the next step routes
-on it. The run loops ask the top's record every round BEFORE the budgets: a waiting top gets one
-settle and the run returns with ``awaiting_notice`` (``get_suspension`` tells it, also for a run
-that returned ``()``). Every row runs the real core with scripted doubles; each names the mutant
-it kills. The lock-order, turn-gate and cancel rows of the form are in ``test_fsm_lock_order.py``,
-``test_turn_gate.py`` and ``test_async_cancel.py``. The names new in this step are imported inside the rows that need
-them, so on a tree without the form each row fails on its own.
-"""
+"""The ``wait`` form in the engine and ``API.notify``."""
 
 from __future__ import annotations
 

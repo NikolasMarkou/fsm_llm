@@ -1,11 +1,4 @@
-"""``PatternExecutable.preview_definition()``: the FSM of a pattern by executable id (plan 659c07c3 step 2).
-
-The preview is a fresh dict built with no agent, model, handler, ``HumanInTheLoop``, event log or caller
-text (D-005 of this plan; D-061 of plan ace7a8c8 keeps the "no grant" side). The G1 golden of
-``tests/fixtures/agent_preview_golden.json`` was written from the PARENT commit, so equality to it is the
-differential proof that the seam draws what the file route and the builders drew before it existed.
-Doubles only: a patched ``completion`` that raises, no provider, no network.
-"""
+"""``PatternExecutable.preview_definition()``: the FSM of a pattern by executable id."""
 
 from __future__ import annotations
 
@@ -95,13 +88,13 @@ class TestEveryIdDraws:
             compared += 1
         assert compared == 15
 
-    def test_native_fc_draws_the_file_machine_of_7_states_against_3_in_a_run(
+    def test_native_fc_draws_the_file_machine_of_10_states_against_6_in_a_run(
         self, golden
     ):
         preview = _all()["native_fc"].preview_definition()
 
-        assert len(preview["states"]) == 7
-        assert golden["native_fc"]["real"]["states"] == 3
+        assert len(preview["states"]) == 10
+        assert golden["native_fc"]["real"]["states"] == 6
 
 
 class TestAFreshDictPerCall:

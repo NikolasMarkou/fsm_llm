@@ -1,4 +1,4 @@
-"""The turn's cut-off record (plan 0068b055, step 12.28, D-025).
+"""The turn's cut-off record.
 
 A reply the provider cut off at ``max_tokens`` reaches the pipeline as
 ``truncated=True`` on the response (set by ``llm/providers/litellm.py`` from the provider's

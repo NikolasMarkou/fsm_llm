@@ -1,14 +1,6 @@
-"""The seams of fork and resume (plan 5a6a1f80 step 3, roadmap row 1.4, part 1): the id-preserving
-``FSMManager.start_conversation(conversation_id=)`` (D-008) and the ONE restore body
+"""The seams of fork and resume (part 1): the id-preserving
+``FSMManager.start_conversation(conversation_id=)`` and the ONE restore body
 (``SessionsMixin._restore_conversation``) that ``fork`` and ``resume`` share.
-
-Part 2 (step 5) is ``API.resume`` itself, at the end of this file: the same id continues the same log
-with the writer lock taken before any read, the stack comes back with its own ids, an in-flight tool is
-reported once and never run, a killed turn stays open, and every failure after the lock frees it.
-Part 1: the id is kept, a live or malformed id is refused with
-nothing registered, the default path still mints one uuid, the lock sequence is the same with and
-without an id, and the helper tears the half-built conversation down at every stage. Counts and
-sequences, never timing.
 """
 
 from __future__ import annotations
@@ -128,7 +120,7 @@ class TestOneRestoreBody:
 
 
 # ==============================================================
-# Part 2: API.resume (plan 5a6a1f80 step 5)
+# Part 2: API.resume
 # ==============================================================
 
 _PUSH = EventType.STACK_PUSH
@@ -543,7 +535,7 @@ class TestAFailedRestoreLeavesTheEndedCacheAsItWas:
 
 
 class TestForgedRoutesThroughResume:
-    """The routes of ``API.fork`` (step 4, D-009), through ``resume``: ONE trust rule."""
+    """The routes of ``API.fork``, through ``resume``: ONE trust rule."""
 
     @staticmethod
     def _resume(log: EventLog, api: API, tid: str) -> str:

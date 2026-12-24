@@ -1,4 +1,4 @@
-"""The C13 result envelope of core (plan ace7a8c8, roadmap 0.16): ``RunResult`` and ``Identity``.
+"""The C13 result envelope of core: ``RunResult`` and ``Identity``.
 
 These rows pin the type only. The adoption by agents, workflows and synthesis has its own
 rows (``test_run_result_envelope.py``); no producer exists in this module's scope.
@@ -66,8 +66,9 @@ class TestRunResult:
 
 
 class TestAsRunResult:
-    """``as_run_result`` (plan f2de25c6 step 9.4, D-053): the one reading of "a result a runner reports" for the
-    layers below ``agents`` (``ToolRegistry.register_agent`` and the workflow ``AgentStep``)."""
+    """``as_run_result``: the one reading of "a result a runner reports" for the
+    layers below ``agents`` (``ToolRegistry.register_agent`` and the workflow ``AgentStep``).
+    """
 
     def test_anything_else_is_none(self, subtests):
         for case_id, value in zip(

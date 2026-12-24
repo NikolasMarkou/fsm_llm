@@ -1,15 +1,4 @@
-"""Secret-looking values stay out of memory listings, observations, traces, logs.
-
-Plan: plan-2026-09-29T103145-06a5ec0a / D-016 (SEC-05, SEC-06).
-
-Before the fix ``list_memories`` printed the hidden ``metadata`` buffer and any
-``api_key`` value verbatim, and every tool executor wrote its raw tool input
-into the observation text, the trace step action, the trace ``tool_input`` and
-an INFO log. The fix redacts a COPY: the tool still receives the real input
-and ``ApprovalRequest.parameters`` stays raw (the approver sees the exact
-call). Each test drives the real handler or run and asserts the secret string
-appears nowhere in what the run hands back or logs.
-"""
+"""Secret-looking values stay out of memory listings, observations, traces, logs."""
 
 from __future__ import annotations
 
@@ -376,9 +365,10 @@ _SEED = {
 
 class TestOutputsOfAnAgentRunKeepNoSecret:
     """``RunResult.outputs`` of an ``Agent`` is the public context (D-006 of plan f2de25c6) and so holds no
-    internal-prefixed and no secret-looking entry (``is_forbidden_context_entry``; step 9.3, D-052). A caller's
+    internal-prefixed and no secret-looking entry (``is_forbidden_context_entry``). A caller's
     ``initial_context`` may name its own credentials (an agent is in process), the result must not hand them back:
-    the executable path prints ``outputs`` (``fsm-llm-run``), the workflow step maps them into its context."""
+    the executable path prints ``outputs`` (``fsm-llm-run``), the workflow step maps them into its context.
+    """
 
     def test_a_secret_seed_does_not_come_back_in_the_outputs(self):
         agent = Agent("react", _search_tools(), llm_interface=ScriptedModel())

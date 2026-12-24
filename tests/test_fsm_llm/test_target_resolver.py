@@ -1,14 +1,4 @@
-"""The target resolver and ``API(targets=)`` (plan baa37f40, step 10, D-021, roadmap E3.2).
-
-A ``call`` state names its target by id; the engine below ``engine.executables`` resolves it
-through a ``TargetResolver`` it is handed (``API(targets=)``, or ``RunContext.registry`` for the
-nested ``API`` of ``FsmInstance.arun``), never through a registry import and never through a
-string import. Frame mode resolves the kinds ``fsm``, ``strategy`` and ``procedure``; a pattern,
-a workflow, an unknown id and a body that does not instantiate resolve to nothing (``None``, the
-answer a caller maps to ``failed/unknown_target``). A definition holding a ``call`` state is
-refused with the named ``MissingExecutorError`` where it enters an ``API`` with no resolver.
-Rows use the real core and a scripted model; nothing here runs a ``call`` state (step 11).
-"""
+"""The target resolver and ``API(targets=)``."""
 
 from __future__ import annotations
 
@@ -129,7 +119,8 @@ class TestTheRegistryResolves:
     def test_a_deprecated_executable_resolves_to_nothing(self, subtests):
         """D-044 (2), review iter1 note 10: selection refuses a deprecated strategy, so a call
         target is refused the same way (`failed/unknown_target`). Kills: a resolver that ignores
-        the lifecycle."""
+        the lifecycle.
+        """
         for kind in ["fsm", "strategy", "procedure"]:
             with subtests.test(kind=kind):
                 registry = ExecutableRegistry()
@@ -268,10 +259,10 @@ class TestAnApiNeedsAResolverForACallState:
 class TestTheRunContextCarriesTheResolver:
     def test_the_field_is_last_and_defaults_to_none(self):
         names = [f.name for f in dataclasses.fields(RunContext)]
-        # `budget` (the run ledger, plan 7efd5cb4 D-004) and `instructions` (the role text of a
-        # delegated call, plan 32019baf step 15) and `tools` (the tool source, plan 31d45e86
-        # step 6) and `api_settings` (plan f2de25c6 step 1.1) and the tree fields `depth`,
-        # `memory` and `runner` (plan b437dce8 step 5) are the fields added after it
+        # `budget` (the run ledger) and `instructions` (the role text of a
+        # delegated call) and `tools` (the tool source, plan 31d45e86
+        # step 6) and `api_settings` and the tree fields `depth`,
+        # `memory` and `runner` are the fields added after it
         assert names[-8:] == [
             "registry",
             "budget",

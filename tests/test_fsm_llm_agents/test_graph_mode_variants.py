@@ -1,23 +1,4 @@
-"""Graph mode: structured output, the classification variant and what graph mode refuses (plan b6b24aef, steps 4 and 5).
-
-Step 3 made ``Agent`` run a handler-free template on the standard run. Step 4 added what ``react`` and
-``reflexion`` needed to ship as graphs, and step 5 shipped them. The handler react and reflexion they
-replaced no longer run, so every comparison "against the handler path" below is against a RECORD of it
-(``tests/fixtures/executables/graph_mode_expected.json``, read through ``tests/handler_frozen.py``, frozen
-from commit 63e19c04 by running both paths on the same scripted model):
-
-- ``config.output_schema`` (structured output): the agent-derived variant ``structured`` makes ``conclude``
-  terminal, so the engine puts the response format into the final reply request exactly as on the handler
-  path (D-013); ``structured_output`` equals the recorded one.
-- ``use_classification`` (react): the option ``classification`` selects the variant of the same name (D-014).
-- ``reflexion agent(evaluation_fn=)`` and every other host callable: refused (D-002, D-015).
-- A run with no tools: refused at construction (D-014).
-- Stop-reason fidelity and its two named deviations (D-016, D-017).
-- The parity matrix: the recorded handler result of every cell against the graph, over approval on or off,
-  structured output on or off, classification on or off. Each cell also records the request-level
-  explanation and the sha256 of the graph requests it was made for: a graph whose requests moved makes
-  the cell stale, and the test says so instead of passing on an outdated explanation.
-"""
+"""Graph mode: structured output, the classification variant and what graph mode refuses."""
 
 from __future__ import annotations
 
@@ -397,9 +378,7 @@ class TestWhatGraphModeRefuses:
 
 
 class TestStopReasons:
-    """The stop reason of every ending of the two patterns, on the graph, against the handler path.
-
-    Equal on every row but one (D-016): the table is the whole list, and the deviation is pinned."""
+    """The stop reason of every ending of the two patterns, on the graph, against the handler path."""
 
     #: ``row -> (stop_reason, status)`` of the 16 rows of ``GRAPH_ROWS``, which the handler path shares
     _TABLE: ClassVar[dict[str, tuple[str, str]]] = {
@@ -445,7 +424,8 @@ class TestStopReasons:
         """D-017: ``reflexion agent`` documents that its ``max_iterations`` is a step ceiling (``* 3``
         transitions), not a count of think turns; the approval variant adds ``await_approval`` to every
         cycle, so the handler path stops after fewer turns. The graph counts think turns, as
-        ``AgentSettings.max_iterations`` says. Only the cells of ``_RESULT_DEVIATIONS`` differ."""
+        ``AgentSettings.max_iterations`` says. Only the cells of ``_RESULT_DEVIATIONS`` differ.
+        """
         never_h, (never_g, _) = _pair(
             "reflexion",
             approval=True,

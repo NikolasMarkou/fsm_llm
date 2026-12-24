@@ -465,7 +465,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "ae42551a351c2acdefe389cf36d216d34e76ff2afb20adfc6a0c5c0e8961cfa8"
+   "template_identity": "dba3dcc88cd4c0c7fbd505b20ffa0ad9f78d4e3e98bf5528acbee4bca188702c"
   },
   {
    "capabilities": [],
@@ -654,7 +654,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "9ee0b8dcac47e5723290d22808624ff277359dcda463483290052724f82f9055"
+   "template_identity": "29de12bb65cd123cf429367869597bcb634b90dcd2ff6dcf6be5220659c7318e"
   },
   {
    "capabilities": [

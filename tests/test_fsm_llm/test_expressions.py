@@ -307,8 +307,9 @@ class TestStep09B1B4:
     """B1-B4: None/missing is one documented rule across every operator family."""
 
     def test_b1_minus_with_none_second_operand_is_none(self):
-        """Never ``-total`` (the pre-fix unary reading). Step 9.2 (D-048):
-        None, not False, so an enclosing comparison cannot read it as 0."""
+        """Never ``-total`` (the pre-fix unary reading). Step 9.2:
+        None, not False, so an enclosing comparison cannot read it as 0.
+        """
         from fsm_llm.core.expressions import evaluate_logic
 
         logic = {"-": [{"var": "total"}, {"var": "discount"}]}
@@ -414,7 +415,8 @@ class TestStep09_3:
 
     def test_b1_real_nulls_unchanged(self):
         """Guard (passes on the pre-step source): D-017 ``null == null`` for
-        real nulls and set arithmetic are unchanged."""
+        real nulls and set arithmetic are unchanged.
+        """
         from fsm_llm.core.expressions import evaluate_logic
 
         assert evaluate_logic({"==": [{"var": "x"}, None]}, {}) is True
@@ -541,8 +543,9 @@ _BAD_OPERANDS = [
 class TestArithmeticOperandsUseThePlainNumberRule:
     """C8: ``+ - * / % min max`` coerced with bare ``float()``, so ``"inf"``,
     ``"nan"``, ``"1_000"`` and non-ASCII digits became numbers although the
-    comparisons refuse them (D-048). A refused operand is UNDEFINED, as any
-    other operand that cannot compute."""
+    comparisons refuse them. A refused operand is UNDEFINED, as any
+    other operand that cannot compute.
+    """
 
     def test_a_refused_operand_is_undefined_in_either_position(self, subtests):
         for bad in _BAD_OPERANDS:

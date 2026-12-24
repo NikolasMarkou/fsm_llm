@@ -1,12 +1,4 @@
-"""The graph ``plan_execute`` (plan a555dcfe step 15; a handler-free graph since plan 86494fb1, step 3).
-
-``plan_execute agent`` is thin on ``Agent``: the machine is the template ``patterns/plan_execute.json``
-(the tool sections of the four prompts are text variables, empty of tools when the run has none, and a run
-with no tool selects the variant ``without_tools``). A step's tool runs and is judged in the ``call`` state
-``check_result`` as the private tool ``plan_execute_check`` (``pattern_primitives``, bodies in
-``plan_execute_steps``). ``ROWS`` holds what the HANDLER agent of commit 7d93fd25 did on scripted runs
-(compared live against it when the port was made); the graph is held to the same outcomes and tool calls.
-"""
+"""The graph ``plan_execute`` (a handler-free graph since plan 86494fb1, step 3)."""
 
 from __future__ import annotations
 

@@ -1,38 +1,4 @@
-"""The shared rig of the RunContext adoption plan (plan 7efd5cb4, roadmap row 1.14).
-
-Two packages need the same doubles (agents, the reasoning engine), so they
-live here once: a capturing model double, an ``EventLog`` object over a temp directory, a spy on the
-one run loop body (``fsm_llm.engine.api.run._run_rounds``, so every ``run_until_terminal*`` of every
-runner is seen once), and a stand-in clock. ``collect_sections(work_dir)`` runs the parity matrix
-(PG-agent, PG-reasoning, PG-adapters, PG-api) with NO ``context=`` anywhere and returns plain
-JSON data: ``tests/test_fsm_llm/test_run_context_adoption.py`` compares the tree to
-``tests/fixtures/run_context_parity_golden.json``, which an out-of-repo script wrote by running
-this very function on a ``git archive`` of the plan base 51366ed3 (the golden is the parent's, never
-the tree's).
-
-Interface contract:
-
-- ``collect_sections(work_dir) -> dict[str, dict[str, Any]]``: ``{section: {case: record}}``.
-  A record is ``{"result": ..., "error": ..., "requests": [...], "events": [...], "runs": [...]}``
-  with the keys the case has; every value is JSON data. ``work_dir`` must exist (one sub directory
-  per case holds its event log). A case never raises: an error is recorded as ``{"type", "message",
-  "cause"}`` data, so a refusal is part of the golden.
-- ``events_of(log)``: the stable fields of every event, per conversation in first-seen order;
-  ``ts``, ids, ``*_ref`` hashes and timings are dropped, conversation ids become ``c0``, ``c1``...
-- ``HookSpy``: ``with HookSpy() as spy`` records one entry per run loop call (``max_steps``,
-  whether a time budget was set, whether a ``before_step`` hook was given) and the step numbers that
-  hook received; the hook is wrapped, never replaced, so the run is unchanged. ``spy.runs``.
-- ``StandInClock``: a ``time`` stand-in whose ``monotonic()`` is one second later on every read
-  (``step=0.0``: it never moves).
-- ``SettableClock``: a stand-in for ``fsm_llm.engine.fsm.budget._monotonic`` that moves only when a
-  row sets ``now`` (patch it in with ``monkeypatch.setattr``).
-- ``event_types(log)`` and ``requests_paired(log)``: the event types of a log in ``events_of`` order,
-  and whether every ``llm/request`` has its ``llm/response`` or ``provider/error``.
-- ``solve_apis()``: ``with solve_apis() as apis`` records the ``API`` of every reasoning solve
-  built inside the block; ``apis_idle(apis)``: none of them has a conversation or a frame left.
-- ``chain_document(ident="chain")``: the executable envelope of the child FSM ``a -> b -> c``
-  (two loop steps; ``a`` extracts ``result``).
-"""
+"""The shared rig of the RunContext adoption plan."""
 
 from __future__ import annotations
 

@@ -140,13 +140,7 @@ def _verdict(intent: str):
 
 
 class TestRulesOnAStory:
-    """`basic/story_time`: a per-state classification gate (`story_intent`).
-
-    Plan 2026-12-02T201646-fbd481b2 D-006: the story used to carry open edges,
-    so every message moved it on and no state could be discussed. Now each
-    state classifies the message (`continue_story` or `discuss`) and every
-    edge waits for `continue_story`; a `discuss` message stays and is answered.
-    """
+    """`basic/story_time`: a per-state classification gate (`story_intent`)."""
 
     _DATA: ClassVar[dict] = {
         "user_opinion_straw": "weak",
@@ -227,7 +221,8 @@ class TestRulesOnAStory:
         """Plan fbd481b2 step 6.1 (review R7): the reply instructions of every non-terminal
         state key on the stored `story_intent`, so the reply and the transition cannot
         disagree about the same message (an opinion the classifier read as `continue_story`
-        advanced the story and the next state's reply used to re-judge it as a comment)."""
+        advanced the story and the next state's reply used to re-judge it as a comment).
+        """
         states = json.loads(
             (_EXAMPLES / "basic/story_time/fsm.json").read_text(encoding="utf-8")
         )["states"]
@@ -275,7 +270,8 @@ class TestRulesOnAStory:
         on ANY question). A message that asks something and also states the view ("Wasn't sticks
         just as bad? Please continue") left the key empty, because the state is left at once.
         Each of the five fields now fills from the view the user states even when the same
-        message also asks something, and stays unset only when the message states none."""
+        message also asks something, and stays unset only when the message states none.
+        """
         states = json.loads(
             (_EXAMPLES / "basic/story_time/fsm.json").read_text(encoding="utf-8")
         )["states"]

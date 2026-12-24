@@ -1,15 +1,4 @@
-"""State executors and kind dispatch in the turn pipeline (plan d454fd62 steps 53 and 80).
-
-Row 0.14: the turn pipeline has no kind-specific branch. At the one Pass-1 seam
-it asks ``fsm_llm.engine.kinds.executor_for(state)`` for the executor of the
-state's kind. These tests pin the AST ban (no kind config read in the engine
-files, and since step 80 no conversation extraction config read in
-``engine/turn/``), the executor table (an unregistered kind is passive: the conversation
-executor), the three hooks (``aextract``, ``cleans_extracted``,
-``aafter_transition``) and the dispatch through a real turn. The byte equality of
-every request and result is held by ``test_kind_equality.py`` and
-``test_llm_state.py``; this file only adds what the move is about.
-"""
+"""State executors and kind dispatch in the turn pipeline."""
 
 from __future__ import annotations
 
@@ -63,12 +52,14 @@ def _kind_config_mentions(source: str) -> list[str]:
 
 class TestNoKindBranchInTheEngine:
     """The roadmap done-when: the pipeline and the files around it read no kind
-    config; only an executor (or a registry hook) does."""
+    config; only an executor (or a registry hook) does.
+    """
 
     def test_the_turn_scan_sees_the_whole_package(self):
         """Guards the derivation: an empty or facade-only list would make the scan
         above vacuous (the pipeline is 8 modules since step 80 moved the conversation
-        machinery out, the facade holds none of the code)."""
+        machinery out, the facade holds none of the code).
+        """
         names = {Path(n).name for n in _TURN_FILES}
         assert len(_TURN_FILES) >= 8
         assert {
@@ -92,8 +83,8 @@ class TestNoKindBranchInTheEngine:
         assert len(_kind_config_mentions(snippet)) == 4
 
 
-# The conversation Pass-1 machinery (step 56, D-015; moved into
-# ``engine/kinds/conversation/`` at step 80, D-030): the real bodies the conversation
+# The conversation Pass-1 machinery (moved into
+# ``engine/kinds/conversation/`` at step 80): the real bodies the conversation
 # executor owns, bound to one pipeline's services by ``ConversationPass1``. ONE path reaches
 # them: ``ConversationExecutor`` (``conversation/executor.py``). Do NOT call one from the
 # kind-agnostic part of the pipeline: that re-introduces a conversation branch at the seam
@@ -123,7 +114,8 @@ _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 def _readers_of(source: str, names: frozenset[str]) -> dict[str, set[str]]:
     """``{method: names it reads}``: every method of ``MessagePipeline`` or of one of its
     mixins (``<Group>Mixin``, step 79) in *source* that reaches one of *names* through
-    ``self.<name>``; a read at module level or in another class is keyed ``"<module>"``."""
+    ``self.<name>``; a read at module level or in another class is keyed ``"<module>"``.
+    """
     found: dict[str, set[str]] = {}
     tree = ast.parse(source)
     for top in tree.body:
@@ -154,7 +146,8 @@ def _extraction_config_mentions(source: str) -> list[str]:
 
 class TestNoConversationExtractionInTheTurn:
     """Step 80 (D-004 stage 2): the conversation executor OWNS its Pass 1, so the turn
-    pipeline holds no conversation extraction method and reads no extraction config."""
+    pipeline holds no conversation extraction method and reads no extraction config.
+    """
 
     def test_the_scan_sees_a_violation(self):
         snippet = (

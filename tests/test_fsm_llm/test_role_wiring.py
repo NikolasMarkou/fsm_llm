@@ -1,14 +1,5 @@
 """``roles=`` on ``API``, ``FSMManager`` and ``MessagePipeline`` and ``_require_roles`` (plan
 32019baf, step 9).
-
-The host gives the objects behind the names a role uses in a ``RoleCatalog`` (``API(roles=)``).
-Where a definition enters an ``API`` (construction, ``push_fsm`` and the frames of ``fork`` and
-``resume``) it is refused with ``MissingExecutorError`` when its roles cannot be served: a role that
-names a connection, an approval or a tool and no catalog was given, a name the catalog lacks, a
-flagged tool with no approval (the SAME rules ``check_fsm`` reports, read from ``catalog.facts()``),
-and a role on a ``call`` state whose static target resolves as a frame, a ``pattern`` or a
-``workflow`` (no call target serves a role since delegated mode was removed, plan 984b4c50). A role that sets only persona, instructions, scope or ``max_seconds``
-needs no catalog. The planted-mutant proofs are in the step log.
 """
 
 from __future__ import annotations
@@ -207,8 +198,9 @@ class TestARoleOnACallState:
             assert "only a frame carries a role" in str(raised.value)
 
     def test_a_frame_target_is_served_not_refused(self) -> None:
-        """Role frames (plan b437dce8 step 12): a frame carries the role as its ambient role, so
-        construction no longer refuses it (the rows that ran it are ``test_role_frames.py``)."""
+        """Role frames: a frame carries the role as its ambient role, so
+        construction no longer refuses it (the rows that ran it are ``test_role_frames.py``).
+        """
         _api(
             _wearing_call(persona="p"),
             targets=_Kinds(frames=("reasoning.analytical",)),

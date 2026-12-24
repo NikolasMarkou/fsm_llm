@@ -1,4 +1,4 @@
-"""The equality corpus for the state-kind registry (plan d454fd62, step 45, D-004, D-015).
+"""The equality corpus for the state-kind registry.
 
 Row 0.14 moves every kind-specific rule (completion, synthesize) behind one
 registry. The refactor must change no behaviour, so this module records what the
@@ -6,32 +6,8 @@ PARENT code answers for a fixed corpus of definitions and three scripted turns,
 and ``test_kind_equality.py`` compares every later state of the code with that
 record (``fixtures/kind_equality_baseline.json``).
 
-Per FSM the record holds: whether it loads (and the loader's messages when it
-does not), the kind of every state, ``fsm_id``, the sha256 of the full
-``model_dump()`` and of ``model_dump(exclude_defaults=True)`` (the ``fsm_id``
-input), the ``FSMValidator`` errors, warnings and infos, the findings of
-``analyze_data_flow``, ``analyze_liveness`` and ``analyze_dryrun``, the
-``edge_witnesses``, ``handler_only_names`` and ``declared_available``. Per
-scenario it holds the bytes of every request an interface double received,
-the visited states, the replies and the final context.
-
 Interface contract (the only callers are ``test_kind_equality.py`` and the
 regenerate command below):
-
-- ``corpus()``: ``{case name: (definition dict, options)}``, built fresh on every
-  call (mutating one never reaches another); ``options`` may hold ``inputs`` and
-  ``return_keys`` for the analyses. Case names are stable ids, sorted.
-- ``describe(definition, options)``: the full, unpacked record of one case.
-  Never raises on a definition that fails to load: the failure is recorded.
-- ``scenarios()``: ``{scenario name: record}``, each run against doubles from
-  ``fsm_llm.testing`` (no network, no model, no clock, no randomness).
-- ``build_baseline()``: the whole packed record; ``pack`` keeps a value inline
-  when its JSON is at most ``INLINE_LIMIT`` characters and else stores its
-  count and sha256 (``python -m tests.test_fsm_llm.kind_corpus --show NAME`` prints
-  the unpacked record of one case).
-- Failure mode: every group imports with the base install plus the ``agents``
-  and ``reasoning`` subpackages (``.venv`` has them); a missing import raises
-  ``ImportError`` and the test fails, it never skips a group.
 
 Regenerate (never implicit, never in CI): run, from the repository root,
 ``.venv/bin/python -m tests.test_fsm_llm.kind_corpus --write`` on the PARENT of
@@ -68,8 +44,7 @@ BASELINE_PATH = (
 
 
 def _frozen_react_fsms() -> dict[str, dict[str, Any]]:
-    """The four handler-react FSMs as data (their builder left with the handler library, plan 86494fb1
-    step 7): the engine pins over their shapes stay."""
+    """The four handler-react FSMs as data (their builder left with the handler library): the engine pins over their shapes stay."""
     path = Path(__file__).resolve().parents[1] / "fixtures" / "frozen_react_fsms.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -360,7 +335,7 @@ def _plain_fsm() -> dict[str, Any]:
 
 
 #: The examples that plan 32019baf (step 35) added (one of them, `research_write_send`, was deleted with
-#: delegated mode, plan 984b4c50 step 4): they declare ``roles``, which the
+#: delegated mode): they declare ``roles``, which the
 #: parent cannot load, so the goldens and the baseline that were written on the parent have no
 #: record for them. The corpus and the other parent-pinned file walks leave them out; their own
 #: checks are ``tests/test_examples/test_example_roles.py``. ``agent_per_state`` was added later

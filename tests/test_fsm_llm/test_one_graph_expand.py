@@ -1,10 +1,5 @@
 """The template expander: ``$`` and ``$each``, bounds, origin, identity and the load wiring
-(One Graph plan 984b4c50, step 5, D-004 and D-007).
-
-A template is an FSM document with a top-level ``template`` header. ``expand_document`` evaluates
-``{"$": expr}`` and ``{"$each": ...}`` at load, before ``FSMDefinition`` validation, and stamps
-``origin`` on every state. A document with no header is returned untouched, so no existing
-``fsm_id`` moves.
+(One Graph plan 984b4c50).
 """
 
 from __future__ import annotations

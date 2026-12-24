@@ -1,18 +1,5 @@
 """The policy layer (`fsm_llm.policy`) and its seam with `fsm_llm.agents`.
 
-Step 86 of plan d454fd62 moved the approval types and the human-in-the-loop manager
-(`HumanInTheLoop`, `ApprovalRequest`, `ApprovalPolicy`, `ApprovalCallback`,
-`EscalationCallback`, `ApprovalDeniedError`) from `fsm_llm.agents` down into the layer
-package `fsm_llm.policy`. These tests pin what that move promised:
-
-- the agents constants classes keep every attribute they had, and each policy-layer
-  attribute is the SAME object (one source of value, `vars()` still lists it);
-- `fsm_llm.agents` re-exports the policy-layer objects, and the old module paths no
-  longer define them (no shim);
-- the layer is below the agents package: importing it loads no agents module and its
-  source names no module above it;
-- the log records of the manager carry the new module name.
-
 The behaviour of the manager itself (timeouts, redaction, the driver-only grant) is
 pinned by `test_hitl.py`, `test_hitl_security.py`, `test_trust_boundary.py` and
 `test_secret_hygiene.py`, which were only retargeted.
@@ -220,7 +207,7 @@ class TestTheApprovalRequestModel:
             "parameters": {},
             "reasoning": "",
             "context_summary": {},
-            # the identity of a call a `call` state applies in place (review R8, D-041): both
+            # the identity of a call a `call` state applies in place (review R8): both
             # optional, None for a request an agent's handler path or a host builds
             "call_digest": None,
             "conversation_id": None,
@@ -243,7 +230,8 @@ class TestWhatTheApproverIsShown:
     """The context summary handed to the callback is a human-facing surface: internal
     and secret-looking entries are kept out of it (the old suite pinned only the secret
     ones), while the call's `parameters` stay raw because the approver must see the
-    exact call it authorises (D-016 of plan 06a5ec0a)."""
+    exact call it authorises (D-016 of plan 06a5ec0a).
+    """
 
     def _summary_and_request(self, context: dict, parameters: dict | None = None):
         seen: list[policy.ApprovalRequest] = []

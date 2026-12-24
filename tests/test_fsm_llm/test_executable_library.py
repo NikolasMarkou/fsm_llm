@@ -1,11 +1,4 @@
-"""The executable library (``core/executable_library.py``): ``<root>/executables/<name>.json``.
-
-Plan 276ef57a iteration 2, step 13 (D-037). A save is origin ``model``: V1 to V7 run BEFORE the file exists, because the directory registry that loads the file later
-is operator origin and never applies V7. The confinement, the name rule, the exclusive create and
-the object reader are ``core.fsm_library``'s own functions, so these rows cover the new file's
-rules (the id comes from the name, a built-in id is reserved in any case, a list row is valid only
-when the file loads) and one row per shared guard on the NEW directory.
-"""
+"""The executable library (``core/executable_library.py``): ``<root>/executables/<name>.json``."""
 
 from __future__ import annotations
 
@@ -118,8 +111,9 @@ class TestARefusedSaveWritesNothing:
     def test_an_fsm_body_that_writes_roles_is_refused_and_nothing_is_stored(
         self, tmp_path: Path
     ) -> None:
-        """Roles per phase (plan 32019baf step 5): the save is origin `model`, so V7 refuses a
-        `roles` table and a state `role` before the file exists."""
+        """Roles per phase: the save is origin `model`, so V7 refuses a
+        `roles` table and a state `role` before the file exists.
+        """
         fsm = _fsm(role="r")
         fsm["roles"] = {"r": {"persona": "a careful reviewer"}}
         doc = {
@@ -293,8 +287,9 @@ class TestAPresetIsStoredWithItsBases:
 
 
 class TestTheMonitorRegistryRules:
-    """Plan 276ef57a step 16.1 (D-058): ``executables_path``, a lazy registry directory and
-    ``ExecutableRegistry.source_of``, the three small pieces the monitor composes its registry from."""
+    """Plan 276ef57a step 16.1: ``executables_path``, a lazy registry directory and
+    ``ExecutableRegistry.source_of``, the three small pieces the monitor composes its registry from.
+    """
 
     @staticmethod
     def _doc(ident: str) -> dict[str, Any]:

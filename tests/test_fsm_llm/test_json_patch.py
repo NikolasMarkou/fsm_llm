@@ -1,9 +1,4 @@
-"""The generic JSON patch applier of core (plan ace7a8c8, roadmap E1.2).
-
-``apply_json_patch`` edits a document from untrusted ops. These rows pin what a generic
-caller can rely on: the order of refusals, the code set, and that core imports nothing of
-synthesis.
-"""
+"""The generic JSON patch applier of core."""
 
 from __future__ import annotations
 

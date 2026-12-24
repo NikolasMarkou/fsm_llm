@@ -1,13 +1,10 @@
 """Lane threads and the fsync outside the append guard (plan 3f4530d3 step 8a, decisions D-013
-and D-014, roadmap row 1.18).
+and D-014).
 
 ``Lanes`` runs ONE boundary write as one job on a FIFO lane thread; ``JsonlWriter`` fsyncs a
 checkpoint after ``_guard`` is released. Every row is deterministic: a job or an fsync parks on
 an ``Event`` the test releases, nothing asserts on a clock (an upper bound on a wait only caps a
 hang), and a join of a thread that may be blocked on a lock is a bounded ``is_alive`` poll.
-
-Nothing in the engine calls a lane yet (step 8b wires it), so the existing sync rows of the event
-log run unedited; this file pins the lane and the writer alone.
 """
 
 from __future__ import annotations
@@ -632,9 +629,10 @@ async def _park(log: EventLog) -> tuple[asyncio.Future[Any], threading.Event]:
 
 
 class TestADeferredStreamReply:
-    """Plan 77e5fef9 step 5 (S2a, D-007): the joined reply of a streamed call is ONE job queued
+    """Plan 77e5fef9 step 5 (S2a): the joined reply of a streamed call is ONE job queued
     behind the tree's lane jobs. Every row parks the lane on an ``Event`` (no clock) and reads
-    what the log holds while the job waits."""
+    what the log holds while the job waits.
+    """
 
     async def test_the_reply_is_queued_behind_a_parked_job_and_written_on_a_lane(
         self, log: EventLog
@@ -832,10 +830,11 @@ def _deferred_write(log: EventLog, label: str) -> Any:
 
 
 class TestADeferredJobOrdersTheInlineWritesOfItsTree:
-    """Plan 77e5fef9 step 6 (D-008): an inline ``append`` of a tree waits for the tree's last
+    """Plan 77e5fef9 step 6: an inline ``append`` of a tree waits for the tree's last
     deferred job, so a ``stack/pop``, a ``run/end`` or an ``update_context`` record written right
     after a deferred ``stack/push`` cannot land before it. Every row parks the lane on an
-    ``Event`` and spies on the wait itself (no clock decides)."""
+    ``Event`` and spies on the wait itself (no clock decides).
+    """
 
     @staticmethod
     @contextlib.contextmanager
@@ -907,8 +906,9 @@ class TestADeferredJobOrdersTheInlineWritesOfItsTree:
         self, log: EventLog
     ) -> None:
         """The cancel arms (``provider/error`` of a cancelled call) keep their pre-plan behaviour:
-        an inline append right after one never waits for the lane (D-009, probe p11: 1.45 s on
-        the loop at the parent). Kills: a registry that keeps every ``lane_after`` job."""
+        an inline append right after one never waits for the lane (probe p11: 1.45 s on
+        the loop at the parent). Kills: a registry that keeps every ``lane_after`` job.
+        """
         await log.lane_call(ROOT, lambda: None)
         parked, gate = await _park(log)
         log.lane_after(ROOT, _deferred_write(log, "deferred"))
@@ -931,12 +931,13 @@ class TestADeferredJobOrdersTheInlineWritesOfItsTree:
             await log.lane_call(ROOT, lambda: None)
 
     def test_only_the_named_deferrals_are_ordered(self) -> None:
-        """A source scan (D-009): ``lane_after`` is called with ``ordered=True`` by
+        """A source scan: ``lane_after`` is called with ``ordered=True`` by
         ``LlmCall.stream_done``, ``record_push`` and ``end_closed_turn`` (the ``turn/end`` of a
         closed turn, which may not wait for the lane) and by nothing else; the cancel arms
         (``alog_request``, ``_recorded``) keep their pre-plan behaviour. Kills: a cancel arm that
         registers (an inline append after a cancelled call blocks the loop behind the stuck
-        request job), a deferral that stops registering (a pop could precede its push)."""
+        request job), a deferral that stops registering (a pop could precede its push).
+        """
         import ast
 
         import fsm_llm

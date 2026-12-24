@@ -1,4 +1,4 @@
-"""A tool parameter may carry a secret-looking NAME; a model may not write one (plan 791517ca, D-004).
+"""A tool parameter may carry a secret-looking NAME; a model may not write one.
 
 A graph pattern passes a tool its inputs through the mapping form of ``call.inputs``, whose keys are
 PARAMETER names of a tool schema (``key``, ``password``), not host context keys. The handler path took
@@ -302,7 +302,7 @@ def _model_report(call, state_fields=None):
 
 
 class TestWhatAModelMayNotRead:
-    """Review of plan 86494fb1 (D-014): the names behind a model-written call or `set`."""
+    """Review of plan 86494fb1: the names behind a model-written call or `set`."""
 
     def test_v7_refuses_a_secret_field_of_a_tool_result(self):
         errors = _model_report({"returns": {"copy": "value.token"}})

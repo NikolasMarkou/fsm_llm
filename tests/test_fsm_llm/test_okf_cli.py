@@ -411,7 +411,7 @@ class TestExportOfDeepMetadata:
 
 
 # --------------------------------------------------------------
-# Step 7.2 (D-017): --max-seconds on the loading subcommands
+# Step 7.2: --max-seconds on the loading subcommands
 # --------------------------------------------------------------
 
 
@@ -447,12 +447,12 @@ class TestMaxSeconds:
 
 
 # --------------------------------------------------------------
-# Step 3.3 (D-018): the check phase honours --max-seconds, cuts warn on export
+# Step 3.3: the check phase honours --max-seconds, cuts warn on export
 # --------------------------------------------------------------
 
 
 # --------------------------------------------------------------
-# Step 7.3 (D-018): an incomplete bundle is flagged; output encoding never fails
+# Step 7.3: an incomplete bundle is flagged; output encoding never fails
 # --------------------------------------------------------------
 
 _NOTE = (
@@ -461,10 +461,10 @@ _NOTE = (
 
 
 # --------------------------------------------------------------
-# Step 4.4 (D-018): a CLI export always validates
+# Step 4.4: a CLI export always validates
 # --------------------------------------------------------------
 
 
 # --------------------------------------------------------------
-# Step 3.4 (D-019): a big export validates --strict, its index is bounded
+# Step 3.4: a big export validates --strict, its index is bounded
 # --------------------------------------------------------------

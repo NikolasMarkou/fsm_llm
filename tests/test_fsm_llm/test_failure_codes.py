@@ -1,4 +1,4 @@
-"""``LlmFailureCode`` and ``failure_code`` of ``provider/error`` (plan 3f4530d3 step 6c, D-010).
+"""``LlmFailureCode`` and ``failure_code`` of ``provider/error`` (plan 3f4530d3 step 6c).
 
 The mapper is built from the REAL litellm exception classes (so a renamed class after a pin
 refresh turns a row red) and from class names only: ``llm/failures.py`` imports no provider
@@ -90,7 +90,8 @@ class TestRealLitellmClasses:
 
 class TestRawHttpxErrors:
     """Review 7 of plan 3f4530d3: litellm usually wraps a transport failure, but a raw httpx error
-    that reaches the mapper is still a transport failure or a timeout, never ``unknown``."""
+    that reaches the mapper is still a transport failure or a timeout, never ``unknown``.
+    """
 
     def test_each_real_httpx_class_maps_to_its_code(self, subtests) -> None:
         """Kills: a mapper that knows only litellm's classes (these were ``unknown``) and one that

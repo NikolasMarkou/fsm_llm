@@ -1,4 +1,4 @@
-"""A reply cut by ``max_tokens`` is detected (plan 0068b055, step 12.23, D-024).
+"""A reply cut by ``max_tokens`` is detected.
 
 The provider's ``finish_reason`` is read once: it lands on
 ``CompletionResponse``, a WARNING names the cut, the structured parse paths

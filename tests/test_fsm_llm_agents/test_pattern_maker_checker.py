@@ -1,14 +1,4 @@
-"""The file-backed ``maker_checker`` (plan a555dcfe step 16, D-027).
-
-``maker_checker agent`` is thin on ``Agent``: the machine is the graph template
-``patterns/maker_checker.json`` (the revision cap is its ``cap`` variant, the five prompts around the
-caller's two texts are text variables the class supplies). It binds no handler (plan 791517ca step 4):
-the counters, the redraft stash, the trace and the forced pass are ``set`` fields of its states, and
-``TestTheRulesOfTheGraph`` pins them on real runs. Census rows: D1 (the pattern has no HITL
-path: ``tools=`` and ``hitl=`` are refused at construction, and the approval variant is not an
-option), D4 (the seed and the handler context are per run), D5 (the FSM and the request bytes are
-the file's: the graph golden holds the bytes).
-"""
+"""The file-backed ``maker_checker``."""
 
 from __future__ import annotations
 
@@ -176,7 +166,7 @@ def _rejecting(**override: Any) -> dict[str, Any]:
 
 
 class TestTheRulesOfTheGraph:
-    """The rules the removed handlers held (plan 791517ca step 4), on real runs."""
+    """The rules the removed handlers held, on real runs."""
 
     def test_the_checks_are_counted_on_entry_so_a_silent_checker_still_counts(self):
         result, _ = _run(

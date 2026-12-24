@@ -1,4 +1,4 @@
-"""A ``parallel`` state across a restart, a resume, a fork and the event log (plan e2f26d0e, 9.3).
+"""A ``parallel`` state across a restart, a resume, a fork and the event log (9.3).
 
 The restart rule is the call kind's: the record carries ONE ``started`` marker for the whole
 fan-out, and a record with the marker is never run again (``failed/run_lost``), whatever ended

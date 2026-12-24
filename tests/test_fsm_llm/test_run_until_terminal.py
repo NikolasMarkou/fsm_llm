@@ -377,7 +377,7 @@ class TestRunStack:
             api.run_until_terminal_stream(conv_id, max_steps=10, before_step=_hook)
         )
 
-        # Nobody pops: the hook is offered the ended sub-FSM once (D-052) and
+        # Nobody pops: the hook is offered the ended sub-FSM once and
         # the run ends when the FSM on top of the stack ends.
         assert states == ["collect", "sub_work", "sub_done"]
         assert chunks == []
@@ -451,7 +451,8 @@ class TestBeforeStepPopsEndedFrame:
     """D-052 of plan 944e2692: when the top of the stack is an ended pushed
     frame, the round offers it to ``before_step`` once; a pop lets the run go
     on to the parent's terminal. RED on the parent: the run returned at the
-    sub-FSM's terminal without calling the hook."""
+    sub-FSM's terminal without calling the hook.
+    """
 
     def _api(self, target: str = "plan", llm: Any = None) -> tuple[API, str]:
         api, conv_id = _start(_trip_fsm(), llm or _ScriptedLLM({"city": "Paris"}))
@@ -828,7 +829,8 @@ class TestSecondsExemptStates:
     """``seconds_exempt_states`` (D-032 of plan 944e2692): a spent seconds
     budget does not stop a round whose current state is exempt; the steps
     budget still does. RED on the parent: the keyword did not exist and the
-    clock stopped every state alike."""
+    clock stopped every state alike.
+    """
 
     def test_exempt_state_finishes_after_the_clock_is_spent(self, clock):
         # Step 1 (collect -> plan) costs 5 s of a 3 s budget.
@@ -952,7 +954,8 @@ def _classifying_scripted_llm() -> _ScriptedLLM:
     """A ``_ScriptedLLM`` whose ``complete`` is a real ``LiteLLMInterface``'s
     for the same model: the classifier sends through the conversation's
     interface (D-006 of plan 944e2692), so this is how its request reaches
-    the provider binding ``_ClassifierProvider`` scripts."""
+    the provider binding ``_ClassifierProvider`` scripts.
+    """
     llm = _ScriptedLLM()
     llm.complete = LiteLLMInterface(model=llm.model).complete
     return llm

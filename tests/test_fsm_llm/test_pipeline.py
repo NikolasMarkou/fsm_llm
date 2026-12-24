@@ -246,7 +246,8 @@ class TestGenerateInitialResponseSkipsEmptyInstructions:
     silent initial state must say nothing, as the sync and streaming Pass-2
     sites do. Without it, an agent whose initial state is a ``think`` state
     gets one unsuppressed completion whose prose lands in history before any
-    tool runs. Plan 07ad3f8c step 16 (D-037): no LLM interface call at all."""
+    tool runs. Plan 07ad3f8c step 16: no LLM interface call at all.
+    """
 
     def test_empty_instructions_make_no_call_and_return_no_text(self):
         from fsm_llm.engine.api.conversation import API
@@ -370,11 +371,12 @@ class TestProcessPass2FailureIsAtomic:
         assert instance.context.data.get("original") == "data"
 
     def test_pass2_failure_reverts_working_memory_and_metadata(self):
-        """H2 completeness (D-013): `context.working_memory` and `context.metadata`
+        """H2 completeness: `context.working_memory` and `context.metadata`
         are separate mutable fields; a Pass-2 failure must revert them too, not just
         current_state + context.data. Code that writes a working-memory buffer value
         and a metadata key during the turn must see both rolled back when Pass 2
-        raises."""
+        raises.
+        """
         from fsm_llm.memory import WorkingMemory
 
         instance = _make_instance()
@@ -441,7 +443,8 @@ class TestProcessStreamPass2FailureIsAtomic:
     def test_stream_pass2_failure_reverts_working_memory_and_metadata(self):
         """NC2 completeness (mirrors D-013): a mid-stream Pass-2 failure must also
         revert the two separate mutable FSMContext fields, working_memory and
-        metadata, not just current_state + context.data."""
+        metadata, not just current_state + context.data.
+        """
         from fsm_llm.memory import WorkingMemory
 
         instance = _make_instance()
@@ -485,9 +488,10 @@ class TestIntrospectionRecordsBelongToTheTurn:
     """`last_transition_decision` and `last_response_generation` describe the LAST
     turn: a silent state runs no Pass 2 and a BLOCKED turn runs no classifier, so the
     records of an earlier turn must not stay visible beside a cleared
-    `transition_classification` (plan d8354ea3, A5). The rollback rows above and
+    `transition_classification` (A5). The rollback rows above and
     `test_a_rolled_back_stream_turn_restores_the_previous_reply_record` keep the
-    prior records on a failed turn: the clear sits after the snapshot."""
+    prior records on a failed turn: the clear sits after the snapshot.
+    """
 
     @staticmethod
     def _fsm() -> dict:
@@ -753,12 +757,6 @@ class TestContextScopeInFSMDefinition:
 def _mock_bulk_extract_data(extracted: dict):
     """Build a MagicMock ``extract_bulk_data`` returning a bulk-extraction
     response.
-
-    Post-D-015 (Step D dedup): the turn pipeline (engine/turn/) now calls
-    ``self.llm_interface.extract_bulk_data(request)`` through the public
-    ``LLMInterface`` ABC surface instead of reaching into
-    ``LiteLLMInterface._make_llm_call`` directly, so these tests mock at the
-    new call site.
     """
     from fsm_llm.core.definitions import DataExtractionResponse
 
@@ -793,7 +791,8 @@ class TestAdditiveBulkExtraction:
         carries a pydantic max_length=10000 on user_message. Construction used
         to happen OUTSIDE the try: block, so an over-length message raised
         ValidationError out of the function instead of degrading to {} like
-        every other failure mode here. Must not raise."""
+        every other failure mode here. Must not raise.
+        """
         state = self._state_with_instruction_only_field()
         fsm_def = _make_fsm_definition({"start": state})
         llm = _make_mock_llm()
@@ -1033,7 +1032,7 @@ class TestNoCorrectionWithoutUserMessage:
 
 # ══════════════════════════════════════════════════════════════
 # An over-cap prompt is a typed error that names what to shrink
-# (plan 0068b055, D-002)
+#
 # ══════════════════════════════════════════════════════════════
 
 
@@ -1191,7 +1190,8 @@ class TestPromptTooLargeError:
 class TestEmptyContainerIsSetForNonAgentFsms:
     def test_a_seeded_empty_list_makes_no_per_field_extraction_call(self):
         """GUARD: a non-agent FSM keeps the existing skip-if-set behaviour, an
-        empty list counts as set (D-046 changes only agent-managed FSMs)."""
+        empty list counts as set (D-046 changes only agent-managed FSMs).
+        """
         import json
         from unittest.mock import patch
 

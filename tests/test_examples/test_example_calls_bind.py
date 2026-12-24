@@ -360,7 +360,7 @@ class _Checker:
             return self._bind_and_forward(API, 0, leftover | {"fsm_definition"}, call)
         if target is Agent:
             # a direct `Agent("<pattern>", ...)` call: its leftover keywords are the options and own keywords of
-            # the file, which the file says (plan f2de25c6 step 6.3, D-040: the binder checked `create_agent`
+            # the file, which the file says (the binder checked `create_agent`
             # calls only, so a wrong option name of a direct call bound)
             pattern_id = _literal_pattern(call)
             if pattern_id is None:
@@ -373,7 +373,7 @@ class _Checker:
                 return []
             if pattern is Agent:
                 # `Agent` takes the options and own keywords of the file through `**pattern_kwargs`:
-                # the file says which ones exist (plan f2de25c6 step 5.1)
+                # the file says which ones exist
                 return _agent_keyword_problems(str(pattern_id), leftover)
             return self._bind_and_forward(pattern, 0, leftover, call)
         return []
@@ -529,7 +529,7 @@ class TestExampleCallsBind:
             ),
             (
                 # an option the file does not declare (the old `num_rounds`): `Agent` takes the options of
-                # a file through `**pattern_kwargs`, so the check asks the file (plan f2de25c6 step 5.1)
+                # a file through `**pattern_kwargs`, so the check asks the file
                 "from fsm_llm.agents import create_agent\n"
                 "agent = create_agent('debate', num_rounds=2)\n",
                 "unexpected keyword arguments ['num_rounds']",

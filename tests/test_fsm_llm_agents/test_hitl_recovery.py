@@ -1,14 +1,4 @@
-"""A gated tool is judged, asked about, granted and run on ONE call: the recovered one.
-
-Plan: plan-2026-12-01T144430-bae35b90 / D-005 (audit bug 5).
-
-When the model selects a tool and leaves ``tool_input`` empty, the executor recovers a
-single-parameter input from the task (``{param: task}``, ``{param: [task]}`` for an array).
-Before D-005 the approval policy, the human and the driver grant judged the raw ``{}`` and
-the recovery ran after them, so a policy that reads ``call.parameters`` (a path, a URL, a
-command) passed a call whose real argument it never saw. The rows below drive the real
-agent loop (real FSM, handlers and pipeline) and the shared helper directly.
-"""
+"""A gated tool is judged, asked about, granted and run on ONE call: the recovered one."""
 
 from __future__ import annotations
 
@@ -115,7 +105,7 @@ class TestNoRecoveryIsUnchanged:
             "required": ["x", "y"],
         }
         ran, asked = _run(schema, lambda n: False, lambda call, ctx: True)
-        # The handler loop showed the human the EMPTY call. The graph (plan b6b24aef step 5) ends a call
+        # The handler loop showed the human the EMPTY call. The graph ends a call
         # with a missing required input `failed/inputs_missing` BEFORE any ask: nothing to approve, and
         # nothing runs (the weaker outcome for a human, the same for the boundary).
         assert asked == [] and ran == []

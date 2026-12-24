@@ -1,25 +1,4 @@
-"""Delegated mode is removed: a ``call`` to a pattern is refused (plan 984b4c50, step 4).
-
-A ``call`` state whose target is a code-backed ``pattern`` used to run on a host
-thread (``RunHost``, ``ExecutableTargets``, ``mode: delegated``, ``run/start`` and ``run/end``).
-D-003 of the plan deleted all of it: nothing runs such a target from a call state, a ROLE on a call
-state served only that mode (Tier B) and is refused too, until role frames exist. The rows below
-pin the refusal and the boundaries the removed suites guarded that still exist:
-
-1. a pattern target, a ``choose`` that picks one and a role on any of them end
-   ``failed/push_failed`` in Pass 1, the same turn takes ``on_failure``, and nothing starts (no
-   thread, no ``run/*`` event, no ``handle`` or ``deadline`` in the record, no executable run);
-2. a role on a call state is refused at ``API`` construction when a declared target resolves as a
-   pattern, and never reaches the reply the call state speaks itself (``role_for`` stays ``None``);
-3. no approval grant crosses: a forged ``_approval_granted`` in the parent's context reaches no
-   run, because no run exists, and a forged ``delegated`` record or a forged frame request on a
-   role state starts and pushes nothing (``failed/unknown_target`` and ``failed/push_failed``);
-4. the removed API is gone (``RunHost``, ``ExecutableTargets``, ``resolve_delegated``, the
-   ``DelegatedTarget`` and launcher types), ``run/start`` and ``run/end`` stay DECLARED event types
-   that no ``call`` state writes (a resumable executable run produces them again since plan
-   9ee64bbc step 7, D-024), and an unrelated tool still runs in place under ``call``;
-5. ``role_digest`` (the one-way digest of a role in ``executable/resolve``) keeps its shape.
-"""
+"""Delegated mode is removed: a ``call`` to a pattern is refused."""
 
 from __future__ import annotations
 
@@ -169,8 +148,9 @@ class TestACallToACodeBackedTargetIsRefused:
         self, tmp_path
     ) -> None:
         """Not judged at construction (nothing resolved then). Pass 1 no longer refuses a role on
-        a frame (role frames, plan b437dce8 step 12): the frame is pushed under the role and the
-        call ends with the child's own outcome, not ``push_failed``."""
+        a frame (role frames): the frame is pushed under the role and the
+        call ends with the child's own outcome, not ``push_failed``.
+        """
         registry = ExecutableRegistry()
         config = _call(target=_FRAME, inputs=["topic"], returns={"answer": "result"})
         _Stub.ran.clear()
@@ -286,8 +266,9 @@ class TestTheRemovedApiIsGone:
         assert ExecutableRegistry.non_frame_kind  # the replacement names a refused kind
 
     def test_the_run_event_types_stay_declared_and_no_call_writes_them(self) -> None:
-        """Rewritten by plan 9ee64bbc step 7 (D-024): the pair is produced again, by a resumable
-        executable run into its own root log, never by a ``call`` state (the row above)."""
+        """Rewritten by plan 9ee64bbc step 7: the pair is produced again, by a resumable
+        executable run into its own root log, never by a ``call`` state (the row above).
+        """
         assert EventType("run/start") is EventType.RUN_START
         assert EventType("run/end") is EventType.RUN_END
 

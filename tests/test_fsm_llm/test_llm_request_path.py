@@ -1,5 +1,6 @@
 """One LLM request path: the classifier sends through ``fsm_llm.llm`` and no
-provider request carries an empty user turn (plan 07ad3f8c, step 3)."""
+provider request carries an empty user turn.
+"""
 
 from __future__ import annotations
 
@@ -241,9 +242,10 @@ class TestClassifierUsesTheLLMLayer:
             Classifier(_schema(), model="gpt-4o").classify("hi")
 
     def test_malformed_shape_is_a_classification_error(self):
-        """The LLM layer reads the reply (plan 944e2692 D-002): an unreadable
+        """The LLM layer reads the reply: an unreadable
         shape is its ``LLMResponseError``, which the classifier reports as a
-        ``ClassificationError`` (soft-fail tuple), never a bare AttributeError."""
+        ``ClassificationError`` (soft-fail tuple), never a bare AttributeError.
+        """
         response = MagicMock()
         response.choices = [object()]  # a choice without .message
         with (
@@ -259,7 +261,8 @@ class TestClassifierUsesTheLLMLayer:
 
 class TestNeverAnEmptyUserTurn:
     """``None`` (no user message) and an empty string (an empty user message)
-    are different provider turns (07ad3f8c/D-044)."""
+    are different provider turns (07ad3f8c/D-044).
+    """
 
     def test_the_placeholder_is_not_an_instruction(self):
         placeholder = constants.EMPTY_USER_MESSAGE_TURN

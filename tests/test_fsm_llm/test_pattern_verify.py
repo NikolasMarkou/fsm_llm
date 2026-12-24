@@ -1,12 +1,4 @@
-"""The load sequence of a ``pattern`` executable: V2 on instances, V3, V4 and V7 (plan a555dcfe D-012).
-
-A pattern is a template, so V2 judges the FSM it would run with every default and with every
-variant applied; V3 resolves the names it requires, refuses a handler name and holds the ``hitl``
-capability and a ``call`` state that sets ``approval_required`` equal; V4 keeps free text out of instruction text
-except through a declared ``{{variable}}``; V7 refuses, for a document a model wrote, every field
-that binds code or reaches the driver, whatever the document claims. These rows guard the HITL
-census rule and the fail-closed rule of V7 (D6).
-"""
+"""The load sequence of a ``pattern`` executable: V2 on instances, V3, V4 and V7."""
 
 from __future__ import annotations
 
@@ -480,9 +472,10 @@ class TestV7RefusesWhatBindsCode:
         )
 
     def test_roles_in_a_template_and_in_its_instances_are_refused_for_a_model(self):
-        """Roles per phase (plan 32019baf step 5): the FSM template of a pattern goes through
+        """Roles per phase: the FSM template of a pattern goes through
         the same V7 body check as an `fsm` body, so a roles table or a state role is refused
-        once per place that is read (the template and each built instance, deduplicated)."""
+        once per place that is read (the template and each built instance, deduplicated).
+        """
         doc = _plain_doc()
         fsm = doc["body"]["fsm"]
         fsm["roles"] = {"r": {"persona": "x"}}
@@ -587,7 +580,8 @@ class TestTheValidatorIsNeverStricterThanTheLoader:
 
 class TestNoRouteBuildsAnExecutableFromAPatternWithoutAnAdapter:
     """Step 6 pinned "no registry serves a pattern yet"; since plan a555dcfe step 9 the agents
-    package registers the ``pattern`` kind, so the fail-closed row asks a registry with none."""
+    package registers the ``pattern`` kind, so the fail-closed row asks a registry with none.
+    """
 
     def test_a_registry_with_no_adapter_for_the_kind_refuses_the_document(self):
         from fsm_llm.core.names import NameRegistry

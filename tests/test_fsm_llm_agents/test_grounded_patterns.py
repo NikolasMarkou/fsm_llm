@@ -416,7 +416,8 @@ _REACT_FACTS: dict[str, tuple[object, str]] = {
 class TestSuccessContract:
     """``success`` means the run reached its goal; ``stop_reason`` says why it
     ended. A forced stop or forced pass still ships its answer but reports
-    ``success=False`` (c1d5bfbc D-022 forbids raising, not reporting)."""
+    ``success=False`` (c1d5bfbc D-022 forbids raising, not reporting).
+    """
 
     def test_evalopt_forced_pass_at_max_refinements_reports_failure(self):
         agent = Agent(
@@ -508,7 +509,8 @@ def _field_requests(llm: PromptGroundedLLM, name: str) -> list:
 class TestReactLoop:
     """Step 15: the ReAct loop extracts grounded typed fields each think turn,
     ``max_iterations`` counts think turns, no tool runs after the forced stop,
-    and executor/HITL feedback reaches the next think turn."""
+    and executor/HITL feedback reaches the next think turn.
+    """
 
     def _agent(self, llm, runs, max_iterations=6, **kwargs):
         return Agent(
@@ -627,7 +629,8 @@ _REFLEXION_FACTS: dict[str, tuple[object, str]] = {
 class TestReflexionLoop:
     """Step 17 (REACT-01/02): each episode records its own grounded
     reflection, the removed ``evaluation_fn`` is refused, and evaluate/reflect are
-    silent intermediate states."""
+    silent intermediate states.
+    """
 
     def _agent(self, llm, runs, **kwargs):
         return Agent(
@@ -647,7 +650,7 @@ class TestReflexionLoop:
 
     def test_the_evaluation_function_is_refused_and_the_model_evaluates(self):
         # REACT-02 pinned an ``evaluation_fn`` that ran even when extraction returned nothing. The
-        # callable was removed (plan b6b24aef D-002: a graph holds no callable), so the keyword is
+        # callable was removed (a graph holds no callable), so the keyword is
         # refused by name and the self-evaluation is the model's own ``evaluate`` state.
         with pytest.raises(TypeError, match="evaluation_fn"):
             self._agent(PromptGroundedLLM(), [], evaluation_fn=lambda ctx: None)
@@ -719,7 +722,8 @@ class TestPlanExecuteLoop:
     """Step 18 (PAT-01/02): a failed tool step routes to ``replan``, whose new
     typed plan replaces the old one; ``max_replans`` allows exactly N replans;
     a non-list plan never iterates per character; the intermediate states are
-    silent and typed."""
+    silent and typed.
+    """
 
     def _agent(self, llm, registry, **kwargs):
         return Agent(
@@ -818,7 +822,8 @@ def _chain_derived() -> dict[str, object]:
 
 class TestPromptChainLoop:
     """Step 20 (PAT-06): each step extracts a fresh grounded result that is
-    appended to ``chain_results``, and a failed gate stops the chain."""
+    appended to ``chain_results``, and a failed gate stops the chain.
+    """
 
     def _run(self, gates: dict[int, object] | None = None):
         from fsm_llm.agents import ChainStep
@@ -906,7 +911,8 @@ def _maker_checker_derived() -> dict[str, object]:
 class TestEvaluatorOptimizerLoop:
     """Step 20 (PAT-11): generate/refine extract a typed ``generated_output``
     whose refine prompt shows the evaluator's feedback, and only ``output``
-    speaks."""
+    speaks.
+    """
 
     def _run(self):
         from fsm_llm.agents.definitions import EvaluationResult
@@ -985,7 +991,8 @@ def _lookup_step(plan_id: object, query: str) -> dict:
 
 class TestREWOOOutcome:
     """Step 21 (PAT-09): success needs one successful evidence entry, plan ids
-    normalise to ``E<n>``, and only ``solve`` speaks."""
+    normalise to ``E<n>``, and only ``solve`` speaks.
+    """
 
     def test_all_tools_failing_is_no_result(self):
         result, calls, _ = _rewoo_run([_lookup_step(1, "capital")], fail=True)

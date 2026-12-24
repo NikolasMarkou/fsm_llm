@@ -1,16 +1,5 @@
 """A cancel at EVERY lane hop of a logged async turn (plan 3f4530d3 step 8b, decisions D-015
-and D-016, roadmap row 1.18).
-
-A hop is one ``Lanes.lane_call`` of the engine: the first writer open and ``turn/start``, every
-model request and reply, the extraction blob, ``turn/end``. A clean run counts them (N); for each
-k in 1..N the lane job of the k-th hop is PARKED on an ``Event``, the turn task is cancelled while
-it waits there, and the job is then released. The rows assert what the cancel left: the state of
-the conversation, the log (a rolled-back turn, no request without its end, ``turn/end`` after
-``turn/start``), the gate, a working second turn and that the orphan job RAN after the cancel.
-The last hop (``turn/end`` of a committed turn) raises the cancel too: the turn stays committed and
-the caller gets no reply (D-019; D-016 absorbed it, and the cancel was then lost for the rest of a
-run).
-Nothing reads a clock: a wait on a thread is an ``Event`` with a cap that only ends a hang.
+and D-016).
 """
 
 from __future__ import annotations
@@ -155,7 +144,8 @@ class TestTheSweepOfTheHops:
         """Kills: a hop with no cancel arm (a request with no ``provider/error``), a lane job
         cancelled with its await (the orphan never ran), a ``turn/end`` that is not queued
         behind ``turn/start``, a gate that stays held, a rollback that misses an orphan write,
-        and an end hop that absorbs the cancel (D-019)."""
+        and an end hop that absorbs the cancel.
+        """
         message = _SCENARIOS["plain"].turns[0]
         n, expected = await _turn_hops(tmp_path)
         assert n >= 8, n  # begin, requests, replies, the extraction blob, end
@@ -534,7 +524,8 @@ class TestASecondCancel:
         job, queued behind the parked one. A SECOND cancel ends the task at once (it never waits
         on a disk), the gate is free, and the job still writes ``turn/end`` when released.
         Kills: an end write shielded from the caller, one that swallows a cancel on the error
-        path (D-016), a ``release`` that runs before the job."""
+        path, a ``release`` that runs before the job.
+        """
         hops = Hops()
         with hops.installed():
             api, _, cid = await _prepare("plain", 0, tmp_path / "log")
@@ -567,7 +558,8 @@ class TestACancelOnTheEndWriteOfAFailedTurn:
     ) -> None:
         """Pass 2 fails, so the turn ends with an error; a cancel that lands on its ``turn/end``
         write is the caller's request to stop and propagates (D-016 swallows it only for a turn
-        that ended WITHOUT an error). Kills: a swallow on the error path."""
+        that ended WITHOUT an error). Kills: a swallow on the error path.
+        """
         message = _SCENARIOS["pass2_failure"].turns[0]
         hops = Hops()
         with hops.installed():
@@ -618,7 +610,8 @@ class TestATurnThatNeverStarted:
 class TestAnEndedLoggedConversationHoldsNoWriter:
     """Review 1 of plan 3f4530d3: ``end_conversation`` and ``close`` return with no writer, file
     or lock left, so the next step of the same caller (``resume``, a new ``EventLog`` on the
-    directory) never meets it."""
+    directory) never meets it.
+    """
 
     async def test_resume_right_after_an_async_end_conversation_works(
         self, tmp_path: Path
@@ -717,7 +710,8 @@ class TestACancelOnTheEndWriteOfACommittedTurn:
     """Review 2 of plan 3f4530d3 (D-019 supersedes D-016): a cancel that lands on the ``turn/end``
     write of a committed turn is raised, never absorbed. The probe was a chain of silent states
     under ``arun_until_terminal``: the run took six more steps after the cancel, ``cancelling()``
-    stayed 1, and a ``TaskGroup`` or ``timeout`` around it never saw its cancel."""
+    stayed 1, and a ``TaskGroup`` or ``timeout`` around it never saw its cancel.
+    """
 
     async def test_a_cancel_on_the_second_end_write_stops_the_run_loop_at_once(
         self, tmp_path: Path
@@ -871,7 +865,7 @@ class TestACloseWithJobsStillQueued:
 
 
 # ----------------------------------------------------------------------------------------------
-# Plan 77e5fef9 step 5 (S2a, D-007): the joined reply of a streamed turn is a deferred lane job
+# Plan 77e5fef9 step 5 (S2a): the joined reply of a streamed turn is a deferred lane job
 # ----------------------------------------------------------------------------------------------
 
 #: the lane hops of one streamed turn of the chat FSM (the greeting excluded): turn/start, the
@@ -944,7 +938,8 @@ class TestTheHopsOfAStreamedTurn:
 class TestAStreamedReplyKeepsItsEnd:
     """Every ``llm/request`` of a stream has an end after a drain, however the stream ended,
     sync twin and async: finished, ``aclose``, a cancelled consumer, ``athrow(CancelledError)``,
-    a consumer that breaks, a provider error. The flags are the base's (D-007 e)."""
+    a consumer that breaks, a provider error. The flags are the base's (D-007 e).
+    """
 
     @staticmethod
     def _stream_rows(api: API) -> list[tuple[str, bool | None]]:
@@ -994,7 +989,8 @@ class TestTheNextCallSeesTheReply:
         self, tmp_path: Path
     ) -> None:
         """Kills (M28): a ``release`` that does not queue behind the reply job (the writer is
-        gone before the line, or the lock is still held: the 30-of-30 failure of plan 3f4530d3)."""
+        gone before the line, or the lock is still held: the 30-of-30 failure of plan 3f4530d3).
+        """
         for n in range(30):
             api, _, cid = await _stream_logged(tmp_path / f"log{n}")
             await _collect(api.aconverse_stream("hi", cid))
@@ -1037,8 +1033,9 @@ def _kinds(api: API, cid: str, prefix: str = "") -> list[str]:
 
 
 class TestTheHopsOfAnAsyncPush:
-    """Plan 77e5fef9 step 6 (S2b, D-008): ``stack/push`` is deferred, never awaited, so
-    ``apush_fsm`` has the hops it had (D-020 of plan baa37f40: no await after the frame append)."""
+    """Plan 77e5fef9 step 6 (S2b): ``stack/push`` is deferred, never awaited, so
+    ``apush_fsm`` has the hops it had (D-020 of plan baa37f40: no await after the frame append).
+    """
 
     async def test_a_push_has_the_hops_it_had_before_the_deferral(
         self, tmp_path: Path

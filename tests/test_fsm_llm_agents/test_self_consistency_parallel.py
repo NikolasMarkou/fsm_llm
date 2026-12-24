@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm.agents import Agent
-from fsm_llm.core.definitions import AgentError
 from fsm_llm.testing import PromptGroundedLLM
 
 _TAKE = "fsm_llm.agents.pattern_primitives.take_sample"
@@ -42,13 +41,17 @@ class TestParallelSelfConsistency:
         assert all(s == "ok" for s in result.outputs["samples"])
         assert len(result.outputs["samples"]) < 5
 
-    def test_every_sample_failing_is_an_agent_error(self, monkeypatch):
+    def test_every_sample_failing_is_a_failed_run(self, monkeypatch):
         def fake(context, **_kw):
             raise RuntimeError("boom")
 
         monkeypatch.setattr(_TAKE, fake)
-        with pytest.raises(AgentError, match="All samples failed"):
-            _make_agent(3, 3).run("q")
+        result = _make_agent(3, 3).run("q")
+        assert (result.status.value, result.detail["stop_reason"]) == (
+            "failed",
+            "no_result",
+        )
+        assert result.outputs["call_result"]["reason"] == "unexpected_error"
 
 
 class TestParallelContextAndBudget:

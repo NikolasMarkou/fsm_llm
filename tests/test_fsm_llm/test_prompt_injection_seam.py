@@ -293,15 +293,7 @@ class TestFrameworkWrapperTagsCannotBeSmuggled:
 
 
 class TestWhitespaceOpenerTagsCannotBypassTheAllowlist:
-    """D-024: `< task>` and `<\\ntask>` slipped past the allowlist entirely.
-
-    ``_TAG_PATTERN`` required a letter IMMEDIATELY after ``<``, so any opener
-    with whitespace in it was not a "tag" as far as the sanitizer was concerned
-    and reached the prompt verbatim. The newline form was worse than a simple
-    miss: escaping ran BEFORE the newline strip, so ``<\\ntask>`` survived the
-    sub and was then rewritten into a live ``< task>`` by the strip itself --
-    the sanitizer manufacturing the payload it exists to neutralise.
-    """
+    """D-024: `< task>` and `<\\ntask>` slipped past the allowlist entirely."""
 
     @pytest.mark.parametrize(
         ("sample", "expected"),
@@ -318,17 +310,7 @@ class TestWhitespaceOpenerTagsCannotBypassTheAllowlist:
         ids=["comparison-chain", "python-conditional"],
     )
     def test_prose_between_angle_brackets_IS_escaped(self, sample, expected):
-        """The honest statement of the allowlist's cost, asserted rather than implied.
-
-        D-017 accepted prose-with-angle-brackets damage as the price of an
-        allow-list, and D-024's widening enlarged that class: any ``< word >``
-        whose word is not ``b`` or ``i`` is now escaped. This is a REAL
-        false positive on legitimate text and it is ACCEPTED, not fixed. It is
-        pinned here so the cost is visible in the test suite instead of being
-        discovered later and mistaken for a regression. If a future change
-        bounds the pattern to reduce this, these expectations change
-        deliberately -- do not delete the test.
-        """
+        """The honest statement of the allowlist's cost, asserted rather than implied."""
         assert BasePromptBuilder()._sanitize_text_for_prompt(sample) == expected
 
 
@@ -441,7 +423,8 @@ def _sanitize(text: str) -> str:
 class TestNestedClosingTagIsEscaped:
     def test_padded_closing_tag_is_escaped(self):
         """GUARD: a closer padded past 256 characters must not become a bypass
-        (the reason a bounded-only tail is wrong, D-047)."""
+        (the reason a bounded-only tail is wrong).
+        """
         out = _sanitize("</task" + "x" * 300 + ">")
         assert "</task" not in out
         assert "&lt;/task" in out

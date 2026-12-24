@@ -1,11 +1,5 @@
-"""The native function-calling graph (plan 944e2692 step 15, D-009; handler-free since plan
+"""The native function-calling graph (handler-free since plan
 86494fb1 step 5).
-
-``tests.pattern_fsms.build_native_fc_fsm`` (the file over ``native_fc_options``) is the graph of ``native_fc agent``: ``call_model`` (llm
-state with tools), ``run_tools`` (a ``call`` state applying a private primitive of
-``native_fc_turns``), optional ``force_final``/``run_forced`` and ``repair``/``check_repair``,
-``conclude``. ``_run`` drives it on a bare ``API`` with the agent's own context and primitives;
-the request bytes are pinned by ``test_native_fc_golden.py`` through the agent.
 """
 
 from __future__ import annotations
@@ -156,7 +150,7 @@ _SHAPES = [
 class TestDefinition:
     def test_no_state_can_block(self, subtests) -> None:
         """A model turn leaves unconditionally; a call state's last edge reads only the
-        call status, and a failed call goes to ``conclude``."""
+        call status, and a failed call goes to ``conclude``, which always leaves for an outcome."""
         for param_set in _SHAPES:
             (options,) = param_set.values
             with subtests.test(msg=param_set.id, options=options):
@@ -167,7 +161,7 @@ class TestDefinition:
                     last = max(
                         state["transitions"], key=lambda t: t.get("priority", 100)
                     )
-                    if "llm" in state:
+                    if "llm" in state or state["id"] == _S.CONCLUDE:
                         assert not last.get("conditions"), state["id"]
                         continue
                     assert state["call"]["on_failure"] == _S.CONCLUDE

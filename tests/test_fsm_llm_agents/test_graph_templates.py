@@ -1,4 +1,4 @@
-"""The react and reflexion graph templates over tools of other shapes (plan b6b24aef, step 2, D-001, D-005).
+"""The react and reflexion graph templates over tools of other shapes.
 
 ``test_graph_pattern_bytes.py`` pins the 16 rows of the shipped ``search`` and ``calc`` (one string
 parameter each) against the handler path. These rows run the same documents on a registry the corpus never
@@ -320,7 +320,8 @@ class TestToolsOfAnyNameAndNumber:
 
 class TestTheRefusalRecordFollowsTheCall:
     """D-013 of plan 86494fb1: ``refused_actions`` says "was not performed", so it never names a call
-    (the same tool with the same arguments) that ran, before or after the refusal."""
+    (the same tool with the same arguments) that ran, before or after the refusal.
+    """
 
     _ARGS: ClassVar[dict[str, Any]] = {"amount": 5, "unit": "km"}
     _RECORD = (

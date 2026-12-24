@@ -1,12 +1,4 @@
-"""``create_agent`` through the registry (plan a555dcfe step 19, D-030; roadmap E4.1 and E4.3).
-
-A pattern file held by an ``ExecutableRegistry`` is built by ``create_agent(id, registry=)`` as a
-``Agent``; a built-in id (``PATTERN_ORDER``, the one id list, ``reasoning_react`` and ``meta_builder``)
-builds its class by one rule and never consults the registry (no class table, no private
-``_PATTERNS`` anywhere in src).
-The fail-closed rules are those of ``Agent`` (census D1) and are asserted here through the
-public entry. The directory part (shadowing, the shared loader) is step 20.
-"""
+"""``create_agent`` through the registry (roadmap E4.1 and E4.3)."""
 
 from __future__ import annotations
 
@@ -265,7 +257,7 @@ class TestOneClassTable:
 
 
 class TestTheSharedDirectoryHelper:
-    """Plan a555dcfe step 20 (D-031): one loader for ``--executables DIR`` (built-ins first)."""
+    """Plan a555dcfe step 20: one loader for ``--executables DIR`` (built-ins first)."""
 
     @staticmethod
     def _load(directory: Path):
@@ -318,7 +310,8 @@ class TestTheSharedDirectoryHelper:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ):
         """Review of plan 659c07c3 (probe1): ``create_agent`` strips and lowercases a built-in id,
-        so a file ``React`` was listed and drawn from the file and built as the built-in."""
+        so a file ``React`` was listed and drawn from the file and built as the built-in.
+        """
         self._put(tmp_path, "React.json", _loop_doc("React"))
 
         registry = self._load(tmp_path)

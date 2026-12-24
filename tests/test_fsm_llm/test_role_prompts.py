@@ -1,14 +1,4 @@
-"""The persona and instructions of a role in the reply prompt (plan 32019baf, step 11).
-
-A conversation state whose role sets ``persona`` or ``instructions`` has a ``<role>`` section in
-its Pass 2 prompt (reply, stream and greeting), placed right AFTER ``<final_state_context>`` and
-sanitized exactly as ``<persona>`` is; the FSM ``<persona>`` section stays where it was. The
-section is Pass-2 only (the extraction and classification prompts stay role-free, as they are
-persona-free, D-047 of plan 8a03483a), and a role that sets neither text (a model or a scope
-only) and a state with no role add no byte: ``TestNoRoleBytesAreUnchanged`` of
-``test_role_overlay.py`` is the differential guard of that. A pushed child reads ITS OWN roles
-table. The planted-mutant proofs are in the step log.
-"""
+"""The persona and instructions of a role in the reply prompt."""
 
 from __future__ import annotations
 

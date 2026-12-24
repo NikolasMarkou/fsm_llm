@@ -1,4 +1,4 @@
-"""The executable envelope, its two identities and its shipped schema (plan ace7a8c8, C7).
+"""The executable envelope, its two identities and its shipped schema (C7).
 
 Every full-FSM built-in of the corpus is wrapped (``tests.executables_corpus.wrap``) and must
 parse, round-trip and keep its FSM identity; the rest are the refusals of the format, the
@@ -228,7 +228,7 @@ class TestPerKindRefusals:
 
 
 # The identity of a document must not depend on the stack or the serializer depth guard of the
-# platform (plan ace7a8c8 D-056: Windows refused a 150-level metadata that Linux dumped).
+# platform (Windows refused a 150-level metadata that Linux dumped).
 _SMALL_STACK_SCRIPT = """
 import json, sys, threading
 from fsm_llm.core.definitions import executable as ex

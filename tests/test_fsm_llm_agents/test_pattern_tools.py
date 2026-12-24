@@ -1,9 +1,4 @@
-"""``tool_options``: the ``tools`` option of a graph pattern (plan b6b24aef, step 2, D-005).
-
-The function reads a ``ToolRegistry`` once and says, for each tool, which parameters the generated
-``call`` state passes and from where. These rows pin that reading and every refusal, on registries built
-with explicit schemas (the shapes agents really register).
-"""
+"""``tool_options``: the ``tools`` option of a graph pattern."""
 
 from __future__ import annotations
 

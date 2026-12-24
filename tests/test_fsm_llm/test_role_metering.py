@@ -1,4 +1,4 @@
-"""Metering of role connections (plan 32019baf, step 13).
+"""Metering of role connections.
 
 A role that names a model is served by a connection of the host's ``RoleCatalog``: a second
 interface with its own meter. Two readers must see it and one must not:

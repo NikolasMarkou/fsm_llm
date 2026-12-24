@@ -1,10 +1,5 @@
 """A pattern body that is a template: the expander wired into instantiation, V2 to V4 and V7
 (One Graph plan b6b24aef, step 1).
-
-A ``pattern`` envelope whose ``body.fsm`` carries a ``template`` header is expanded at
-instantiation, AFTER the variants and the text variables are filled (the order is fixed and
-tested), over the options the pattern resolved. Its instance identity is the digest of the
-EXPANDED definition. The built-in table below pins the two identities of every shipped file.
 """
 
 from __future__ import annotations

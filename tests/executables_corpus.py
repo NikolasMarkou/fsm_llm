@@ -1,20 +1,4 @@
-"""The case table of every built-in FSM and its text fixtures (plan ace7a8c8, F1.2).
-
-``CASES`` is the table of ``test_fsm_definitions_golden.py``, hoisted so the
-executable-format work can import it: one argument set per agent builder, and
-whether the result is a full FSM or a fragment. ``fsm_cases()`` adds every
-reasoning FSM and keeps the full FSMs; each has a text fixture under
-``tests/fixtures/executables/`` in INSERTION order (``indent=2``,
-``ensure_ascii=True``, one final newline), so a failure shows a diff where the
-hash goldens (``sort_keys=True``) cannot see state order. ``index.json`` holds
-``sha256`` (the golden recipe), ``fsm_id`` and ``digest64`` per case. Excluded:
-``SemanticToolRegistry`` retrieval (an embedding model, not reproducible).
-``wrap(case)`` puts a case in its executable envelope (plan ace7a8c8, C7); ``--write`` also
-writes the shipped JSON Schema of the envelope. Regenerate with
-``python -m tests.executables_corpus --write`` and review the diff. The same command writes the
-request-byte golden of the pattern runs (``tests/pattern_runs.py``) and the graph
-twins' own request-byte golden (``pattern_graph_request_bytes.json``).
-"""
+"""The case table of every built-in FSM and its text fixtures (F1.2)."""
 
 from __future__ import annotations
 
@@ -48,7 +32,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "executables"
 INDEX_PATH = FIXTURES / "index.json"
 #: The requests each pattern sends to a scripted model (``tests/pattern_runs.py``).
 REQUEST_BYTES_PATH = FIXTURES / "pattern_request_bytes.json"
-#: The graph twins' own golden (plan 984b4c50, D-002): the requests each graph row sends to a scripted
+#: The graph twins' own golden: the requests each graph row sends to a scripted
 #: model. The handler-path goldens above are never rewritten to make a graph row pass.
 GRAPH_REQUEST_BYTES_PATH = FIXTURES / "pattern_graph_request_bytes.json"
 
@@ -116,7 +100,7 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         lambda: pf.build_plan_execute_fsm(_registry(*_TOOLS), _TASK),
         True,
     ),
-    # the handler react loop left with the handler library (plan 86494fb1 step 7): its seven FSMs are
+    # the handler react loop left with the handler library: its seven FSMs are
     # FROZEN data, each the committed text fixture itself, because other pins read them. Public
     # ``react`` and ``reflexion`` are graph templates (``pattern_graph_request_bytes.json``).
     **{
@@ -194,7 +178,7 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         ),
         True,
     ),
-    # parallel react (a graph template, plan e2f26d0e step 10.2)
+    # parallel react (a graph template)
     "parallel_react": (lambda: pf.build_parallel_react_fsm(_registry(*_TOOLS)), True),
     "parallel_react_schema_keys": (
         lambda: pf.build_parallel_react_fsm(

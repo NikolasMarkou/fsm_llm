@@ -1,11 +1,4 @@
-"""``RoleCatalog``, the host's objects behind role names (plan 32019baf, step 7).
-
-Connections (an interface, or a factory called once and lazily), the tool registry (the
-superset), approvals whose mode is derived from the object, the frozen ``facts()`` shape that
-``core.verify.roles`` will read duck-typed, the de-duplicated ``usage()`` and the import rules
-(``import fsm_llm`` and ``import fsm_llm.engine.roles`` load neither ``tools`` nor ``policy``).
-``API(roles=)`` (step 9) hands it to the rules of ``_require_roles``: ``test_role_wiring.py``.
-"""
+"""``RoleCatalog``, the host's objects behind role names."""
 
 from __future__ import annotations
 

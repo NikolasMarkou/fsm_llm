@@ -1,15 +1,4 @@
-"""The several-notice ``wait`` (plan b437dce8 step 6): ``notices`` and ``mode``.
-
-A ``wait`` state may list 1 to ``WAIT_MAX_NOTICES`` distinct notice names (``notices``, exactly
-one of it and ``notice``) and a ``mode`` (``any``, ``all`` the default, or ``{"count": n}``). The
-state takes, in arrival order, the FIRST matching notice of each name until the mode is met: a
-``running`` record whose ``value`` lists the ``{notice, payload}`` arrivals so far, then the ``ok``
-record with the whole list as ``value`` (the ``returns`` get it whole). One ``notice/deliver`` per
-send, written after the record. ``matches`` is the one rule of which wait takes which notice, so
-the ``Runner`` reads the list too. Every row runs the real core with scripted doubles and names the
-mutant it kills; each fails on the parent commit, where the field does not exist. The crash sweep
-of a two-notice wait is in ``test_notices.py``; the model-origin rows in ``test_policy.py``.
-"""
+"""The several-notice ``wait``: ``notices`` and ``mode``."""
 
 from __future__ import annotations
 

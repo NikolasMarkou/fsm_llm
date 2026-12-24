@@ -1,10 +1,4 @@
-"""The optional ``State.call`` field (``CallStateConfig``, ``CallChoose``): the load rules.
-
-Plan baa37f40, step 7 (K1.1, D-015, roadmap E3.1). Core only LOADS a call state: its models, the
-State rules (no extraction, an edge for the failure), the loader's cross-state edge rule (the one
-body of ``kind_call.check_result_edges``) and the version tier. The executor is step 11 and the
-verifier hooks are step 8. Offline: no model, no network.
-"""
+"""The optional ``State.call`` field (``CallStateConfig``, ``CallChoose``): the load rules."""
 
 from __future__ import annotations
 
@@ -525,7 +519,7 @@ class TestTheFailureEdgeMustExist:
 
 
 class TestTheFailureEdgeMustWin:
-    """Plan 8525c797 step 3 (D-004), end to end through the loader."""
+    """Plan 8525c797 step 3, end to end through the loader."""
 
     @staticmethod
     def _rival(priority: int) -> dict[str, Any]:

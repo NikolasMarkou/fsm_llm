@@ -1,4 +1,4 @@
-"""The engine side of the event log, part 1 (plan 21e6f00d step 7): the opt-in
+"""The engine side of the event log, part 1: the opt-in
 ``API(event_log=...)``, the turn boundary (``turn/start`` and ``turn/end`` written by the manager,
 four outcomes), the default log in memory and the lock order.
 
@@ -101,7 +101,8 @@ def _types(log: EventLog, cid: str) -> list[str]:
 
 def _boundary(log: EventLog, cid: str) -> list[str]:
     """The turn boundary of a conversation: the state-carrying types only (the producers of
-    plan step 8 write executor, transition and model-call events between them)."""
+    plan step 8 write executor, transition and model-call events between them).
+    """
     return [t for t in _types(log, cid) if t in (RECORD, START, END)]
 
 
@@ -289,7 +290,7 @@ class TestTurnBoundary:
 
 
 class TestStateBlob:
-    """``state_blob`` carries internal keys only through the definition's own allow-list (D-009)."""
+    """``state_blob`` carries internal keys only through the definition's own allow-list."""
 
     def test_only_the_declared_transcript_keys_travel(self, log: EventLog):
         from fsm_llm.engine.events import declared_internal_keys, state_blob
@@ -517,7 +518,7 @@ def _streamed_provider(**kwargs: Any) -> Any:
 
 
 class TestAStreamThroughTheEngine:
-    """D3 and D5 (plan 52ce5464, runtime audit 1.2, M1 and 2.4): what a streamed Pass 2 writes."""
+    """D3 and D5 (runtime audit 1.2, M1 and 2.4): what a streamed Pass 2 writes."""
 
     def test_an_eager_wrapper_around_a_real_interface_logs_one_request(
         self, log: EventLog

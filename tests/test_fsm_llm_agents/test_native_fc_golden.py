@@ -1,20 +1,9 @@
 """Golden provider requests of ``native_fc agent``.
 
-The native tool-calling path is measured-good (agents-react B0 37/38 at 2.39
-calls), and its request bytes decide that: the system
-message placement alone moved a 4B worker from 0/5 to 4/5 writes (D-021 of plan
-bf7ffe24). Plan 944e2692 rebuilds this agent as an FSM run by core (D-009); this
-module pins every model-visible key of every request it sends, captured at
-e1f63a9, so the rebuild is proven to send the same requests.
-
 The recording stub replaces BOTH ``litellm.completion`` (today's call site) and
 ``fsm_llm.llm.providers.litellm.completion`` (core's one binding, where the rebuilt agent sends),
 so the test survives the move unchanged. Only the transport keys in
 ``_TRANSPORT_KEYS`` are left out of the comparison: they never reach the model.
-
-Do NOT regenerate the fixture to make a failure go away: a difference in any
-other key is STOP IF 1 of plan 944e2692 (the rebuilt path sends different
-bytes).
 """
 
 from __future__ import annotations
@@ -34,7 +23,7 @@ from tests.agent_reads import tool_calls
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "native_fc_golden_requests.json"
 
-#: Keys that configure the transport, not the model's input (D-009).
+#: Keys that configure the transport, not the model's input.
 _TRANSPORT_KEYS = frozenset({"timeout", "max_retries", "api_key", "api_base"})
 
 #: Both completion bindings the stub replaces (today's and core's).
@@ -207,7 +196,7 @@ def _scenario_specs() -> dict[str, dict[str, Any]]:
             "system_policy": "Answer in one sentence. Never guess a temperature.",
             "script": lambda: [_calls(_PARIS), _final("It is sunny in Paris.")],
         },
-        # Added in step 18.2 (review round 1, D-029), captured at e1f63a9 like
+        # Added in step 18.2 (review round 1), captured at e1f63a9 like
         # the scenarios above: a forced tool plus output schema, the
         # iteration limit (alone and with both post-loop turns), a malformed
         # turn and a provider error.
@@ -287,8 +276,9 @@ def _shown(value: Any) -> Any:
 def _run_scenario(name: str, mp: pytest.MonkeyPatch) -> dict[str, Any]:
     """Run scenario *name* (``base/model``) through ``Agent("native_fc")`` (plan f2de25c6 steps 4.2 and 7.1) and
     return its requests and outcome: the same requests and outcome as the golden, except a provider outage, which
-    ``Agent`` returns as the value ``failed/<reason>`` where the class raised (D-004): the outcome of that scenario
-    is then ``{"value": "<status>/<reason>"}``."""
+    ``Agent`` returns as the value ``failed/<reason>`` where the class raised: the outcome of that scenario
+    is then ``{"value": "<status>/<reason>"}``.
+    """
     base, label = name.split("/")
     spec = _scenario_specs()[base]
     script: Callable[[], list[ModelResponse | Exception]] = spec["script"]

@@ -1,9 +1,4 @@
-"""A stand-in clock for tests whose subject reads the wall clock (plan d7719b03 step 11.4).
-
-Lives beside ``tests/conftest.py``, which re-exports ``EveryReadLater`` (import it as
-``from tests.conftest import EveryReadLater``): ``conftest.py`` defines no class of its
-own (``test_doubles.py`` pins that).
-"""
+"""A stand-in clock for tests whose subject reads the wall clock."""
 
 from __future__ import annotations
 

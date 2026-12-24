@@ -1,14 +1,4 @@
-"""Tests for native_fc agent (provider-native tool calling).
-
-The agent is an FSM run by core (plan 944e2692 step 16, D-009, D-028): every
-model turn is a core completion state. The loop tests inject a scripted
-``LLMInterface`` through ``llm_interface=`` (the seam that replaced
-``complete_fn``); the argument-shape tests stub the one provider binding
-``fsm_llm.llm.providers.litellm.completion`` under the agent's own ``LiteLLMInterface``. The
-request rules (tools XOR response_format, Ollama preparation, seed, reply
-normalisation) are core's and tested in ``tests/test_fsm_llm/test_llm_complete.py``;
-the request bytes are pinned by ``test_native_fc_golden.py``.
-"""
+"""Tests for native_fc agent (provider-native tool calling)."""
 
 from __future__ import annotations
 
@@ -179,14 +169,15 @@ class TestMalformedToolCallDegrades:
 
 
 # ---------------------------------------------------------------------------
-# On core (plan 944e2692 step 16; RED on the parent commit ced9eb5)
+# On core (RED on the parent commit ced9eb5)
 # ---------------------------------------------------------------------------
 
 
 class TestRunsOnCore:
     def test_requests_carry_the_interface_timeout(self, monkeypatch):
-        """D-009: a native request now has core's per-call timeout (120 s by
-        default). Parent: no ``timeout`` key (no bound on a hung provider)."""
+        """A native request now has core's per-call timeout (120 s by
+        default). Parent: no ``timeout`` key (no bound on a hung provider).
+        """
         sent = _stub_provider(monkeypatch, _provider_reply("done"))
 
         Agent("native_fc", _registry(), model="mock/model").run("q")
@@ -195,7 +186,7 @@ class TestRunsOnCore:
 
 
 class TestSuccessSeam:
-    """D-028: the one seam honours a handler-recorded ``no_result``."""
+    """The one seam honours a handler-recorded ``no_result``."""
 
     def test_recorded_no_result_beats_a_traced_tool_call(self):
         """Parent: a run with a tool call read as ``(True, "answered")``."""

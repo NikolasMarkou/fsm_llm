@@ -1,10 +1,4 @@
-"""The event log format: the vocabulary, the safe encoder and the rules of the runtime layer.
-
-Plan 21e6f00d step 1. Everything here is about bytes and vocabulary, with no clock and no
-file: one event is one ASCII line ending in one newline, a hostile value cannot make the
-encoder or the decoder recurse, and a source scan keeps the banned file and JSON idioms out
-of ``src/fsm_llm/runtime`` (every module, including those later steps add).
-"""
+"""The event log format: the vocabulary, the safe encoder and the rules of the runtime layer."""
 
 from __future__ import annotations
 

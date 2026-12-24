@@ -1,13 +1,4 @@
-"""The file-backed ``reflexion`` (plan a555dcfe step 10, D-018; a graph since plan b6b24aef step 5).
-
-``reflexion agent`` is thin on ``Agent``: the loop is the ``reflexion`` variant of ``patterns/react.json``
-(``reflexion.json`` is a preset that takes it), a GRAPH template
-with no handler (step 5; the handler factories ``agents.reflexion_*`` were deleted at step 7). Census rows: D1 (the
-approval variant is the agent's choice and a flagged tool with nobody to approve it is refused at
-construction and at run start: the HITL files hold the rest, unedited), D4 (the seed of a run is a
-copy, nothing per run is kept), D5 (the FSM, the registration order and the request bytes are the
-builder's: the differential of step 10 is recorded in progress.md, the goldens hold the bytes).
-"""
+"""The file-backed ``reflexion`` (a graph since plan b6b24aef step 5)."""
 
 from __future__ import annotations
 

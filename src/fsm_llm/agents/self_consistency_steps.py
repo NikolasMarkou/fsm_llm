@@ -157,15 +157,15 @@ def tally(
         raise AgentError(
             "All samples failed", details={"num_samples": len(entries or [])}
         )
-    # A failing function, or one that returns something that is not text, ends the run as an
-    # AgentError like every other pattern's failure; None is "no answer".
+    # A failing function, or one that returns something that is not text, is a failed vote; None is "no answer".
     try:
         aggregated = (aggregate or majority_vote)(samples)
         if aggregated is not None and not isinstance(aggregated, str):
             raise TypeError(f"returned {type(aggregated).__name__}, not str")
     except Exception as error:
         raise AgentError(f"SelfConsistency aggregation_fn failed: {error}") from error
-    aggregated = aggregated or ""
+    # a blank answer is none: the document routes on the empty text
+    aggregated = aggregated if aggregated and aggregated.strip() else ""
     winner = vote_key(aggregated)
     votes = sum(1 for s in samples if winner and vote_key(s) == winner)
     return {

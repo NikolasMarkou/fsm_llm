@@ -1,4 +1,4 @@
-"""Approval inside the ``call`` form (plan 31d45e86, step 8, roadmap Phase 1.3b).
+"""Approval inside the ``call`` form (roadmap Phase 1.3b).
 
 The HITL boundary of the agents (a driver-only grant ``_approval_granted`` bound to one call, written
 between steps and checked by a handler) moves into the form: a ``call`` state whose target is a tool
@@ -6,34 +6,6 @@ that needs approval asks the host's approver after the turn committed, and the t
 that approver granted THAT call. These rows run on a BARE ``API`` with a primitive call state: no
 agent, no handler, no model beyond the scripted double. The old agent tests stay as they are (the
 old path lives until phase 2); each class here says which behaviour of them it carries over.
-
-Where each behaviour of the old suites went (old test file and class -> class here):
-
-- ``test_hitl_security``: ``TestForgedApprovalReact``, ``TestDriverGrant``, ``TestRefusalShape`` ->
-  ``TestTheApproverDecides`` and ``TestNothingForgesAGrant``; ``TestSwappedCallReact`` ->
-  ``TestTheGrantIsBoundToOneCall``; ``TestStrictBoolApproval`` -> ``TestOnlyAStrictYesIsAYes``;
-  ``TestDriverAsksOnlyAboutARealGatedTool`` -> ``TestNothingForgesAGrant`` (a forged flag asks
-  nothing) and ``TestOnlyTheGatedCallIsAsked``; ``TestDriverSeesRefusalContext`` ->
-  ``TestThePolicyDecidesAlone``; ``TestEmptyThenFilledCall`` -> ``TestTheGrantIsBoundToOneCall``
-  (the call that changed during the ask is asked again).
-- ``test_trust_boundary``: ``TestForgedDriverGrant`` and ``TestForgedRunOutputs`` ->
-  ``TestNothingForgesAGrant`` (a forged key, record, host write and seed never run the tool);
-  ``TestFlagDerivedApproval`` -> ``TestOnlyTheGatedCallIsAsked`` and ``TestTheApproverDecides``;
-  ``TestPolicyStillDecidesAlone`` -> ``TestThePolicyDecidesAlone``; ``TestSpentGrantAtHandlerLevel``
-  -> ``TestTheGrantIsBoundToOneCall`` (a spent grant, and the same call twice is asked twice);
-  ``TestTimedOutApprovedCallRunsOnce`` -> ``TestAGrantedToolRunsOnce``; ``TestNoHitlPatternsRefuseGatedTools``
-  and ``TestFlaggedToolsFailClosed`` -> ``TestNobodyToAskFailsClosed``.
-- ``test_hitl``: ``TestHumanInTheLoop`` (policy, callback, timeout as a denial, callback errors),
-  ``TestApprovalTimeoutCallbackErrors`` -> ``TestOnlyAStrictYesIsAYes`` and ``TestTheApproverFailsClosed``.
-- ``test_hitl_recovery`` and ``test_hitl_reason_recovery``: ``TestPolicyJudgesTheRecoveredCall``,
-  ``TestJudgedCallIsTheRunCall`` -> ``TestOneCallEverywhere`` (the policy, the human and the tool see
-  the SAME resolved inputs; a call form has no recovery: its inputs are declared expressions).
-- ``test_pattern_tool_refusal``: a flagged tool named by a file -> ``TestNobodyToAskFailsClosed`` (a
-  ``choose`` list holds one) and ``TestAModelWritesNoApproval`` (a model-origin graph never carries
-  a call state at all, and the direct ``Executable.run`` path of a tool refuses a flagged one).
-- ``test_call_delegated_roles_hitl``: the known limit "a cancel after approval still runs the tool"
-  does NOT hold for this path: ``TestACancelDuringTheAskStopsTheTool``.
-- ``test_event_log_approvals``: ``TestTheAskIsEvidence``.
 """
 
 from __future__ import annotations

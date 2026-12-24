@@ -1,13 +1,4 @@
-"""A Plan-and-Execute run with no tool reports what it did (plan 276ef57a, iteration 2, step 21).
-
-The cause, from the trace of a model-built ``plan_execute`` preset on a 9b: the run walked the whole
-pattern (plan, three steps, ``synthesize``) and wrote its answer, and ended ``failed/no_result``
-because every ``step_results`` entry carried ``success: false``: the flag was tied to a tool status
-and a run with no tool has none (and the false flags were read by the ``synthesize`` reply, which
-said the steps had failed). D-041: without a tool a step with a recorded result is the execution;
-with tools D-001 stands (a narrated step is not evidence), a step with no result and a run that said
-nothing stay ``failed``.
-"""
+"""A Plan-and-Execute run with no tool reports what it did (iteration 2, step 21)."""
 
 from __future__ import annotations
 

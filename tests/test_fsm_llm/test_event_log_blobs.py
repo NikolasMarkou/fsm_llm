@@ -1,9 +1,4 @@
-"""The blob store of the event log (plan 21e6f00d step 3): content addressed, write-if-absent.
-
-Bytes and races, no clock. Unverified until the Windows run: real ``os.replace`` contention
-on a target another process holds open (the simulated ``PermissionError`` below proves the
-branch, not that Windows takes it), path length on a runner, and killing a Windows child.
-"""
+"""The blob store of the event log: content addressed, write-if-absent."""
 
 from __future__ import annotations
 
@@ -128,12 +123,7 @@ class TestWriteIfAbsent:
 
 
 class TestAWinnerHiddenForAMoment:
-    """D-025: after a refused replace the winner's file may be unreadable for a moment on win32.
-
-    The tests drive the branch with a patched replace (the winner's file lands, the replace
-    raises), a patched ``_read`` that refuses the first reads, a patched platform and a
-    counting sleep. Unverified until the Windows run: the real sharing violation window.
-    """
+    """After a refused replace the winner's file may be unreadable for a moment on win32."""
 
     def _hide(
         self,

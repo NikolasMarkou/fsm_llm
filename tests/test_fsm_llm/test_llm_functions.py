@@ -1,11 +1,4 @@
-"""``llm.functions``: executable ids offered to the model as native tool calls (plan 2026-12-18
-D-007).
-
-A name resolves to a primitive (a tool: its parameter schema is used) or a frame (a graph, an
-agent, a pattern: its declared inputs become string parameters). Fail closed on a name that
-resolves to neither. This is the one turn kind the ``llm`` form allows beside ``tools``,
-``response_format_key`` and ``plain``.
-"""
+"""``llm.functions``: executable ids offered to the model as native tool calls."""
 
 from __future__ import annotations
 

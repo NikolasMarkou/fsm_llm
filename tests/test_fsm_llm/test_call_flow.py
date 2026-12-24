@@ -1,4 +1,4 @@
-"""The verifier hooks of the call kind (plan baa37f40, step 8 = K1.2, roadmap E3.1).
+"""The verifier hooks of the call kind (step 8 = K1.2).
 
 G3 sees a call state's inputs and its choice key as READS on arrival and its `returns` parent keys
 as WRITES; G4 needs no new rule; the validator knows the result key of a call state and lints a

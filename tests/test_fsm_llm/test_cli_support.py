@@ -136,8 +136,9 @@ def _einval(filename: str | None = None) -> OSError:
 
 class TestWindowsBrokenPipe:
     """Windows reports a gone reader as ``OSError`` with ``EINVAL`` on write or flush,
-    not ``BrokenPipeError`` (plan d7719b03 step 7). The platform is simulated here;
-    unverified until the Windows run of the CI matrix."""
+    not ``BrokenPipeError``. The platform is simulated here;
+    unverified until the Windows run of the CI matrix.
+    """
 
     @pytest.fixture
     def stdout_with(self, tmp_path: Path) -> Any:

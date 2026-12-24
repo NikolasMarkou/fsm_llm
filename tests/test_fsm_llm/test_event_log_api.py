@@ -1,4 +1,4 @@
-"""The EventLog of the runtime layer (plan 21e6f00d step 5): append, read, query, checkpoints.
+"""The EventLog of the runtime layer: append, read, query, checkpoints.
 
 Bytes, counts and orderings, never timing: ``ts`` comes from an injected clock and is never
 asserted on for order (``seq`` is the order); fsyncs are counted through the module-level

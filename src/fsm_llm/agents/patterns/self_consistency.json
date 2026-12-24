@@ -167,16 +167,53 @@
               "answer_truncated": "value.answer_truncated",
               "iteration_count": "value.iteration_count"
             },
-            "on_failure": "done"
+            "on_failure": "failed"
           },
           "transitions": [
             {
               "target_state": "done",
-              "description": "The vote is over",
+              "description": "The vote gave a whole answer",
               "priority": 100,
               "conditions": [
                 {
-                  "description": "The call is over",
+                  "description": "The vote gave a whole answer",
+                  "logic": {
+                    "and": [
+                      {
+                        "==": [
+                          {
+                            "var": "call_result.status"
+                          },
+                          "ok"
+                        ]
+                      },
+                      {
+                        "!!": [
+                          {
+                            "var": "aggregated_answer"
+                          }
+                        ]
+                      },
+                      {
+                        "!==": [
+                          {
+                            "var": "answer_truncated"
+                          },
+                          true
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "failed",
+              "description": "No sample came, the vote failed, or its answer is empty or cut",
+              "priority": 900,
+              "conditions": [
+                {
+                  "description": "No sample came, the vote failed, or its answer is empty or cut",
                   "logic": {
                     "in": [
                       {
@@ -196,9 +233,17 @@
         },
         "done": {
           "id": "done",
-          "description": "The run is over",
+          "description": "The samples voted an answer",
           "result": {
             "status": "ok"
+          },
+          "transitions": []
+        },
+        "failed": {
+          "id": "failed",
+          "description": "The run has no whole answer",
+          "result": {
+            "status": "failed"
           },
           "transitions": []
         }

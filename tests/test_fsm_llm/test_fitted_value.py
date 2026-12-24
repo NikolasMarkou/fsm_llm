@@ -1,4 +1,4 @@
-"""``fitted_value``, ``_cut_text`` and ``needs_approval`` (plan e2f26d0e step 9.5: D-053, D-054)."""
+"""``fitted_value``, ``_cut_text`` and ``needs_approval``."""
 
 from __future__ import annotations
 

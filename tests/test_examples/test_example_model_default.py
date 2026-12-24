@@ -1,4 +1,4 @@
-"""No example names a model the caller did not set (plan ace7a8c8 step 18.4, D-035, D-039).
+"""No example names a model the caller did not set.
 
 Bonsai is the default of the owner's machine through configuration (a `.env`, the shell), never
 code: no file under ``examples/`` holds the literal, no example reads ``LLM_MODEL`` with a default,
@@ -32,7 +32,7 @@ _OTHERS = [
     "agents/react_search",
     "intermediate/adaptive_quiz",
     "intermediate/book_recommendation",
-    # the role examples (plan 32019baf step 35): every one reads LLM_MODEL, none defaults
+    # the role examples: every one reads LLM_MODEL, none defaults
     "agents/role_models_per_phase",
     "basic/triage_persona",
 ]

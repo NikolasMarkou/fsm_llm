@@ -22,10 +22,11 @@ def _make_registry(*tool_names: str) -> ToolRegistry:
 
 
 class TestThinkStateToolSelectionTypes:
-    """RA-01b (D-024): under the auto-minted ``any`` grammar (no ``object``) the
+    """RA-01b: under the auto-minted ``any`` grammar (no ``object``) the
     9b model returned null for tool_name/tool_input and no tool ever ran (live
     s15 A/B, 0/3). The think state declares both keys explicitly: tool_name as
-    ``str``, tool_input as ``dict`` (its grammar admits an object)."""
+    ``str``, tool_input as ``dict`` (its grammar admits an object).
+    """
 
     def test_think_prompts_are_narrowed_without_agent_trace(self):
         # LOOP-08: every think field names its context; agent_trace never.

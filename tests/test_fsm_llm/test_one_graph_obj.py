@@ -1,4 +1,4 @@
-"""The pure JsonLogic operator ``obj`` (One Graph plan 984b4c50, step 1, D-001).
+"""The pure JsonLogic operator ``obj`` (One Graph plan 984b4c50).
 
 ``{"obj": ["k1", expr1, "k2", expr2]}`` builds an object from alternating key and value
 arguments. It is an ordinary eager operator: no clock, no effect, no new form. The keys are

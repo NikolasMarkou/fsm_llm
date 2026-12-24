@@ -1,10 +1,4 @@
-"""litellm's "Give Feedback / Get Help" banner stays off stdout (plan 0068b055
-step 12.20, D-023).
-
-litellm prints a red banner to stdout on every mapped provider exception while
-``litellm.suppress_debug_info`` is False. ``fsm_llm.llm.providers.litellm`` (the one module that
-imports litellm, loaded by ``import fsm_llm.llm``) sets it once at import.
-"""
+"""litellm's "Give Feedback / Get Help" banner stays off stdout."""
 
 from __future__ import annotations
 

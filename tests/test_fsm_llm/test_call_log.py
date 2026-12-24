@@ -1,6 +1,6 @@
-"""A call run in the event log: fork, resume and the crash sweep (plan baa37f40, step 13 = K2.5).
+"""A call run in the event log: fork, resume and the crash sweep (step 13 = K2.5).
 
-The design needs no change of the log, the fold or ``stack/push`` (D-002, D-023): a call frame is an
+The design needs no change of the log, the fold or ``stack/push``: a call frame is an
 ordinary ``stack/push`` above a parent whose logged state is the call state with the ``running``
 record, so a restore re-derives the request from the parent's own state and ``settle`` (rule (b))
 pushes the child again when the push was lost, and pops it (rule (a)) when its end was. The order
@@ -9,17 +9,6 @@ the writer must keep is: the parent turn (its ``turn/end`` holds the ``running``
 
 Every row runs with the log on and compares with what the LIVE ``API`` showed (``_Watched``), never
 with a second fold:
-
-1. a fork at every turn of one call run, driven to the end, with the source log byte for byte as it
-   was;
-2. a death after the ``running`` record and before ``stack/push`` (a failing ``record_push``), and a
-   death inside the child's turn: ``resume`` and the run finish with ONE push and ONE pop;
-3. a death at EVERY event offset of one call run, and a torn tail of lengths of every line: the log
-   is the acknowledged prefix, ``resume`` shows the golden view of that prefix, and the run goes on
-   to the same result with one push and one pop whatever the offset;
-4. a stale final ``call_result`` pushes nothing.
-
-Offline: a scripted model, a one-class resolver, no sleep, no thread.
 """
 
 from __future__ import annotations
@@ -548,9 +537,10 @@ class TestAStaleResult:
 
 
 class TestARunLoopSettlesAnEndedCallChild:
-    """An ended call child that is still on the stack is the engine's to pop (D-024): a run loop
+    """An ended call child that is still on the stack is the engine's to pop: a run loop
     that stops at once on it, as it does for a frame a driver pops, leaves a call that never
-    finishes while the conversation reads as ended."""
+    finishes while the conversation reads as ended.
+    """
 
     def test_the_resumed_run_loop_pops_a_child_that_ended_before_its_pop_was_logged(
         self, golden: _Golden, tmp_path: Path
@@ -575,14 +565,15 @@ class TestARunLoopSettlesAnEndedCallChild:
         self,
     ) -> None:
         """The merge landed and ending the child was refused: the entry returned its step (the
-        refusal is a warning, D-026) and the record is final with the child still on the stack and ended. Another ``arun_until_terminal`` pops
-        it (no second merge) and finishes the run."""
+        refusal is a warning) and the record is final with the child still on the stack and ended. Another ``arun_until_terminal`` pops
+        it (no second merge) and finishes the run.
+        """
         flow = await _flow(steps=1)
         await flow.api.aadvance(flow.cid)  # the request, the push
         child = flow.child_frame()
         manager = flow.api.fsm_manager
         refuse_end_once(manager, child)
-        # the child's last step; its pop is refused and the committed step is not lost (D-026)
+        # the child's last step; its pop is refused and the committed step is not lost
         step = await flow.api.aadvance(flow.cid)
         assert step.state_after == "c2"
         assert flow.depth() == 2 and flow.record() == _final("ok", None)
@@ -594,10 +585,11 @@ class TestARunLoopSettlesAnEndedCallChild:
 
 
 class TestAnAsyncCallRun:
-    """Plan 77e5fef9 step 6 (D-008): ``settle`` pushes the child of a call state through
+    """Plan 77e5fef9 step 6: ``settle`` pushes the child of a call state through
     ``apush_fsm``, whose ``stack/push`` is one deferred lane job in async mode; the pop of the
     same run is inline. After a drain the log holds the one push before the one pop and the
-    events of the sync run in the sync order."""
+    events of the sync run in the sync order.
+    """
 
     async def test_the_async_run_logs_one_push_before_one_pop_in_the_sync_order(
         self, tmp_path: Path

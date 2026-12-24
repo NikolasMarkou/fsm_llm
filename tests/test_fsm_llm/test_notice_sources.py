@@ -1,14 +1,4 @@
-"""The source of a notice (plan b437dce8 step 10, D-016; docs/2026_one_graph.md 2.11).
-
-``API.notify`` and ``anotify`` take ``source`` (a ``MessageSource``, default ``user``). The
-``notice/send`` line records the real source. A notice from ANOTHER RUN (``run``) is data, never a
-user message or an approval answer: its payload enters a context only through the kernel rule, each
-string leaf control-stripped, defanged, cut and under ``RUN_UNTRUSTED_LABEL``; it is refused (never
-queued, never logged) while a conversation waits for an approval, and a ``Runner`` also refuses it
-for a run that waits for its user. A user notice is byte-for-byte what it was. Every row runs the
-real core with scripted doubles and names the mutant it kills; each of the new rows fails on the
-parent commit, where ``notify`` has no ``source``.
-"""
+"""The source of a notice (docs/2026_one_graph.md 2.11)."""
 
 from __future__ import annotations
 

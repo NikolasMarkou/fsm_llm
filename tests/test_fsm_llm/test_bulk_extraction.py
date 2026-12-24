@@ -102,7 +102,8 @@ class TestBulkCorrectionOverwrite:
 
 class TestProvenanceOnlyOverwrite:
     """A bulk value may replace a stored key only while the key still holds
-    exactly what the pipeline itself extracted (D-015)."""
+    exactly what the pipeline itself extracted.
+    """
 
     def test_host_edit_of_an_extracted_value_fails_closed(self):
         with _Prov(_correction_fsm()) as p:
@@ -317,8 +318,9 @@ class TestBackEdgeReExtraction:
 
     def test_a_refused_correction_on_the_back_edge_is_carried_to_pass_two(self):
         """The re-run refuses to overwrite a value the host edited after the
-        extraction (digest mismatch, D-015). The refusal must land on the TURN's
-        response, and `last_extraction_response` must stay the turn's."""
+        extraction (digest mismatch). The refusal must land on the TURN's
+        response, and `last_extraction_response` must stay the turn's.
+        """
         with _EdgeProv(_back_edge_fsm()) as p:
             p.reach_email()
             p.api.update_context(p.cid, {"full_name": "ALICE SMITH"})

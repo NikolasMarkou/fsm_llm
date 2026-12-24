@@ -1,12 +1,4 @@
-"""Callers of the model resolution after ``resolve_model`` stopped defaulting.
-
-Step 14 of plan d454fd62 (D-005): ``Classifier``, ``HierarchicalClassifier`` and
-``Agent`` resolve the model only through ``resolve_model`` and raise
-``ModelNotConfiguredError`` when nothing is set; an agent, an agent builder
-and ``create_agent`` that hold an injected ``llm_interface`` need no model;
-the meta artifact builder's ``_config_problems`` (documented "never raises")
-reports a missing model as a problem instead of raising.
-"""
+"""Callers of the model resolution after ``resolve_model`` stopped defaulting."""
 
 from __future__ import annotations
 

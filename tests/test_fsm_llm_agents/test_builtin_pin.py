@@ -1,4 +1,4 @@
-"""The built-in executables a default registry serves, pinned (plan 156336e1 step 3.1, D-003).
+"""The built-in executables a default registry serves, pinned.
 
 The ids in order, and for every ``pattern`` row its contract, requires, capabilities, template
 identity and the monitor's launchable answer, plus the rows of ``InstanceManager.agent_types()``.

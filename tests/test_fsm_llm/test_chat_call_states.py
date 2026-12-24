@@ -1,4 +1,4 @@
-"""``call`` states in a chat (plan b437dce8 step 31, epic item 7.1).
+"""``call`` states in a chat (epic item 7.1).
 
 ``fsm-llm --fsm FILE --executables DIR`` (and ``--library DIR --name N``) runs a definition with a
 ``call`` state: the frame runs on the message-free loop and hands the chat back only when it stops

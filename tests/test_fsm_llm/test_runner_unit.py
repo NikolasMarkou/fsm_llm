@@ -35,8 +35,7 @@ def _library_records(level: str):
 
 
 class TestRedactContextRecurses:
-    """D-014 part (b). `redact_context` is the CLI log-redaction control
-    (D-015). It matched only top-level keys, so a nested secret was written
+    """D-014 part (b). `redact_context` is the CLI log-redaction control. It matched only top-level keys, so a nested secret was written
     VERBATIM to the log at both of its call sites. Steps 9/10 closed the same
     top-level-only gap in `context.py` and `prompts.py`; this closes the third.
     """
@@ -53,7 +52,8 @@ class TestRedactContextRecurses:
 
     def test_secret_inside_a_list_of_dicts_is_redacted(self):
         """Same list-nesting scope as D-010: `{"users": [{"password": ...}]}`
-        is the same leak as the nested-dict form."""
+        is the same leak as the nested-dict form.
+        """
         from fsm_llm.core.redaction import REDACTED, redact_context
 
         result = redact_context({"users": [{"password": "p1"}, {"name": "bob"}]})
@@ -72,7 +72,8 @@ class TestRedactContextRecurses:
     def test_container_past_the_depth_bound_is_redacted_not_passed_through(self):
         """Fail-CLOSED at the bound, matching D-010. Passing the sub-tree
         through unredacted would hand an attacker a one-line bypass: bury the
-        secret 17 levels down and the CLI log prints it."""
+        secret 17 levels down and the CLI log prints it.
+        """
         from fsm_llm.constants import MAX_CONTEXT_FILTER_DEPTH
         from fsm_llm.core.redaction import REDACTED, redact_context
 
@@ -112,7 +113,8 @@ class TestRedactContextRecurses:
     def test_no_secret_pattern_is_inlined_in_the_redactor(self):
         """D-015's single-sourcing constraint, still in force after the
         recursion was added: the REGEX list must stay in `security/patterns.py`
-        (re-exported by `constants.py`)."""
+        (re-exported by `constants.py`).
+        """
         import inspect
 
         from fsm_llm import runner
@@ -141,10 +143,6 @@ class TestRunnerJsonDumpsSurvivesNonJsonNativeContextValues:
     serializable` by default -- `logging.py:90`'s own `_record_to_json`
     already guards this with `default=str`; `runner.py`'s two CLI-path call
     sites (the per-turn debug dump and the final data dump) did not.
-
-    Driven through the public `runner.main()` CLI entry point (mocked
-    `API`), not the private `json.dumps` call directly, per this codebase's
-    "every new regression test drives the public path" convention.
     """
 
     def _run_with_context(self, per_turn_data, final_data):
@@ -199,7 +197,8 @@ class TestRunnerJsonDumpsSurvivesNonJsonNativeContextValues:
         stringifies an arbitrary object via `repr()`, so a secret-bearing
         object under a benign key used to reach persisted logs verbatim --
         on the CLI's own redaction path. Post-fix (the shared
-        `redacting_json_default`), only a type-name placeholder is logged."""
+        `redacting_json_default`), only a type-name placeholder is logged.
+        """
         from fsm_llm.logging import logger
 
         class Creds:
@@ -375,9 +374,10 @@ class TestRunnerSurvivesUnencodableOutput:
 
 
 class TestStep13RunnerRedaction:
-    """Step 13 (D-016): ``redact_context`` had no cycle guard and no
+    """Step 13: ``redact_context`` had no cycle guard and no
     memo. 3-way aliasing at depth 16 is 3**16 paths (more than 20 s), and a
-    self-cycle recursed to the depth bound on every path."""
+    self-cycle recursed to the depth bound on every path.
+    """
 
     # -- lazy debug dumps ---------------------------------------------------
 
@@ -448,9 +448,10 @@ class TestStep13RunnerRedaction:
 
 
 class TestRunnerRefusesAStateItCannotRunInOneLine:
-    """Step 11 (D-034): `fsm-llm` registers no executor and no target resolver, so an FSM
+    """Step 11: `fsm-llm` registers no executor and no target resolver, so an FSM
     holding a `call` or a `synthesize` state used to end in a raw MissingExecutorError
-    traceback. Now one `Error:` line says the kind, the state, why, and what to run."""
+    traceback. Now one `Error:` line says the kind, the state, why, and what to run.
+    """
 
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path, monkeypatch):
@@ -515,7 +516,8 @@ class TestRunnerAndRoles:
     """Plan 32019baf, step 20: `fsm-llm` has no role catalog. A persona-only role needs none and
     runs; a role that names a connection is refused in one `Error:` line that names the role, the
     state and the connection and says to run it from Python with `API(roles=...)` (the refusal of
-    a `call` or `synthesize` state keeps its own text, D-034)."""
+    a `call` or `synthesize` state keeps its own text).
+    """
 
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path, monkeypatch):

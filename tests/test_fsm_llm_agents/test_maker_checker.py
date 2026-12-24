@@ -115,7 +115,7 @@ class TestBuildMakerCheckerFsm:
 class TestMakerCheckerAnswer:
     """The answer sources of a maker-checker run."""
 
-    # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
+    # D-046: ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
         agent = Agent(
@@ -265,7 +265,7 @@ class TestEachRoundIsRejudged:
 
 
 # -------------------------------------------------------------------------
-# Plan plan-2026-09-24T091842-c1d5bfbc step 6 (D-007): the limiter's forced
+# Plan plan-2026-09-24T091842-c1d5bfbc step 6: the limiter's forced
 # pass must land only on a check turn, so a budget-exhausted run ships a
 # draft the checker actually judged
 # -------------------------------------------------------------------------

@@ -1,10 +1,4 @@
-"""The base of a code-backed executable (plan ace7a8c8 step 23, roadmap E2.4, decision D-061).
-
-A built-in pattern or ``reasoning.solve`` has no document: its body is Python code. The base holds
-what the two families share (the header, the template identity, the input checks, the resolution
-of ``requires.callables`` that raises BEFORE any model call, the cancel pre-check, the sync name
-as a thin wrapper) and leaves one hook, ``execute``. Rows use a tiny subclass and no model.
-"""
+"""The base of a code-backed executable (decision D-061)."""
 
 from __future__ import annotations
 
@@ -309,7 +303,7 @@ class TestTheModule:
 
 
 class TestCauseChain:
-    """The one walk an executable reads a wrapped stop with (plan 7efd5cb4 step 3, D-005)."""
+    """The one walk an executable reads a wrapped stop with."""
 
     @staticmethod
     def _chain(depth: int) -> list[BaseException]:

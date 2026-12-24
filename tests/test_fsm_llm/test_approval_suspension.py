@@ -1,4 +1,4 @@
-"""Out-of-band approval through the suspension path (One Graph plan 9ee64bbc, step 11, D-008, D-033).
+"""Out-of-band approval through the suspension path (One Graph plan 9ee64bbc).
 
 An approver callback may answer ``Reason.AWAITING_APPROVAL`` (the member itself) instead of a
 verdict: the decision is PENDING. ``HumanInTheLoop`` passes it through and records ``pending`` on
@@ -349,9 +349,10 @@ class TestTheAskIsEvidence:
 
 
 class TestTheApproverCanTellCallsApart:
-    """Review R8 (D-041): an out-of-band approver keeps its pending answers between asks, so the
+    """Review R8: an out-of-band approver keeps its pending answers between asks, so the
     request names the call: ``call_digest`` (the tool, its inputs, the conversation and the state)
-    and ``conversation_id`` (the run's root, its handle). Read-only evidence, no grant."""
+    and ``conversation_id`` (the run's root, its handle). Read-only evidence, no grant.
+    """
 
     async def test_the_identity_is_the_engines_digest_stable_across_asks(self):
         """Kills: a request that names no call, a digest that moves between two asks of one call."""
@@ -592,9 +593,10 @@ def _held(token: CancelToken) -> RunContext:
 
 
 class TestAHeldLegWritesNothingOnACancel:
-    """Review P1 (D-049): in a HELD leg a set token leaves a call as it was (nothing written,
+    """Review P1: in a HELD leg a set token leaves a call as it was (nothing written,
     nothing run), so the next leg asks the approver again. A bare ``API(context=)`` ends the
-    call ``cancelled`` (the rows above)."""
+    call ``cancelled`` (the rows above).
+    """
 
     async def test_a_token_set_while_pending_leaves_the_approval_pending(self):
         """Kills: the pending record ended ``failed/cancelled`` (the next leg never asked)."""
@@ -614,8 +616,9 @@ class TestAHeldLegWritesNothingOnACancel:
     async def test_a_yes_that_lands_with_the_cancel_runs_nothing_and_writes_nothing(
         self,
     ):
-        """The human says yes while the token is set: the tool does not run (D-033) and the
-        record is untouched. Kills: ``failed/cancelled`` written, or the tool run."""
+        """The human says yes while the token is set: the tool does not run and the
+        record is untouched. Kills: ``failed/cancelled`` written, or the tool run.
+        """
         token = CancelToken()
         approver = h._Approver(lambda request: token.cancel() or True)
         api, cid, frame, _ = await h._api(

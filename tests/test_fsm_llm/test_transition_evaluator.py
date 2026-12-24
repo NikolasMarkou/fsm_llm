@@ -148,7 +148,7 @@ class TestConditionEvaluation:
 
 
 class TestPriorityRanking:
-    """Priority alone ranks passing transitions (D-003); no confidence score."""
+    """Priority alone ranks passing transitions; no confidence score."""
 
     def test_failed_condition_never_wins(self):
         """A transition whose condition fails loses even with a lower priority."""

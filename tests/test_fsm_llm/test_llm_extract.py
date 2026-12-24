@@ -1,4 +1,4 @@
-"""``llm.extract``: the reply fills declared public context keys (gospel 2.3, Phase 1.4).
+"""``llm.extract``: the reply fills declared public context keys (Phase 1.4).
 
 An ``llm`` state with ``extract`` asks the model for ONE JSON object of the declared keys; each
 key the ``final`` reply holds is written to the context key of its name, beside the record under

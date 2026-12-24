@@ -1,29 +1,10 @@
 """The cells of the differential proof of plan 659c07c3 (X3b), written once from the PARENT.
 
-Not collected (no ``test_`` prefix). ``tests/test_fsm_llm_agents/test_agent_preview_golden.py`` holds
-the rows. Run it from a ``git archive`` of the parent commit to write the golden::
-
-    PYTHONPATH=<archive>/src python tests/test_fsm_llm_agents/agent_preview_cells.py --write PATH
-
 and with ``--self-test`` to print the difference the comparer finds under each planted mutant.
 The golden ``tests/fixtures/agent_preview_golden.json`` is a fixture like
 ``kind_equality_baseline.json``: written on the parent, never regenerated to silence a failure.
 
 Cells (doubles only: a ``ScriptedLLM`` and stub tools, no provider call, no network):
-
-- G1 per id (the 18 ``create_agent`` ids and the 3 shipped presets): the sorted nodes
-  ``(id, is_initial, is_terminal)`` and edges ``(from, to, priority)`` of the drawing route (a
-  pattern file through ``instantiate_body`` with ``<name>`` placeholders, or
-  the dict builder of a code-backed id, a one-name stub tool where the builder needs a registry), the
-  placeholder names found in the text, and the FSM of the REAL agent (built by ``create_agent`` with
-  one stub tool, its FSM captured where the run would make its ``API``) for the ids that have one.
-- G2 per old ``_AGENT_CLASSES`` class name: the class and the digest of the FSM the old way built
-  (the class called directly) against ``create_agent(<id>)``.
-- G3 the ``/api/fsm/visualize`` bytes of one fixed FSM through the TestClient (``_fsm_viz_or_400``).
-
-Interface contract: ``compute() -> dict`` (keys ``g1``, ``g2``, ``g3``; ``g2`` holds the ``old`` and
-the ``new`` way), ``compare(golden, actual) -> list[str]`` (one line per difference, empty when equal),
-``MUTANTS`` (name to a callable returning a mutated copy of the actual document).
 """
 
 from __future__ import annotations
@@ -277,8 +258,9 @@ def _g2_cell(agent: Any) -> dict[str, str]:
 def compute_g2(old_way: bool = False) -> dict[str, Any]:
     """The new way (``create_agent(<id>)``) per old class name, with the stub tool for the five tool-based types,
     and with *old_way* the old way too (the class called directly, as the launch table did): the old classes are
-    gone from the tree (plan f2de25c6 step 7.1), so only the run that writes the golden from a ``git archive`` of
-    the parent asks for it."""
+    gone from the tree, so only the run that writes the golden from a ``git archive`` of
+    the parent asks for it.
+    """
     from fsm_llm.agents import create_agent
 
     old: dict[str, Any] = {}

@@ -1,27 +1,4 @@
-"""``Agent`` graph mode: a handler-free pattern run on the standard run (plan b6b24aef, step 3).
-
-A pattern document whose ``body.handlers`` is empty and whose ``body.fsm`` is a template runs on
-``Agent.arun`` with ``API(tools=, approver=)``: no handler, no driver, the approval asked by
-the engine once per visit of a flagged call. The documents are the shipped ``react.json`` and ``reflexion.json``
-(plan b6b24aef step 5 swapped them in). The handler react and reflexion they replaced no longer run: what they
-did is the recorded fixture ``tests/fixtures/executables/graph_mode_expected.json`` (``tests/handler_frozen.py``),
-frozen from commit 63e19c04, and every "parity" test below compares a live graph run to that record.
-
-Held here:
-
-- Detection and construction: what is graph mode, what is not, the refusals that stay (a flagged tool
-  nobody can approve, caller ``tools=``/``approver=`` keywords; structured output and the refusals of host
-  callables are in ``test_graph_mode_variants.py``).
-- Parity: on the 16 rows of ``GRAPH_ROWS`` the production path sends the requests of the graph golden
-  (byte equal) and its ``RunResult`` equals the recorded handler result on answer, status, success, stop reason,
-  iterations and tool names; the named differences of ``RunResult`` are the whole list (``_NAMED``).
-- Approval: the approver is asked once per VISIT of a flagged call (a denial is asked again on the next
-  visit, as on the handler path: 2 asks at ``max_iterations`` 3, 4 at 5) and the tool runs only after a yes;
-  no caller context key can stand in for it.
-- Budget: the graph step ceiling, a forced stop that is not a budget error, a runaway graph that is.
-- ``initial_context``, streaming run, step callbacks and the cancel token keep working.
-- The secret test of D-001 and the trace mapping of D-006.
-"""
+"""``Agent`` graph mode: a handler-free pattern run on the standard run."""
 
 from __future__ import annotations
 
@@ -567,7 +544,7 @@ class TestStreamStepCallbacksAndCancel:
 
 
 class TestNoSecretGrowsOnTheGraphPath:
-    """D-001: a secret-looking tool input appears in no more requests than on the handler path."""
+    """A secret-looking tool input appears in no more requests than on the handler path."""
 
     @staticmethod
     def _count(model: runs.ScriptedModel) -> int:
@@ -587,12 +564,12 @@ class TestNoSecretGrowsOnTheGraphPath:
         holders = {
             k for k, v in graph.outputs.items() if _SECRET in json.dumps(v, default=str)
         }
-        # the model's own extraction stays in the context it was extracted into (D-001)
+        # the model's own extraction stays in the context it was extracted into
         assert holders <= set(hf.data()["secret_holders"]) | {"tool_input"}
 
 
 class TestAGraphToolRunsOncePerCall:
-    """A call state entered again applies the call again (plan b6b24aef D-011, D-012)."""
+    """A call state entered again applies the call again."""
 
     def test_a_tool_called_twice_in_one_run_runs_twice(self):
         registry, ran = _counting_tools()

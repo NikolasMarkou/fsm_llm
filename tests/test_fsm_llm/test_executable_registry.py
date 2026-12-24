@@ -746,7 +746,7 @@ class TestSources:
 
 
 class TestMemoryEntriesComeFirst:
-    """Plan a555dcfe step 20 (D-031): a registered built-in never loses its id to a file."""
+    """Plan a555dcfe step 20: a registered built-in never loses its id to a file."""
 
     def test_a_file_named_like_a_source_built_in_is_refused_and_warns_once(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -138,15 +138,7 @@ class TestWorkingMemorySerialization:
 
 
 class TestWorkingMemoryFromDictValidation:
-    """Findings memory #10 / #11 (plan-2026-09-20T165703-0d9c218e, D-001).
-
-    ``from_dict`` used to call ``dict(contents)`` on whatever a buffer body
-    was: ``None`` raised a bare ``TypeError`` with no buffer name, a string
-    raised a ``ValueError`` about dictionary update sequences, and an
-    embedded ``"_hidden_buffers": "metadata"`` was iterated into the set
-    ``{"m", "e", "t", "a", "d"}``. Every malformed shape now raises a
-    ``ValueError`` that names the buffer / key.
-    """
+    """Findings memory #10 / #11 (plan-2026-09-20T165703-0d9c218e)."""
 
     def test_non_dict_buffer_body_raises_naming_the_buffer(self, subtests):
         for case_id, bad_body in zip(
@@ -161,7 +153,8 @@ class TestWorkingMemoryFromDictValidation:
 
     def test_none_body_does_not_become_an_empty_buffer(self):
         """The exact simpler alternative D-001 rejects: silently treating
-        ``None`` as ``{}``."""
+        ``None`` as ``{}``.
+        """
         with pytest.raises(ValueError):
             WorkingMemory.from_dict({"core": {"ok": 1}, "scratch": None})
 
@@ -227,18 +220,7 @@ def _restore_with_memory(mock_llm_interface, working_memory):
 
 
 class TestRestoreBuffersNoneVsEmpty:
-    """Review N8 (plan-2026-09-20T165703-0d9c218e, iter-2 step 6).
-
-    The restore used to pass ``wm.get("buffers") or {}`` to
-    ``WorkingMemory.from_dict``, collapsing "no ``buffers`` signal" (key
-    missing or JSON ``null``) into the explicit-empty dict. Since iter-1
-    step 4 ``from_dict({})`` honestly means ZERO buffers, so such a session
-    restored with no ``core`` buffer and ``get("core", k, default)`` raised
-    ``KeyError``. The caller now maps ``None`` to the DEFAULT buffers and
-    leaves an explicit ``{}`` as zero buffers (that contract is unchanged).
-    Not reachable via the in-repo round-trip (``to_dict`` always writes a
-    map); reachable via a hand-edited log.
-    """
+    """Review N8 (plan-2026-09-20T165703-0d9c218e, iter-2 step 6)."""
 
     @staticmethod
     def _restored_memory(mock_llm_interface, working_memory):
@@ -270,7 +252,8 @@ class TestRestoreBuffersNoneVsEmpty:
         """Review-iter-2 concern 3 (iter-2 step 6.1): a session with NO
         ``hidden_buffers`` key used to restore ``hidden_buffers=frozenset()``
         (``wm.get(...) or []``), dropping the DEFAULT ``{"metadata"}`` hidden
-        set so ``metadata`` leaked into the aggregate views."""
+        set so ``metadata`` leaked into the aggregate views.
+        """
         restored = self._restored_memory(mock_llm_interface, {"buffers": None})
         assert restored.list_buffers() == list(DEFAULT_BUFFERS)
         assert restored._hidden_buffers == DEFAULT_HIDDEN_BUFFERS
@@ -291,7 +274,8 @@ class TestRestoreBuffersNoneVsEmpty:
 
     def test_explicit_empty_buffers_restores_zero_buffers(self, mock_llm_interface):
         """Companion pin: an explicit ``{}`` still means zero buffers
-        (``from_dict({})`` contract, iter-1 step 4); only ``None`` changed."""
+        (``from_dict({})`` contract, iter-1 step 4); only ``None`` changed.
+        """
         restored = self._restored_memory(
             mock_llm_interface, {"buffers": {}, "hidden_buffers": []}
         )
@@ -301,17 +285,7 @@ class TestRestoreBuffersNoneVsEmpty:
 
 
 class TestWorkingMemoryReservedBufferNameRejected:
-    """D-026 (iter-3 completion-fix) / review-iter-3.md WARNING 1.
-
-    ``"_hidden_buffers"`` is the one key ``to_dict()`` embeds that is NOT a
-    buffer name (D-021). Before D-026, a buffer literally named that --
-    reachable from LLM-chosen input via
-    ``fsm_llm/agents/memory_tools.py``'s ``remember(buffer=...)`` tool, which
-    passes a free-form string straight into ``WorkingMemory.set()`` -- had
-    its ENTIRE CONTENTS silently destroyed the next time ``to_dict()`` ran
-    (``result["_hidden_buffers"] = hidden`` unconditionally overwrote it).
-    Every buffer-creation entry point (`set`, the constructor) rejects the name outright instead.
-    """
+    """D-026 (iter-3 completion-fix) / review-iter-3.md WARNING 1."""
 
     def test_set_rejects_the_reserved_name(self):
         memory = WorkingMemory()
@@ -381,7 +355,8 @@ class TestWorkingMemoryConcurrency:
     def test_lock_is_not_reentrant(self):
         """I-6: the D-007 non-reentrant lock must not be "simplified" to an
         `RLock` to make a future self-deadlock go away. Asserted on the object,
-        not by grepping the file, so a re-export or alias cannot dodge it."""
+        not by grepping the file, so a re-export or alias cannot dodge it.
+        """
         memory = WorkingMemory()
 
         assert type(memory._lock) is type(threading.Lock()), (
@@ -414,7 +389,7 @@ class TestWorkingMemoryConcurrency:
 
 
 class TestWorkingMemoryCopySemantics:
-    """D-018: the D-007 lock made WorkingMemory un-deepcopy-able/un-picklable."""
+    """The D-007 lock made WorkingMemory un-deepcopy-able/un-picklable."""
 
     @pytest.mark.parametrize("how", ["copy", "deepcopy", "pickle"])
     def test_hidden_buffers_stays_a_frozenset_across_every_copy_path(self, how):
@@ -471,7 +446,7 @@ class TestWorkingMemoryCopySemantics:
 
 
 class TestWorkingMemoryCopyUnderConcurrency:
-    """D-027: D-018's first `__getstate__` held the lock but returned a LIVE
+    """D-018's first `__getstate__` held the lock but returned a LIVE
     `_buffers` reference, so the copier walked the dict AFTER the lock was
     released. That reintroduced SC-7's exact failure class
     (``RuntimeError: dictionary changed size during iteration``) on the code path
@@ -578,7 +553,8 @@ def _module_source(module: Any) -> str:
 class TestStep12Accessors:
     """Step 12.2: public accessors replace three private reach-ins
     (``WorkingMemory._hidden_buffers``, the logging handler registry, and a
-    prompt builder's ``_sanitize_text_for_prompt``)."""
+    prompt builder's ``_sanitize_text_for_prompt``).
+    """
 
     def test_pipeline_source_has_no_private_sanitiser_reach_in(self):
         import importlib

@@ -1,14 +1,5 @@
-"""The deadline of a ``wait`` state (plan b437dce8 step 7, D-003, D-013): ``timeout_seconds`` and
+"""The deadline of a ``wait`` state: ``timeout_seconds`` and
 ``on_timeout``.
-
-A wait with a timeout writes a wall-clock ``deadline`` into its ``running`` record on arrival and
-nothing watches it: ``settle_wait`` checks it FIRST (before any queued notice) whenever the run is
-touched (a run loop, ``notify``, ``Runner.load`` / ``publish`` / ``notify``) and ``Runner.expire``
-sweeps the indexed runs. A spent deadline ends the wait ``failed/budget_spent`` with the arrivals
-so far as ``value`` and the ``on_timeout`` edge, which the loader requires to WIN on that record,
-routes it. Every row runs the real core under a stand-in clock (the one seam is ``time`` of
-``fsm_llm.engine.kinds.wait``) and names the mutant it kills; each fails on the parent commit,
-where the fields do not exist.
 """
 
 from __future__ import annotations

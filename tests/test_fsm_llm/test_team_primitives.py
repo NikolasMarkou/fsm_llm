@@ -1,9 +1,4 @@
-"""The team primitives, the roster and the team memory (plan b437dce8 step 14, D-011, D-012).
-
-``Runner(team=True)`` gives the runs of one tree (a started run and everything spawned from it) the
-``team_*`` tools and one shared ``WorkingMemory`` kept in the event log. Every row runs the real
-Runner on scripted doubles (no network, no model). Each row names the mutant it kills.
-"""
+"""The team primitives, the roster and the team memory."""
 
 from __future__ import annotations
 

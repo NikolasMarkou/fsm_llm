@@ -1,15 +1,4 @@
-"""``fsm_llm.load_env`` and the ``fsm-llm`` flags ``--env-file`` and ``--model``.
-
-Plan d454fd62 step 17 (D-005). Nothing reads a ``.env`` file unasked any more
-(step 16); ``load_env`` is the one explicit way in and ``--env-file PATH`` is
-its CLI form. Precedence everywhere: argument, then the process environment,
-then the explicit file, then ``ModelNotConfiguredError``.
-
-The child-process tests run in a temporary directory with a scrubbed
-environment whose model-server variables point at a closed port, so none of
-them can reach a real model server; the in-process tests replace ``API``.
-No test prints the content of a ``.env`` file.
-"""
+"""``fsm_llm.load_env`` and the ``fsm-llm`` flags ``--env-file`` and ``--model``."""
 
 from __future__ import annotations
 

@@ -1,9 +1,4 @@
-"""``fsm-llm-run`` (``fsm_llm.run_cli``): run a built-in or library executable by id.
-
-Plan 276ef57a, iteration 2, step 15. The model is a ``ScriptedLLM`` put in place of the
-``LiteLLMInterface`` the module builds (a patch aims at the module that performs the lookup); the
-graphs are small documents written into a temporary library.
-"""
+"""``fsm-llm-run`` (``fsm_llm.run_cli``): run a built-in or library executable by id."""
 
 from __future__ import annotations
 

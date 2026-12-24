@@ -1,27 +1,4 @@
-"""Crash proofs for the stack in the event log (plan 5a6a1f80 step 6, roadmap row 1.4).
-
-The recovery rule (D-004, written before the sweep): replaying a prefix in ``seq`` order, a frame's
-state is the last state-carrying event of that frame (``turn/start``, ``turn/end``, a
-``context/record`` with a state or delta, the creating ``stack/push``, for the parent the
-``stack/pop``); a push of depth d replaces frame d-1 and is the only commit of a frame; a pop
-truncates and a missing pop is inferred from an event at a lower frame; an open turn contributes its
-pre-turn state; a crash before a child's push loses the child, before the pop restores the pre-pop
-stack. The GOLDEN VIEW is observed from the LIVE ``API`` right after every state-carrying append
-(``_Watched``), never computed by a fold. Proofs (``seq`` is the order, no test reads ``ts``):
-
-1. every death offset k (a ``_Dead`` at the (k+1)-th ``_write``): the log is the acknowledged
-   prefix; fold, ``fork`` at every finished turn and ``resume`` equal the golden view; a fork's own
-   log folds alone and names its lineage; the lock comes before any read; no model call; the
-   in-flight tool is reported once;
-2. a torn tail of every length of every push and pop line (``tried`` equals the line length) and
-   half of every other line;
-3. a lost or replayed push or pop, which a counting fold cannot survive;
-4. a real ``Popen.kill()`` at frame 1 (resume, continue, pop, finish) and a second process that
-   holds the writer (a resumer is refused, a fork still reads). Neither is marked: CI deselects
-   ``slow`` and ``integration``.
-
-Unverified until the Windows run: the lock release after ``TerminateProcess``.
-"""
+"""Crash proofs for the stack in the event log."""
 
 from __future__ import annotations
 

@@ -1,8 +1,5 @@
 """The FSM library (``core/fsm_library.py``) and ``fsm-llm --library``: names, confinement,
 the create-only atomic save, validation split, listing, and the CLI list and run.
-
-Plan 276ef57a step 4 (D-015). Nothing here touches a network: the CLI run uses a scripted
-``LLMInterface`` double through a replaced ``API`` of the runner.
 """
 
 from __future__ import annotations
@@ -334,7 +331,8 @@ class TestAResolveRefusedForAMoment:
 
     def test_a_passing_mismatch_is_waited_out(self, tmp_path, monkeypatch):
         """Windows only (plan d8354ea3 B2.3): the retry of a mismatch is gated on win32, so the
-        platform is patched; the Windows behaviour is proven only by the CI legs."""
+        platform is patched; the Windows behaviour is proven only by the CI legs.
+        """
         import fsm_llm.core.fsm_library as lib
 
         monkeypatch.setattr(sys, "platform", "win32")
@@ -370,7 +368,8 @@ class TestAResolveRefusedForAMoment:
         self, tmp_path, monkeypatch
     ):
         """A mismatch on POSIX is a link, not a transient: no 19 sleeps of 25 ms (plan d8354ea3
-        B2.3). The sleeps are counted through the module's own binding."""
+        B2.3). The sleeps are counted through the module's own binding.
+        """
         import fsm_llm.core.fsm_library as lib
 
         sleeps: list[float] = []

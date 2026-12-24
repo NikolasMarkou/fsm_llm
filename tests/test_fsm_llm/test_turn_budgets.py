@@ -1,12 +1,4 @@
-"""Core turn budgets (plan 5a6a1f80 step 7, roadmap row 1.7).
-
-A lifetime budget per manager conversation: ``max_steps`` and ``max_seconds`` on the ``API`` (a
-default for the root and every frame), ``API.start_conversation``, ``push_fsm`` and
-``FSMManager.start_conversation``. The record is private to the manager, charged in
-``_enter_turn`` after the claim and before any model call, and a spent budget raises the
-existing ``RunBudgetExceededError`` on the NEXT turn with the claim undone. Default ``None``:
-nothing changes. Each test names a mutant it kills in its docstring where that is not obvious.
-"""
+"""Core turn budgets."""
 
 from __future__ import annotations
 

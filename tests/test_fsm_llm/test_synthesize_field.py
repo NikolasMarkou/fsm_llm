@@ -436,7 +436,7 @@ _FAILURE_EDGE = _edge("apology", 2, {"in": [_STATUS, ["failed", "aborted"]]})
 
 
 class TestEdgesAreCheckedWithTheRealEvaluator:
-    """D-035: every edge is run against four sample results by the real evaluator."""
+    """Every edge is run against four sample results by the real evaluator."""
 
     def test_two_failure_edges_that_cover_both_statuses_load(self):
         edges = [

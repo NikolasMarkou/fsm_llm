@@ -1,43 +1,6 @@
-"""The enumerated differences between a graph run and the handler path of the same pattern (plan 984b4c50, D-002).
-
-A graph twin sends the scripted model the same requests as the handler path except for a closed list of
-named differences. ``explain(handler_request, graph_request)`` names the differences it finds between
-ONE pair of requests and returns them as a set of kinds; anything it cannot explain is the kind
-``unexplained``, so a test that pins the expected kinds of a row fails on a difference outside the list.
+"""The enumerated differences between a graph run and the handler path of the same pattern.
 
 The kinds (the only ones ``explain`` ever returns besides ``unexplained``):
-
-- ``trace_timestamp``: a handler ``agent_trace`` entry carries the wall-clock ``timestamp`` of its
-  trace step; a graph entry is built by ``obj`` and an expression has no clock.
-- ``memory_timestamp``: a handler ``episodic_memory`` entry (reflexion) carries the ``timestamp`` of its
-  ``ReflexionMemory``; a graph entry is built by ``obj``, with the same keys and no clock (the same cause
-  as ``trace_timestamp``, in the context an extraction or a reply prompt shows).
-- ``call_result_visible``: the uniform record a ``call`` state writes under its ``result_key`` shows in
-  the context of a reply prompt; the handler path has no such key and ``set``/``clear`` may not hide one.
-- ``timeout_sentence``: the handler path writes the registry's failure text of a timed-out tool (the
-  timeout value and the "may still be running" sentence); a graph holds only the closed reason
-  ``tool_timeout`` of the record and writes one fixed sentence.
-- ``context_key_order``: the same context keys with the same values in another order (the refusal keys of
-  a denied call are written at another point of the turn).
-- ``input_values_dropped`` (plan b6b24aef, D-001): a graph never writes the VALUES of a tool input into an
-  observation, a trace entry or a refusal text; it writes the key names the call passed. The handler
-  path's ``Input: {'x': '1'}`` is the graph's ``Input: your earlier tool_input (keys ['x'], values not
-  repeated here)``, ``search({'x': '1'})`` is ``search(['x'])`` (an ``action``, a denied-call feedback, a
-  ``refused_actions`` entry) and a trace entry's ``tool_input`` dict is its ``tool_input_keys`` list.
-  Because the model no longer reads what it asked, the graph's denied-call feedback also ends in its own
-  sentence (plan 791517ca, D-017); the handler's exact sentence is the only one read as that. Only a dict
-  repr or JSON object with no nested braces and no escape is read; anything else is left as it is and so
-  is ``unexplained``.
-- ``counter_visible`` (plan b6b24aef, step 4): the stall counter ``no_tool_streak`` a graph keeps in the
-  context (the handler path keeps its own inside the handler object). A typed-field extraction shows only the
-  context keys it names, so only a request that shows the whole context shows it: the bulk extraction of
-  the ``classification`` variant of react (``conclude`` clears the counter before the reply).
-- ``approval_flag``: the value of the context key ``approval_required`` at one point of the run. The
-  handler path's approval driver rewrites it at every ask; the graph's flagged call states set it to true
-  when they are entered and nothing else touches it. Only a request that shows the whole context shows
-  it (a bulk extraction, a reply); a run with no approver has no such key on either path.
-
-Interface contract:
 
 - ``explain(handler, graph) -> frozenset[str]``: ``handler`` and ``graph`` are the ``request`` dicts of
   ``pattern_runs`` (``run["texts"][i]["request"]``: normalised, JSON friendly). Equal requests give the
@@ -96,7 +59,7 @@ _CALL_DENIED = re.compile(
     + _REPR
     + r"\)\. Do not repeat it; choose another tool or approach\."
 )
-#: what follows ``name([keys])`` in the denied-call feedback of a graph (plan 791517ca, D-017)
+#: what follows ``name([keys])`` in the denied-call feedback of a graph
 _GRAPH_DENIAL = (
     " made with your earlier tool_input. Do not repeat that same call: it counts as your tool "
     "selection and is closed. Choose none, unless another tool or different arguments are needed."

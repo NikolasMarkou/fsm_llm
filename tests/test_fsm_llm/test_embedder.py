@@ -1,9 +1,4 @@
-"""``LiteLLMEmbedder`` (plan 944e2692, step 4, D-005).
-
-The embedder owns the one ``embedding`` binding of fsm_llm. The provider is
-the ``fsm_llm.llm.providers.embedder.embedding`` binding, patched; replies are real litellm
-``EmbeddingResponse`` objects unless a test needs another shape.
-"""
+"""``LiteLLMEmbedder``."""
 
 from __future__ import annotations
 

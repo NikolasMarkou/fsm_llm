@@ -1,4 +1,4 @@
-"""The ``parallel`` state form, version 1: what core loads and refuses (plan e2f26d0e, step 9.1).
+"""The ``parallel`` state form, version 1: what core loads and refuses.
 
 A parallel state applies several tools at once: ``branches`` (a fixed list of calls) or ``map``
 (one call per item of a context list), joined into one record. Core only LOADS it; this file

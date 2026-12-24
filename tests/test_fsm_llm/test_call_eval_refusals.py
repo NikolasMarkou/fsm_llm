@@ -1,4 +1,4 @@
-"""Attacks on ``call.eval``: what a graph that is a value can NOT do (plan b437dce8 step 21, D-014).
+"""Attacks on ``call.eval``: what a graph that is a value can NOT do.
 
 This is the one place data becomes code. Each row hands the gate or the engine something a model
 could write and asserts that nothing outside the closed allow-list runs, that the refusal is a

@@ -402,7 +402,7 @@ class TestClassifierLLMBoundary:
 
         assert isinstance(exc.value, FSMError)
         # The LLM layer wraps the provider error (LLMResponseError from
-        # `complete`, plan 944e2692 D-002); the provider error stays chained.
+        # `complete`); the provider error stays chained.
         assert isinstance(exc.value.__cause__, LLMResponseError)
         assert isinstance(exc.value.__cause__.__cause__, RateLimitError)
 
@@ -427,18 +427,6 @@ class TestClassifierLLMBoundary:
 
 class TestClassifierMalformedResponseShape:
     """RED-before regression for review N10 (plan-2026-09-20T165703-0d9c218e).
-
-    `Classifier._acall_llm` chased `response.choices[0].message.content` bare,
-    so a `completion()` return that does not raise but carries a malformed
-    shape leaked `AttributeError` -- a type NOT in the pipeline's
-    `_CLASSIFICATION_SOFT_FAIL_EXCEPTIONS`, so a `required=False` field
-    would crash the turn instead of failing soft.
-
-    Since plan 944e2692 (D-002) the reply is read by the LLM layer's
-    `complete`, which raises `LLMResponseError` for every unreadable shape,
-    and the classifier turns every failure of that call into
-    `ClassificationError` (a member of the soft-fail tuple, WITHOUT widening
-    it). The shape error stays chained under the `LLMResponseError`.
 
     Not reachable through genuine litellm 1.x objects (`Choices`/`Message`
     always carry `.message`/`.content`); reachable via a patched/mocked
@@ -526,17 +514,13 @@ class TestClassificationPromptConfigValidation:
     """
 
     def test_bad_prompt_config_is_rejected_at_load(self):
-        """Step 8 (D-011): the same bound now fails when the config is built."""
+        """Step 8: the same bound now fails when the config is built."""
         with pytest.raises(ValueError, match="max_intents"):
             _make_config(prompt_config={"max_intents": 0})
 
     def test_bad_prompt_config_on_a_state_fails_the_turn(self, mock_llm2_interface):
         """Defence in depth: a bad `prompt_config` that bypassed load
         validation (plain attribute assignment) on a soft field.
-
-        A broken configuration is not a classifier outage: since D-037 of plan
-        944e2692 only `ClassificationError` is soft, so the turn fails (it was
-        a logged warning with the key unset) and no classifier is built.
         """
         config = _make_config()
         config.prompt_config = {"max_intents": 0}
@@ -737,7 +721,8 @@ class TestStep04A4:
         """D-031 of plan 8b258a25 (step 80 pins it: a scratch mutant that returned the
         unfiltered copy survived every test): the stored snapshot is filtered with the
         never-truncating data walker, so a secret-looking entry never reaches
-        ``metadata``, which ``get_complete_conversation`` and the session file expose."""
+        ``metadata``, which ``get_complete_conversation`` and the session file expose.
+        """
         api = API.from_definition(
             _a3_extraction_fsm(context_keys=["topic", "profile", "api_key"]),
             llm_interface=_mock_llm(),

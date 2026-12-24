@@ -185,9 +185,10 @@ class _NullPlanLLM(_PlanScriptedLLM):
 
 
 class TestUnplannableTaskEndsAsAFailedResult:
-    """D-046: the `plan_steps: []` seed is the only exit of the `plan` state's
+    """The `plan_steps: []` seed is the only exit of the `plan` state's
     key-existence transition, so an unplannable task must end as a normal
-    `success=False` result and not raise BudgetExhaustedError."""
+    `success=False` result and not raise BudgetExhaustedError.
+    """
 
     def test_run_returns_a_failed_result_after_a_bounded_number_of_asks(self):
         llm = _NullPlanLLM()
@@ -211,7 +212,7 @@ class TestUnplannableTaskEndsAsAFailedResult:
 
 
 # ---------------------------------------------------------------------------
-# F-AR-01 / F-AR-02 (plan 5ed71cf2, D-011): the default max_iterations
+# F-AR-01 / F-AR-02: the default max_iterations
 # ---------------------------------------------------------------------------
 
 

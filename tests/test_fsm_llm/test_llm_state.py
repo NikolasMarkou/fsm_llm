@@ -1,4 +1,4 @@
-"""The llm state: ``State.llm`` (plan 944e2692, step 6, D-003, D-021; the field was
+"""The llm state: ``State.llm`` (the field was
 ``completion`` until plan 31d45e86, step 9).
 
 An llm state's Pass-1 work is one ``LLMInterface.complete`` call over
@@ -471,8 +471,9 @@ class TestCompletionTurn:
         }
 
     def test_result_keeps_the_documented_shape_beside_a_finish_reason(self):
-        """D-024: the provider's ``finish_reason`` is on the CompletionResponse
-        and in the WARNING, never in the committed record."""
+        """The provider's ``finish_reason`` is on the CompletionResponse
+        and in the WARNING, never in the committed record.
+        """
         reply = CompletionResponse(kind="final", text="5", finish_reason="length")
         llm = _ScriptedLLM(reply)
         api = API.from_definition(_tool_fsm(), llm_interface=llm)
@@ -991,10 +992,11 @@ class TestToolTurnNeedsAUserMessage:
 
 
 class TestResponseTemperature:
-    """D-038: a conversation's Pass-2 temperature travels on the request
+    """A conversation's Pass-2 temperature travels on the request
     (``CONTEXT_KEY_RESPONSE_TEMPERATURE``), so it applies through an injected
     interface; the parent had no such setting (a per-sample temperature
-    beside an injected interface was dropped)."""
+    beside an injected interface was dropped).
+    """
 
     @staticmethod
     def _speaking_fsm() -> dict[str, Any]:

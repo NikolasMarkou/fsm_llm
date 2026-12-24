@@ -1,12 +1,5 @@
 """The JSONL store of the event log: unbuffered append, torn tail, lock, bounded reader.
 
-Plan 21e6f00d step 2. Everything here is about bytes on disk: one event is one unbuffered
-write ending in a newline, the newline is the only commit marker, a torn last line is cut by
-the next lock holder and ignored by every reader, a bad middle line raises. No test reads a
-clock or asserts on ``ts``; ``seq`` is the order. The crash tests are deterministic
-(injected through the module-level ``_write``, ``_fsync`` and ``_truncate``) except one
-child process that is killed with ``Popen.kill()``.
-
 Unverified until the Windows run: ``msvcrt.locking`` semantics on a real Windows file, the
 effect of ``O_BINARY`` on a real fd (the sentinel test proves the flag is passed, not what
 Windows does with it) and killing a Windows child. Each has a test that runs on every
@@ -684,10 +677,11 @@ class TestLock:
 
 
 class TestASymlinkNeverRedirectsTheWriter:
-    """D1 (plan 52ce5464): a link at ``<id>.jsonl`` or ``<id>.lock`` must not send a write
+    """D1: a link at ``<id>.jsonl`` or ``<id>.lock`` must not send a write
     (or the torn-tail cut) to a file outside the log root. Writing under ``logs/`` needs the
     same trust as the session directory, so this is defense in depth with a data-destroying
-    worst case: a victim file with no trailing newline used to be cut to zero bytes."""
+    worst case: a victim file with no trailing newline used to be cut to zero bytes.
+    """
 
     @staticmethod
     def _refusal(path: Path, create: bool) -> BaseException | None:
@@ -911,7 +905,7 @@ def _stderr(proc: subprocess.Popen[bytes]) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# Plan 77e5fef9 step 3b (D-005): the re-open of an evicted writer reads the tail, not the log.
+# Plan 77e5fef9 step 3b: the re-open of an evicted writer reads the tail, not the log.
 # ---------------------------------------------------------------------------------------------
 
 
@@ -1018,10 +1012,11 @@ class TestTailReopen:
     def test_without_pread_the_tail_read_equals_the_full_scan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """CI fix 1 (D-011): Windows has no ``os.pread``, the seek and read fallback ran there and
+        """CI fix 1: Windows has no ``os.pread``, the seek and read fallback ran there and
         left the fd at the end of the window, so the scan after an undecided window saw an empty
         file (``('empty', 65536)``). The matrix at the window and cap edges with the fallback
-        forced. Kills: a ``_read_at`` fallback that does not put the position back."""
+        forced. Kills: a ``_read_at`` fallback that does not put the position back.
+        """
         monkeypatch.delattr(os, "pread", raising=False)
         lengths = [0, 1, 300, MAX_EVENT_BYTES - 1, MAX_EVENT_BYTES, MAX_EVENT_BYTES + 1]
         for name, lines in _tail_shapes().items():
@@ -1054,7 +1049,8 @@ class TestTailReopen:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A first open and ``resume`` never read the tail: only a re-open with a resume point
-        does (D-005 e). Kills: the tail read used for a first open (a gapped middle would pass)."""
+        does (D-005 e). Kills: the tail read used for a first open (a gapped middle would pass).
+        """
         calls: list[int] = []
         real = jsonl._tail
         monkeypatch.setattr(
@@ -1079,7 +1075,8 @@ class TestTailReopen:
         self, tmp_path: Path
     ) -> None:
         """The documented limit (D-005 f): a re-open checks the tail only, so a gapped middle is
-        found by the next full scan and not by this one. Kills: a re-open that scans."""
+        found by the next full scan and not by this one. Kills: a re-open that scans.
+        """
         path = tmp_path / "logs" / "c1.jsonl"
         path.parent.mkdir()
         path.write_bytes(b"".join(_small_lines(3)))
@@ -1183,7 +1180,8 @@ class TestTailReopen:
     def test_a_huge_seq_is_capped_in_both_error_texts(self, tmp_path: Path) -> None:
         """D-005 (c): the texts name no log content. A string ``seq`` of 60,000 characters in the
         last line lands in the tail read's error and in the scan's error, capped. Kills: an
-        uncapped ``{seq!r}`` in either text."""
+        uncapped ``{seq!r}`` in either text.
+        """
         big = "A" * 60_000
         path = tmp_path / "logs" / "c1.jsonl"
         path.parent.mkdir()

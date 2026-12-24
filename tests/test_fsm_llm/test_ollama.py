@@ -43,7 +43,8 @@ class TestIsOllamaModel:
 class TestBuildOllamaResponseFormat:
     def test_transition_decision_has_no_schema(self):
         """The transition schema was removed (step 9.2): a transition_decision
-        call type gets the documented unknown-call-type fallback, ``None``."""
+        call type gets the documented unknown-call-type fallback, ``None``.
+        """
         assert build_ollama_response_format("transition_decision") is None
 
     def test_response_generation_returns_none(self):

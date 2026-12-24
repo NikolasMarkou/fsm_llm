@@ -1,11 +1,5 @@
-"""The ``retry`` derived form (gospel 2.6): a state wraps a ``call`` with a visit bound and an
+"""The ``retry`` derived form: a state wraps a ``call`` with a visit bound and an
 optional backoff ``wait``.
-
-A ``retry`` state is expanded, before anything is validated, into the wrapped call plus a silent
-gate (and, with a backoff, a pure-deadline ``wait``). The call runs at most ``max_attempts``
-times: the gate's retry edge reads ``visits.<state>`` and the give-up edge is the author's
-declared ``on_failure``. Offline: the bare ``API``, a real ``ToolRegistry`` and the one clock
-seam (``time`` of ``fsm_llm.engine.kinds.wait``).
 """
 
 from __future__ import annotations

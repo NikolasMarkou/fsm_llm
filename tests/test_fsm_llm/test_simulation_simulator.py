@@ -1,9 +1,4 @@
-"""The generic ``fsm_llm.simulation.Simulator`` and ``Budget`` (offline, scripted doubles).
-
-The class moved out of ``synthesis.simulation`` (plan c720601d step 5): it holds the
-interface rule (D-006 there, D-047 of plan 2cefeb61 before) and the bound rule (D-060)
-and nothing of the G6b verdict. The G6b rows live in ``tests/test_fsm_llm_synthesis``.
-"""
+"""The generic ``fsm_llm.simulation.Simulator`` and ``Budget`` (offline, scripted doubles)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Differential for the three API-key compare sites (plan 5980fbb7, step 7).
+"""Differential for the three API-key compare sites.
 
 ``monitor/server/application.py`` (``_require_api_key`` for HTTP, ``_api_key_matches`` for
 the WebSocket auth message) and ``agents/remote.py`` (``AgentServer.

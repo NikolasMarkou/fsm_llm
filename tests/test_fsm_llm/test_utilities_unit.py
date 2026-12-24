@@ -1,13 +1,6 @@
-"""
-Unit tests for the helpers of the old fsm_llm.utilities module, split at step 72 into
+"""Unit tests for the helpers of the old fsm_llm.utilities module, split at step 72 into
 fsm_llm.llm.json_extraction, fsm_llm.llm.text, fsm_llm.core.coerce, fsm_llm.core.loaders and
 fsm_llm.context.filtering.
-
-Tests cover:
-- extract_json_from_text: multiple extraction strategies
-- load_fsm_from_file: file loading and validation
-- load_fsm_definition: path vs ID dispatch
-- truncate_text: truncation logic
 """
 
 from __future__ import annotations
@@ -86,7 +79,7 @@ class TestExtractJsonFromText:
 
     # --------------------------------------------------------------
     # Strategy 3 (balanced-brace scan): complexity + tie-break pinning.
-    # The complexity fix must NOT move the FIRST-wins tie-break (D-023).
+    # The complexity fix must NOT move the FIRST-wins tie-break.
     # --------------------------------------------------------------
 
     def test_unbalanced_braces_do_not_scale_quadratically(self, timing_factor):
@@ -131,7 +124,7 @@ class TestExtractJsonFromText:
 
 
 class TestExtractJsonFenceSpanSkip:
-    """RB-10 (D-029): a fenced non-object is blanked, not truncated to.
+    """RB-10: a fenced non-object is blanked, not truncated to.
 
     The brace scan and the regex fallback must read the SAME string, with the
     fence span skipped in place so an object BEFORE the fence is still found.

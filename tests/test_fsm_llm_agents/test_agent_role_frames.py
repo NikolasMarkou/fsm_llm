@@ -1,4 +1,4 @@
-"""A role on a ``call`` whose target is a configured ``Agent`` frame (plan b437dce8 step 26).
+"""A role on a ``call`` whose target is a configured ``Agent`` frame.
 
 The role's ``tools`` bound the HOST tools of the frame and never the agent's own private steps,
 and the role's approver is asked inside the frame whether or not the agent has an approver of

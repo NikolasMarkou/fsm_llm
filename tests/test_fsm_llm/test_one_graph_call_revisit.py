@@ -1,4 +1,4 @@
-"""A ``call`` state entered again applies the call again (plan b6b24aef, D-011 and D-012).
+"""A ``call`` state entered again applies the call again.
 
 A call state used to keep its own final record on a revisit (``record_belongs`` matches its own
 state id), and the loader refuses a ``set`` or ``clear`` of a result key, so a graph that loops through

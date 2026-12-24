@@ -269,7 +269,7 @@ def _round(n: int, **override: str) -> dict[str, Any]:
 
 
 class TestTheRulesOfTheGraph:
-    """The rules the removed handlers held (plan 791517ca step 5), on real runs."""
+    """The rules the removed handlers held, on real runs."""
 
     def test_each_round_is_recorded_once_and_asked_afresh(self):
         result, asked = _run(_rejecting(), max_rounds=3)

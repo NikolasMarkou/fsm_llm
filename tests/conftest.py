@@ -430,17 +430,7 @@ def _session_llm_model():
 
 @pytest.fixture(autouse=True)
 def _llm_model_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``LLM_MODEL`` is set for every test (plan d454fd62 D-005, row 0.8).
-
-    The library has no default model: ``resolve_model`` raises
-    ``ModelNotConfiguredError`` when nothing names one. The 159 offline
-    ``AgentSettings()`` sites and every model-less ``API`` read it from here. A
-    test that needs the unset state deletes it itself with
-    ``monkeypatch.delenv(ENV_LLM_MODEL, raising=False)``; ``monkeypatch`` undoes
-    that at teardown, so the next test starts set again. Tests that clear the
-    whole environment (``patch.dict(os.environ, ..., clear=True)``) are
-    unaffected: they state their own.
-    """
+    """``LLM_MODEL`` is set for every test."""
     monkeypatch.setenv(ENV_LLM_MODEL, TEST_LLM_MODEL)
 
 

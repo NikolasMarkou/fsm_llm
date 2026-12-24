@@ -1,29 +1,4 @@
-"""The five presets on the graph ``react`` (plan 791517ca, step 3).
-
-``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and ``auto_memory`` extend the graph
-``react`` (``extends: react``); ``verified_react`` verifies in a ``verify`` state of the graph (``test_verify_steps.py``). This file holds what the conversion promises
-and what it deliberately changes:
-
-1. THE DOCUMENTS: the flat document of each preset is a graph pattern with no handler, the preset overlay
-   no longer redeclares ``max_iterations`` (the graph ``react`` declares it) and keeps its default value, and
-   no preset binds a hook.
-2. EQUAL TO THE HANDLER PATH: the seven rows that were handler rows of ``pattern_request_bytes.json`` run on
-   the graph and send, request for request, the requests recorded from the handler path
-   (``tests/fixtures/executables/preset_handler_rows.json``), except the enumerated kinds of difference of
-   ``tests/graph_differences.py``; the outcome is equal but for the parameters of the tool call, read as
-   key names (D-006). The twenty-five wave-two scenarios of the presets
-   (``handler_expected_wave2.json``) are held equal in ``test_wave2_frozen.py``. The two retry rows are held to the
-   handler path for their FIRST attempt only: after a rejection the retry keeps the conversation (the named
-   departure, ``test_verify_steps.py``).
-3. THE GRAPH GOLDEN: the graph run of each row is the recorded one (``pattern_graph_request_bytes.json``).
-4. THE NAMED DEVIATIONS (each one is a test below and a line of ``docs/executables.md``, never silent):
-   ``input_values_dropped``, ``call_result_visible`` and ``trace_timestamp`` in the requests after a tool ran;
-   the tool parameters of a trace entry are ``<omitted>`` values; a tool name must be state safe; the name of
-   a run is the id of the preset; ``respond`` is a call state; the reflection note counts think turns
-   (``test_reflect_variant.py``).
-5. THE GUARDS THAT STAY: a retry asks the human again, a denied tool never runs and a model-written preset
-   cannot bind a hook.
-"""
+"""The five presets on the graph ``react``."""
 
 from __future__ import annotations
 
@@ -47,7 +22,7 @@ from tests.test_fsm_llm.kind_corpus import _frozen_today
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _DROP = {"input_values_dropped"}
 _TRACE = {"trace_timestamp", "call_result_visible", *_DROP}
-#: the preset rows that run: a stream row of the golden has no run on ``Agent`` (streaming run is gone, D-007)
+#: the preset rows that run: a stream row of the golden has no run on ``Agent`` (streaming run is gone)
 _ROWS = tuple(n for n in runs.PRESET_ROWS if not n.endswith("_stream"))
 
 #: the rows the handler path froze with their texts, and the request index -> kinds of difference of each
@@ -77,7 +52,7 @@ def _attempt_one(name: str, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _keys_only(outcome: dict[str, Any]) -> dict[str, Any]:
-    """*outcome* with each tool's parameters read as key names (D-006: the graph omits the values)."""
+    """*outcome* with each tool's parameters read as key names (the graph omits the values)."""
     return {**outcome, "tools": [[n, sorted(p)] for n, p in outcome["tools"]]}
 
 

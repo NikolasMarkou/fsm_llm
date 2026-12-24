@@ -92,7 +92,8 @@ class TestPopKeepsTheFrameWhenTheEndIsRefused:
     """A3 (engine audit 2.1, D-050 and D-053 of plan 8a03483a): ``FSMManager.end_conversation``
     refuses with ``ConversationBusyError`` while a turn holds the child's lock, and tears nothing
     down. ``pop_fsm`` used to drop the frame anyway, so the child was orphaned: no stack entry
-    reached it, and ending the root left it alive for good."""
+    reached it, and ending the root left it alive for good.
+    """
 
     def test_a_refused_child_end_keeps_the_frame_and_the_root_can_still_end_it(
         self, api, monkeypatch
@@ -256,7 +257,8 @@ class TestEndConversationOfAnUnknownId:
 class TestAnInterruptedEndIsJudgedByTheInstance:
     """M2 (D-006 of plan 8525c797): a ``BaseException`` from the end of the child (``Ctrl-C``)
     is not caught by ``except Exception``, so the old pop took it for "not refused" and removed
-    the frame of a child that was still alive: a live conversation no stack entry reached."""
+    the frame of a child that was still alive: a live conversation no stack entry reached.
+    """
 
     def test_an_interrupt_after_the_teardown_still_drops_the_frame_and_raises(
         self, api
@@ -353,7 +355,7 @@ class TestPushedFsmSurvivesLruEviction:
 
 
 class TestPushRegisterAppendRace:
-    # plan 8525c797 step 6 (D-006): `_pending_push_ids` is a count per id. Two pushes of ONE
+    # plan 8525c797 step 6: `_pending_push_ids` is a count per id. Two pushes of ONE
     # content-hash definition share an id; the first to finish used to discard the guard of the
     # second, a cleanup then evicted the definition and the second child failed mid-greeting.
     @staticmethod

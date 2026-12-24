@@ -1,5 +1,5 @@
 """A yes/no field of a state reached by a transition is not settled by the message
-that caused the transition (plan 276ef57a, step 24).
+that caused the transition.
 
 Live (27b, a hand FSM and a synthesised one): entering ``confirm`` the pipeline
 asks the new state's fields what the SAME message holds for them; the model read
@@ -9,10 +9,6 @@ so the user's "yes" changed nothing. The cause is the per-field prompt: a bool
 field told the model to "only set null if the information is completely absent",
 and a silent message looked like a "no". The fix is one sentence for a bool field
 in a message prompt.
-
-The model is not run here: ``_ObedientModel`` answers a message that does not
-answer the question with ``False`` unless the prompt says that is null, which is
-what the 27b did before and after the sentence (live records in the plan).
 """
 
 from __future__ import annotations

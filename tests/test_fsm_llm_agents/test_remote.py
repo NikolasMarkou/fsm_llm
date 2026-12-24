@@ -1,7 +1,4 @@
-"""AgentServer opt-in API key and input size limit; RemoteAgentTool auth header.
-
-Plan plan-2026-09-24T091842-c1d5bfbc, D-006.
-"""
+"""AgentServer opt-in API key and input size limit; RemoteAgentTool auth header."""
 
 from __future__ import annotations
 

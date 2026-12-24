@@ -1,4 +1,4 @@
-"""The notes of the Phase P1 review (plan a555dcfe, step 28.4, D-035).
+"""The notes of the Phase P1 review.
 
 (a) a file that requires tools built with none is an ``AgentError``, not a ``TypeError``; (b) a run of
 a file that takes a verifier never ships an unverified answer; (c) the writer an ``on_iteration`` hook gets refuses a secret-looking entry as well

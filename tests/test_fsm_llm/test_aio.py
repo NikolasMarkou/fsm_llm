@@ -1,6 +1,6 @@
 """Tests for ``fsm_llm.aio``: drive a coroutine from sync code with no event loop.
 
-Every rule has a test that fails when the code is mutated (plan 51fde95b, step 2). The one
+Every rule has a test that fails when the code is mutated. The one
 version-sensitive rule (a suspended ``asend()`` is ended with ``throw(GeneratorExit)``, never
 ``close()``) is pinned by ``test_a_stream_that_suspends_is_closed_deterministically``.
 """
@@ -313,7 +313,7 @@ class TestAiterate:
 
 
 class TestAoffload:
-    """``aoffload``, the one worker hop (plan ace7a8c8 D-003): inline in sync mode."""
+    """``aoffload``, the one worker hop: inline in sync mode."""
 
     @staticmethod
     def probe(*args, **kwargs):
@@ -387,7 +387,7 @@ class TestModule:
 
 
 class TestAoffloadAll:
-    """The one fan-out (plan e2f26d0e D-032): bounded, ordered, stoppable, never swallowing."""
+    """The one fan-out: bounded, ordered, stoppable, never swallowing."""
 
     async def test_results_come_back_in_order_and_the_limit_bounds_the_overlap(self):
         guard = threading.Lock()

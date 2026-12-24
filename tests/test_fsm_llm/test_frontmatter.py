@@ -1,10 +1,4 @@
-"""Tests for ``fsm_llm.frontmatter``, the one YAML frontmatter seam.
-
-The seam was extracted from ``okf.py`` (plan 4c2042f3, D-003) and is shared by
-OKF and Agent Skills, so it is pinned here on its own: split, bounded load
-(limits are parameters), the no-follow read, the surrogate walk, layering, and
-the wiring ``okf/parser.py`` keeps to it.
-"""
+"""Tests for ``fsm_llm.frontmatter``, the one YAML frontmatter seam."""
 
 from __future__ import annotations
 
@@ -239,8 +233,9 @@ class TestReadBytes:
 
 
 class TestReadBytesRegularOnly:
-    """``regular_only=True`` (plan f6945fe6, D-011): an editor must never read a FIFO, a
-    device or a directory as an empty file, or its next save would replace it."""
+    """``regular_only=True``: an editor must never read a FIFO, a
+    device or a directory as an empty file, or its next save would replace it.
+    """
 
     @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no mkfifo")
     def test_a_fifo_is_refused_without_blocking(self, tmp_path: Path) -> None:
@@ -276,7 +271,8 @@ class TestReadBytesRegularOnly:
 class TestReadBytesWithoutNoFollow:
     """Windows has no ``O_NOFOLLOW``: the file is checked after the open (the symlink
     race of ``skills/catalog.py`` D-023 was wide open there, CI run 43959038258).
-    Simulated on any OS by deleting the flag."""
+    Simulated on any OS by deleting the flag.
+    """
 
     @pytest.fixture(autouse=True)
     def _no_flag(self, monkeypatch: pytest.MonkeyPatch) -> None:

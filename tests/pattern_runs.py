@@ -1,51 +1,10 @@
-"""Scripted runs of the built-in agent patterns (plan a555dcfe, step 8).
+"""Scripted runs of the built-in agent patterns.
 
 One harness serves the golden that guards the pattern files: the bytes of every request each
 pattern sends to a scripted model (``request_bytes()``). Held by
 ``tests/test_fsm_llm_agents/test_pattern_request_bytes.py``; the fixture is written by
 ``python -m tests.executables_corpus --write`` (never to make a failure go away: a difference is a
 pattern that now sends something else).
-
-Interface contract:
-
-- ``CASES``: ``{case name: Case}``, built lazily; ``Case(build, task, native)`` where ``build()``
-  returns a fresh agent wired to a fresh ``ScriptedModel`` (the second item of the pair), so no
-  state is shared between cases or runs.
-- ``run_case(name)``: ``{"requests": [...], "outcome": {...}}`` for one run. ``requests`` is one
-  ``{"call", "label", "sha256"}`` per request the model got, hashed over its JSON with the clock frozen and timestamps and uuids
-  normalised; ``outcome`` is the agent result's answer, status and tool trace. Failure mode: a
-  pattern that raises is recorded as ``{"raised": <type name>}``, never propagated.
-- ``request_bytes()``: the fixture as a plain dict.
-- ``graph_agent(pattern, *, tools, approver, model, ...)`` and ``run_graph_case(pattern, *, tools,
-  approver, script, ...)`` (plan 31d45e86 steps 1 and 10): the seam of the graph conversion. ``pattern`` is
-  the name of a shipped pattern file, the ``Path`` of a pattern document, or the ``Path`` of a graph
-  template (kind ``pattern``, ``body.fsm`` carries a ``template`` header, no handler:
-  the shipped ``agents/patterns/react.json`` and ``reflexion.json``, ``graph_doc(name)``, the ``approval``
-  variant for ``*_approval``,
-  ``graph_variants(name)``); ``tools`` a ``ToolRegistry``; ``approver`` a ``HumanInTheLoop`` or ``None``.
-  A pattern runs through ``Agent``. A graph template runs through
-  ``GraphAgent``: its options derived from the tools (``agents.pattern_tools.tool_options``) and the
-  config, its text variables the ones the pattern path computes (``think_instructions``,
-  ``context_names``, ``tool_names``), a ``GraphExecutable`` machinery built with ``approver=``, run on
-  ``RunContext(llm_interface=, tools=)``. Both return the
-  same shape, so one row compares both paths. ``run_graph_case`` returns ``{"requests", "outcome"}`` of
-  ``run_case``. Failure mode: a run that raises is recorded as ``{"raised": <type name>}``; a pattern
-  name that is not shipped is a ``KeyError``.
-- ``GraphAgent.run(task)`` returns a ``RunResult`` whose ``detail`` holds what ``_outcome`` reads. Three outcome
-  fields are DERIVED from the graph run (``detail["stop_reason"]`` and the tool calls of ``detail["trace"]``): ``stop_reason`` (from the terminal ``result``
-  of the graph: ``ok`` is ``answered``, ``aborted/budget_spent`` is ``max_iterations``, ``failed`` with no
-  reason is ``stalled``, the lossy inverse of ``core.codes.status_of_stop_reason``), ``tools`` (the tool
-  name and the KEY names of its input parsed back from the ``observations`` output, the one place a graph
-  keeps them: D-001 of plan b6b24aef, a graph never records a tool input value) and
-  ``answer`` (the last spoken reply, ``RunResult.answer``).
-- The negative-path rows (``_negative_cases``: denied approval, stall, forced stop, unknown tool, empty
-  input recovery, timed-out tool, for ``react`` and ``reflexion``) are cases whose agent is built by
-  ``graph_agent``; their golden is the CURRENT handler path's, written before the conversion.
-- ``scripted_model`` is NOT thread safe by design; the patterns that fan out (orchestrator) run
-  their workers on a stub that never reaches the model.
-
-The ``native_fc`` case drives the litellm stub of ``test_native_fc_golden.py`` (its request bytes
-are pinned there, not here, so ``request_bytes()`` leaves them out).
 """
 
 from __future__ import annotations
@@ -531,14 +490,7 @@ def graph_agent(
     callables: Mapping[str, Any] | None = None,
     variants: tuple[str, ...] = (),
 ) -> Any:
-    """The agent that runs *pattern* with *tools* and *approver* (``run``).
-
-    The seam of the graph conversion (plan 31d45e86): the ``react`` and ``reflexion`` files run on ``Agent``
-    (plan f2de25c6 steps 1.2 and 3.1); another graph template (a pattern document whose ``body.fsm`` carries a
-    ``template`` header, plan b6b24aef) runs on the ``GraphAgent`` prototype with the *variants* given; any
-    other file or document runs on ``Agent``. *config* is the dict of ``Agent`` settings (``_config()``); a
-    host callable of *callables* is the keyword of ``Agent`` that carries it.
-    """
+    """The agent that runs *pattern* with *tools* and *approver* (``run``)."""
     settings = dict(config or _config())
     if not isinstance(pattern, str) and pattern.stem in _ON_AGENT:
         return Agent(
@@ -586,12 +538,7 @@ def graph_pattern_agent(
     options: Mapping[str, Any] | None = None,
     **api_kwargs: Any,
 ) -> Any:
-    """An ``Agent`` over the graph template at *path* (plan b6b24aef step 3: graph mode).
-
-    The production seam of graph mode, built on a test fixture until step 5 ships the documents: the
-    agent registers no handler, runs the template on the standard run with ``API(tools=, approver=)``
-    and the ``approval`` variant under its own HITL predicate (``variants`` is not an argument).
-    """
+    """An ``Agent`` over the graph template at *path* (graph mode)."""
     return Agent(
         _document(path),
         tools,
@@ -704,12 +651,7 @@ CONVERTED_ROWS: tuple[str, ...] = (
 
 
 def agent_cases() -> dict[str, Case]:
-    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 steps 3.1 to 3.4).
-
-    The names are the rows of ``CONVERTED_ROWS`` (same task, scripted model and arguments), so each
-    row compares with the same golden entry as the class run. The stream rows have no entry:
-    ``Agent`` has no streaming run (D-007).
-    """
+    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 steps 3.1 to 3.4)."""
     return {
         "maker_checker": Case(
             lambda m: Agent(
@@ -796,11 +738,7 @@ def _memory_on_agent(m: ScriptedModel, floor: float = 0.0) -> Agent:
 
 
 def preset_agent_cases() -> dict[str, Case]:
-    """The preset rows of ``PRESET_ROWS`` that have no stream, built on ``Agent`` (plan f2de25c6 step 4.1).
-
-    Same task, scripted model and arguments as ``_preset_cases``, so each row compares with the same golden
-    entry (``pattern_graph_request_bytes.json``) as the class run: the very requests and outcome through the
-    verify, recall and remember states of the graph."""
+    """The preset rows of ``PRESET_ROWS`` that have no stream, built on ``Agent``."""
     return {
         "verified_react_retry": Case(lambda m: _verified_on_agent(m, accept_from=2)),
         "verified_react_rejected": Case(
@@ -818,13 +756,15 @@ def preset_agent_cases() -> dict[str, Case]:
 
 def run_case(name: str) -> dict[str, Any]:
     """Run the row *name* of ``agent_cases``, ``_base_cases`` or ``preset_agent_cases`` once: ``{"handlers",
-    "requests", "outcome", "texts"}`` (every row runs on ``Agent``; a stream row has none, D-007)."""
+    "requests", "outcome", "texts"}`` (every row runs on ``Agent``; a stream row has none).
+    """
     return _run({**_cases(), **agent_cases(), **preset_agent_cases()}[name])
 
 
 def _base_cases() -> dict[str, Case]:
     """The rows of the handler golden (``pattern_request_bytes.json``, ``pattern_handler_order.json``): the
-    parallel ``react`` and ``native_fc``, run on ``Agent`` (plan f2de25c6 steps 3.4, 4.2 and 7.1)."""
+    parallel ``react`` and ``native_fc``, run on ``Agent`` (4.2 and 7.1).
+    """
     return {
         "parallel_react": Case(
             lambda m: Agent("parallel_react", _tools(many=True), **_kw(m))

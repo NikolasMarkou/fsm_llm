@@ -1,29 +1,5 @@
 """Crash proofs of the event log: a killed process, every death offset, the fsync policy.
 
-Plan 21e6f00d step 11 (roadmap row 1.3). Three proofs, none timing-based (``seq`` is the order,
-no test reads or asserts on ``ts``):
-
-1. One real child process, killed with ``Popen.kill()`` while a model call is blocked: the log
-   is readable, its tail is the open turn with its ``llm/request`` last, the dead holder's lock
-   is free, and ``API.resume`` restores the last committed turn with the transcript,
-   the in-flight tool as ``unknown`` and nothing retried. This test is NOT marked ``slow`` or
-   ``integration`` (CI deselects both), and a collection test pins that no test of this file
-   carries a marker.
-2. The deterministic variant every leg runs: the module-level ``jsonl._write`` is patched to
-   die (a ``BaseException``) at the k-th event, whole or torn to half its bytes, and to drop
-   every later write, for every k over a full scripted run of a completion-state tool exchange
-   and of a Pass-2 failure that is rolled back and then killed. For every k the log is exactly
-   the acknowledged prefix, the model double ran only calls whose ``llm/request`` is on disk,
-   and the restored conversation is the last committed state (the pre-turn state inside an
-   open turn), never a half state.
-3. The product paths (plan 3f4530d3 step 9): the same sweep over a scripted run that goes through
-   the producers (a registry tool, an approval, the extraction family, a host write, the greeting),
-   through the sync and the async entry points (in async mode a death lands in a lane thread), and
-   over a spent turn budget. The golden is the LIVE view at each boundary and equals what the parent
-   archive showed with the default log in memory (``fixtures/event_log_parity_golden.json``).
-4. The fsync policy: exactly ``llm/request``, a side-effecting ``tool/call`` and ``turn/end``
-   are followed by one ``fsync``, counted through the ``_fsync`` indirection.
-
 Unverified until the Windows run: that ``Popen.kill()`` (``TerminateProcess``) on a Windows
 child leaves a log the parent can read and a lock the parent can take, that the child imports
 ``fsm_llm`` there within the deadline (its environment is ``SYSTEMROOT`` and ``PATH`` only),
@@ -89,14 +65,7 @@ class _Crash:
 
 @dataclass(frozen=True)
 class _Scenario:
-    """A scripted run the sweep kills at every event.
-
-    ``make_llm`` builds the double, ``play(log, llm, record)`` runs the whole conversation on a
-    log and calls ``record(api, conversation_id)`` after every step that wrote events,
-    ``resume(log, llm)`` builds the API that resumes from a log, ``view`` reads what a
-    restore must reproduce. Every model call is logged before it is made, the root greeting
-    included (plan 3f4530d3 step 2 dropped ``greeting_calls``, the calls the log did not hold).
-    """
+    """A scripted run the sweep kills at every event."""
 
     name: str
     make_llm: Callable[[], ScriptedLLM]
@@ -350,7 +319,8 @@ class TestTheProductPaths:
     entry points (in async mode every boundary write is a job of a lane thread, so a death lands
     in a lane thread and reaches the awaiting turn as the same ``_Dead``). The golden view is the
     LIVE view at each boundary and equals the view the PARENT archive showed with the default log
-    (``fixtures/event_log_parity_golden.json``, written on the plan base), never a fold."""
+    (``fixtures/event_log_parity_golden.json``, written on the plan base), never a fold.
+    """
 
     def _sweep_the_products(
         self, tmp_path: Path, scenario: _Scenario, *, torn: bool

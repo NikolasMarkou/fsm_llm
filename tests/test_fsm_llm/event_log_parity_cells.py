@@ -1,33 +1,4 @@
-"""The parity cells of the event log (not collected: no ``test_`` prefix; plan 3f4530d3 step 9).
-
-A CELL is one scripted product run on a REAL ``LiteLLMInterface`` whose ``completion`` (and
-``acompletion``) is the scripted ``Provider`` below, so the bytes the provider receives are the
-bytes a host would send. Five cells: ``greeting`` (a speaking and a silent start, a pushed child's
-greeting, a pop), ``tool`` (registry tools the host runs before a turn, under the conversation's
-event scope: ok, read-only, raising, unknown, truncated), ``react`` (a ``react agent`` run that calls a registry tool), ``approval`` (a
-``react agent`` whose gated tool is approved, then denied) and ``call`` (a ``call`` state that runs a
-child frame through a resolver). Each runs through the SYNC entry points (no event loop) or the
-ASYNC ones (``asyncio.run``), with a log or without.
-
-Interface contract:
-    - ``CELLS``: ``{name: cell}``; ``cell(log, use_async) -> Run``. ``log`` is an ``EventLog``
-      or ``None`` (the default log in memory: the cell passes no ``event_log=`` argument at all, so the same cell
-      runs on a tree that predates the log keyword).
-    - ``Run``: ``outcome`` (what a caller can observe, scrubbed of clocks and ids, JSON-able:
-      replies, data, history, state, usage, one record per provider request
-      with the sha256 of its bytes), ``received`` (the raw provider kwargs, for the rebuild test)
-      and ``cid`` (the root conversation id, ``None`` for an agent run).
-    - ``golden_document()`` runs every cell with the default log in both modes and returns the document that
-      ``--write`` stores in ``fixtures/event_log_parity_golden.json``. WRITE IT ONLY ON A
-      ``git archive`` COPY OF THE PARENT (the plan base 7b1206e3 for step 9, where no event
-      producer exists): the file then says what the product did before the producers, and a tree
-      with the default log must say the same, byte for byte. A failure of that comparison is a
-      producer that moved a byte or a value, never a fixture to refresh.
-    - Failure mode: a cell never catches; an unscripted provider call raises ``KeyError``.
-
-Usage on a copy of the parent: ``PYTHONPATH=<copy>/src python -m tests.test_fsm_llm.event_log_parity_cells
---write PATH`` (run from the copy; the module asserts ``fsm_llm`` is imported from it).
-"""
+"""The parity cells of the event log (not collected: no ``test_`` prefix)."""
 
 from __future__ import annotations
 
@@ -496,7 +467,7 @@ def approval_cell(log: Any, use_async: bool) -> Run:
     )  # fmt: skip
 
     def decide(request: Any) -> bool:
-        # the identity of a call (review R8, D-041) is per run: the golden is the parent's request
+        # the identity of a call (review R8) is per run: the golden is the parent's request
         assert request.call_digest and request.conversation_id
         asks.append(request.model_dump(exclude={"call_digest", "conversation_id"}))
         return len(asks) % 2 == 1

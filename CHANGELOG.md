@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `OTELExporter.enable` needs an `EventCollector`; spans no longer carry `model`, `tokens` or `latency_ms`.
 - Monitor: an FSM with a `call` state on a built-in executable launches without `--library` or `--executables`.
 - Monitor: the Builder no longer launches a built-in agent in place of an invalid agent draft.
+- **BREAKING:** `Agent("self_consistency")` returns a `failed` `RunResult` when no sample came or `aggregation_fn` fails. Old form: it raised `AgentError`.
 - **BREAKING:** `ResponseGenerationResponse` refuses an unknown field; it was dropped silently.
 - `fsm_llm.fileio` names what an editor of stored files shares: `root_dir`, `unlinked_child`, `read_for_editor`, `check_text`, `checked_bytes`, `save_stored`, `delete_stored`, `refuse_other_spelling`, `spelled_otherwise` and `CREATE_MODE`.
 - The loader names every broken edge and the states it orphans in one message. A structural defect beside a field error is reported on the next run, once the fields are right.
@@ -127,6 +128,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JsonLogic no longer returns its private undefined value inside a result. `{"var": ""}` (or `{"var": null}`) in a `reduce` body returns the scope, and an accumulator that was undefined (arithmetic that failed) left the evaluator nested in it, directly or through `map`, `filter`, `merge`, `obj`, `if`, `and`, `or` or as `cat` text `<undefined>`; a `set` could store it, and it was not JSON and read differently after a save and restore. The scope is now handed out with `null` for that accumulator, so the whole scope compares equal to an `obj` holding `null`; `{"var": "accumulator"}` stays undefined and its comparisons are unchanged.
 - A bad role file is always the one `ValueError` starting `role file:` (`read_role_file`, `read_role_document`, `read_connection_records`, `RoleFacts.from_json`). A connection `temperature` written as an integer too large for a float raised `OverflowError`, so `fsm-llm-monitor --roles` and `fsm-llm-meta --role-catalog` printed a traceback; a path with a NUL byte or a lone surrogate raised Python's own error; and a connection or tool name that is an integer over Python's digit limit (in a Python mapping) raised Python's digit-limit error.
 - `fsm-llm-validate` and `FSMValidator` refuse every file the loader refuses. A value outside a closed vocabulary, such as a terminal `result.status` of `nope`, was reported as a warning and the file then failed at load.
+- The `self_consistency` and `native_fc` documents end a failed run in a terminal that says so. Applied by a plain `call`, such a run was reported as `ok`. The identities of both documents change, and a `native_fc` run takes one more silent step.
 - `call.eval` accepts a graph with a `conversation.result_key`. The gate had no entry for that key, raised inside and refused every such graph with the code `check`; the key is now judged like every other result key.
 
 ### Security

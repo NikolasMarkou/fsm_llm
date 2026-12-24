@@ -1,16 +1,4 @@
-"""The dwell rule of the bounded run loops (plan 9ee64bbc step 3; decisions D-014 to D-017, D-019).
-
-With ``dwell_steps=N``, ``run_until_terminal``, ``arun_until_terminal`` and the two streams
-return, without ending, once N steps in a row changed nothing at the top of the stack: the same
-frame, state, depth, public data and, when the definition reads ``visits``, ``_visits`` (step 5,
-D-019: a counter nothing reads is no progress). The last ``AdvanceResult`` then carries
-``suspended=Reason.NEEDS_USER_INPUT``; a stream just ends. The rule is on by default
-(``DEFAULT_DWELL_STEPS``, 3, since step 5); ``dwell_steps=None`` turns it off. It is
-asked after both budget checks and before the hooks, so a budget spent in the same round still
-raises and the stopping round is no step and charges no ledger; a pending cancel, a spent ledger
-and a spent lifetime budget of the top win over it. A step taken at a budgeted child that settle
-pops restarts the count (the owner's scope, D-015). Each row names the mutant it kills.
-"""
+"""The dwell rule of the bounded run loops (decisions D-014 to D-017)."""
 
 from __future__ import annotations
 
@@ -172,7 +160,8 @@ class TestOtherStopsComeFirst:
 
     def test_a_seconds_budget_spent_in_the_same_round_still_raises(self, clock):
         """Step 3 spends the clock; round 4 raises for the seconds budget, not the rule. Kills:
-        the rule asked before the seconds check."""
+        the rule asked before the seconds check.
+        """
         llm = _JumpLLM(clock)
         api, cid = _start(_trip_fsm(), llm)
 
@@ -226,9 +215,10 @@ class TestOtherStopsComeFirst:
 class TestTheStreamJustEnds:
     def test_a_stream_stopped_by_the_rule_ends_with_no_error(self, subtests):
         """The stream yields one reply per step and ends; the caller tells a stop from an end
-        by ``has_conversation_ended`` (D-016). A stream that names no ``dwell_steps`` stops the
+        by ``has_conversation_ended``. A stream that names no ``dwell_steps`` stops the
         same way (the default, step 5); with the rule off (``None``) the same stall raises.
-        Kills: a stream that ignores ``dwell_steps`` or raises at the stop."""
+        Kills: a stream that ignores ``dwell_steps`` or raises at the stop.
+        """
         for entry in _STREAMS:
             with subtests.test(entry=entry):
                 llm = _Late(None)

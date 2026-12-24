@@ -1,10 +1,4 @@
-"""A tree of spawned runs at its edges (plan b437dce8 step 20, review pass 3).
-
-Who may end a run by name, what happens to the runs below a run that ended (in this process and
-after a restart), a child's inbox across a crash, and the id of a spawned run in what a model is
-sent. Every row runs the real Runner on scripted doubles (no network, no model). Each row names
-the mutant it kills.
-"""
+"""A tree of spawned runs at its edges (review pass 3)."""
 
 from __future__ import annotations
 

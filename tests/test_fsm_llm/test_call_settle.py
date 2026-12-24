@@ -1,14 +1,4 @@
-"""``settle``: what applies a call record after the turn (plan baa37f40, step 12, D-023, roadmap E3.2).
-
-The call executor (``test_call_executor.py``) writes a ``running`` request in Pass 1. ``settle``
-(``engine/api/calls.py``) runs at the start and the end of ``aconverse`` and ``aadvance`` and at
-the normal end of a stream, after the manager released the conversation: it pushes the child (the
-declared inputs only, never the parent's context), and when the child ended or its own budget is
-spent it pops it with ONE merge of the declared ``returns`` and the final record. It takes the
-target, the inputs and the budgets from the parent's own definition and context, never from the
-record. Each row names the mutant it kills (census D1, D3, D7). Offline: a scripted model, a
-one-class resolver, events and bounded waits instead of sleeps.
-"""
+"""``settle``: what applies a call record after the turn."""
 
 from __future__ import annotations
 
@@ -293,10 +283,11 @@ class TestTheSyncNames:
 
 
 class TestTheTargetsOwnOutputMap:
-    """D-030 (plan baa37f40, step 14): a call that declares no ``returns`` takes the output map
+    """A call that declares no ``returns`` takes the output map
     its target carries (``ResolvedTarget.returns``, a strategy's ``results``): every non-None
     child value under its parent key, tolerant of a key the child never wrote. A declared
-    ``returns`` is the whole rule as before."""
+    ``returns`` is the whole rule as before.
+    """
 
     _MAP: ClassVar[dict[str, str]] = {"answer": "solution", "extra": "never_written"}
 
@@ -342,7 +333,8 @@ class TestTheTargetsOwnOutputMap:
         """D-044 (1), review iter1 concern 3: the loader refuses a declared `returns` that names
         a handler-only key (rule 3 of `kind_call`); the target's own map is the same merge, so
         it follows the same rule. Kills (D3): `_mapped_returns` with no handler-only rule (the
-        child's model value would land on a key the parent keeps from models)."""
+        child's model value would land on a key the parent keeps from models).
+        """
         flow = await _flow(
             config=_call(returns={}),
             maps={_TARGET: {"guarded": "solution", "answer": "solution"}},
@@ -369,9 +361,10 @@ class TestTheTargetsOwnOutputMap:
         assert flow.api.get_data(flow.cid)["guarded"] == "solved why"
 
     def test_a_child_key_a_classification_can_write_is_not_handler_written(self):
-        """A handler-only key stays classifiable (plan 52ce5464 D-002), so a model can still
+        """A handler-only key stays classifiable, so a model can still
         write it in the child: listing it is no provenance. Kills: an exception that trusts
-        `handler_only_keys` of the child alone."""
+        `handler_only_keys` of the child alone.
+        """
         from fsm_llm.engine.api.pop_outcome import _handler_written
 
         child = _child_definition(steps=2)
@@ -432,7 +425,8 @@ class TestEveryFailureHasItsReason:
     async def test_a_spent_child_budget_aborts_and_pops_the_frame(self):
         """Two steps of work and ``max_steps=1``: the engine pops its OWN frame at the budget
         stop (the one case of D-023) with nothing merged. Kills: a settle that leaves the spent
-        frame (the run loop would then raise on the child's next turn)."""
+        frame (the run loop would then raise on the child's next turn).
+        """
         flow = await _flow(config=_call(max_steps=1), steps=2)
         await flow.api.arun_until_terminal(flow.cid, max_steps=10)
         assert flow.record() == _final("aborted", "budget_spent")
@@ -506,7 +500,8 @@ class TestEveryFailureHasItsReason:
         """An outage in the child's greeting (the push rolled itself back) is the FINAL record
         ``failed/provider_error`` and the entry returns (D-026 (6)): nothing is orphaned, the
         edge fires on the next turn and the call is not asked again. Kills: an outage that
-        propagates, one that leaves the request ``running`` (re-asked at every entry)."""
+        propagates, one that leaves the request ``running`` (re-asked at every entry).
+        """
         llm = ScriptedLLM(default_response="r")
         flow = await _flow(greeting="Hello.", llm=llm, steps=2)
         with patch.object(
@@ -524,7 +519,8 @@ class TestEveryFailureHasItsReason:
     ):
         """A child greeting refused for an over-cap prompt (D-048 of plan 276ef57a) is the FINAL
         record ``failed/prompt_too_large``, not ``provider_error``: no request was sent. Kills:
-        the call path that maps every ``LLMResponseError`` to ``provider_error``."""
+        the call path that maps every ``LLMResponseError`` to ``provider_error``.
+        """
         llm = ScriptedLLM(default_response="r")
         flow = await _flow(greeting="Hello.", llm=llm, steps=2)
         with patch.object(
@@ -736,8 +732,9 @@ class TestTheRecordIsNotTrusted:
 
 
 class TestTheIdentitiesAreTheOnesThatWerePushed:
-    """The final record labels the child with what settle PUSHED (D-027), never with the
-    identities of the public ``running`` record."""
+    """The final record labels the child with what settle PUSHED, never with the
+    identities of the public ``running`` record.
+    """
 
     @staticmethod
     async def _pushed(flow: Flow) -> None:
@@ -1107,8 +1104,9 @@ async def _run_sequence(
 class TestTwoCallStates:
     async def test_two_call_states_in_sequence_both_run(self):
         """Both states use the default ``call_result``: the second must not take the first's
-        final ``ok`` for its own answer. Kills (D-025): a skip on any non-None value, and a final
-        record with no ``state`` stamp (the second state would then skip)."""
+        final ``ok`` for its own answer. Kills: a skip on any non-None value, and a final
+        record with no ``state`` stamp (the second state would then skip).
+        """
         api, cid, pushed = await _run_sequence(_sequence())
         assert pushed == ["ChildOne", "ChildTwo"]
         assert api.get_stack_depth(cid) == 1
@@ -1138,8 +1136,9 @@ class TestTwoCallStates:
 
     async def test_settle_never_applies_a_running_record_of_another_state(self):
         """A ``running`` record stamped by another state (a host write, a snapshot, a log) sits in
-        the key while the parent is in ``work``: settle pushes nothing. Kills (D-025): a settle
-        that reads the status and mode and not the stamp."""
+        the key while the parent is in ``work``: settle pushes nothing. Kills: a settle
+        that reads the status and mode and not the stamp.
+        """
         flow = await _flow(steps=2)
         foreign = {
             "status": "running",
@@ -1177,7 +1176,8 @@ def _says(*pairs: tuple[str, str]) -> ScriptedLLM:
 
 class TestArrival:
     """The executor decides ON ARRIVAL (D-026 (1)): the request is written in the turn that
-    enters the call state and the end-of-entry settle pushes the child in that turn."""
+    enters the call state and the end-of-entry settle pushes the child in that turn.
+    """
 
     async def test_the_request_is_written_and_the_child_pushed_in_the_arriving_turn(
         self,
@@ -1219,7 +1219,8 @@ class TestArrival:
 
     async def test_the_exit_edge_takes_one_parent_turn(self):
         """The documented finish side (D-026 (2)): the pop leaves the parent in the call state
-        with the final record, and the parent's next turn evaluates the exit edge."""
+        with the final record, and the parent's next turn evaluates the exit edge.
+        """
         flow = await _flow(arrive=True, steps=1)
         await flow.api.aadvance(flow.cid)  # arrive, request, push
         await flow.api.aadvance(flow.cid)  # the child's only step; settle pops it
@@ -1245,8 +1246,8 @@ class TestStreamEntriesSettleAtTheirStart:
 
 class TestAnEmptyStreamChunkSpendsNoLeadNewline:
     """The lead newline after a start greeting belongs to the first chunk that carries text; an
-    empty delta (a provider keep-alive) must not spend it nor count as text sent (plan 0bcc06f1
-    step 5, Minor 1). Kills: `yield lead + chunk` for an empty chunk."""
+    empty delta (a provider keep-alive) must not spend it nor count as text sent (Minor 1). Kills: `yield lead + chunk` for an empty chunk.
+    """
 
     _FSM: ClassVar[dict[str, Any]] = kc._fsm(
         "Speak",
@@ -1269,7 +1270,7 @@ class TestAnEmptyStreamChunkSpendsNoLeadNewline:
         answers = iter(rounds)
 
         async def fake_settle(api, conversation_id, **_options):
-            # the END settle passes `wake=True` (plan 9ee64bbc step 9, D-029)
+            # the END settle passes `wake=True`
             return Settled(next(answers, []))
 
         llm = ScriptedLLM(default_response="x", stream_chunks=chunks)
@@ -1327,7 +1328,8 @@ class TestAHandPopForgetsTheMarksSettleKept:
     """M1 (D-006 of plan 8525c797): a host that pops a frame settle pushed by hand left the
     marks of that frame (a ``ResolvedTarget`` and its definition among them) in
     ``_call_marks`` for the life of the ``API``: only the settle pop and the root end forgot
-    them."""
+    them.
+    """
 
     async def test_a_hand_pop_drops_what_settle_kept_for_the_child(self):
         flow = await _flow(steps=3)
@@ -1345,9 +1347,10 @@ class TestAHandPopForgetsTheMarksSettleKept:
 
 class TestACallChildIsNotTheLastReply:
     async def test_the_greeting_of_a_terminal_call_child_keeps_the_follow_up_line(self):
-        """Step 20.1 (D-075): the closing line says the conversation ends after the reply; the
+        """Step 20.1: the closing line says the conversation ends after the reply; the
         parent of a call child goes on after the pop. Kills: a ``settle`` push that starts the
-        child as a root (the child's terminal greeting then says goodbye)."""
+        child as a root (the child's terminal greeting then says goodbye).
+        """
         flow = await _flow(steps=0, greeting="Hello from the child")
         await flow.api.aadvance(
             flow.cid
@@ -1366,7 +1369,8 @@ class TestExemptStatesOfARunOnAnEndedCallChild:
     """Plan 0bcc06f1 step 14 (claim 8): a run whose top is an ENDED CALL CHILD goes on, because
     ``_run_rounds`` lets ``settle`` pop it first, so the ids of ``seconds_exempt_states`` are
     checked against the frames below it even with no ``before_step``. Every other ended top
-    keeps the rule of 944e2692/D-052: a run that steps nothing is not checked."""
+    keeps the rule of 944e2692/D-052: a run that steps nothing is not checked.
+    """
 
     async def _ended_call_child(self) -> Flow:
         flow = await _flow(steps=1)

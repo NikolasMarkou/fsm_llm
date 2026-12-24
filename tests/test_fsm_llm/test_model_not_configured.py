@@ -1,10 +1,4 @@
-"""No silent default model: ``resolve_model`` raises ``ModelNotConfiguredError``.
-
-Plan d454fd62 D-005 (roadmap row 0.8), plan ace7a8c8 D-048 (row 0.15: no tier
-falls back, eval and the monitor included). The root autouse fixture in
-``tests/conftest.py`` sets ``LLM_MODEL`` for every test, so each test that needs
-the unset state removes it explicitly.
-"""
+"""No silent default model: ``resolve_model`` raises ``ModelNotConfiguredError``."""
 
 from __future__ import annotations
 
@@ -87,10 +81,7 @@ class TestResolveModelRaises:
 
 
 class TestTheOneResolver:
-    """Plan ace7a8c8 D-048 (roadmap 0.15): ``resolve_model`` is the only resolver.
-
-    The entry-point sweep is ``tests/test_fsm_llm_regression/test_no_model_paths.py``.
-    """
+    """Plan ace7a8c8 D-048: ``resolve_model`` is the only resolver."""
 
     def test_api_refuses_an_unset_model(self, unset):
         with pytest.raises(ModelNotConfiguredError):

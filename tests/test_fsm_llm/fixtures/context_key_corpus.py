@@ -1,43 +1,8 @@
 """Hand-authored context-key corpus for the forbidden-pattern security control.
 
-======================================================================
-WHAT THIS ARTIFACT IS -- AND WHAT IT IS NOT
-======================================================================
-
-    THIS IS A **REGRESSION-PROBE + SHAPE-COVERAGE** ARTIFACT.
-    IT IS **NOT** AN INDEPENDENCE STATISTIC.
-
-This corpus DELIBERATELY RESTATES prior bypass vocabulary. Every name and
-value a previous round measured as leaking, or as over-stripped, is kept
-here on purpose so that a closed bypass cannot silently reopen. That
-property is exactly what makes it USELESS as an independence measurement:
-a set assembled to regress known failures is, by construction, correlated
-with the failures it was assembled from.
-
     Computing a "vocabulary-independence" figure from this file is a
     METRIC CATEGORY ERROR. Do not do it, and do not quote a number
     derived from it as evidence that the filter generalises.
-
-The independence corpus is a SEPARATE artifact: `holdout_key_corpus.py`
-(ships at plan step 8, banner-marked BURNED once it has been measured).
-Keep the two files, and the two claims they support, apart -- collapsing
-them is the error that invalidated a prior plan's headline figure
-(`plans/LESSONS.md` [I:5]; H-7).
-
-The second purpose of this file is SHAPE COVERAGE. The value layer of the
-control carves out ~13 value SHAPES (canonical UUID, ULID, PEM armour,
-published vendor prefix, colon composites, sub-length, whitespace,
-percent-encoding, paths, slash runs, single character class, low entropy)
-plus the token arm's numeric/non-str split. A corpus containing zero
-instances of a shape its own carve-outs exist to handle cannot measure
-those carve-outs at all -- which is precisely how all five of the defects
-this plan closes stayed invisible. So every shape below carries at least
-one CREDENTIAL instance and at least one SAFE instance, mechanically
-enforced by the shape-coverage guard in `test_context_unit.py`.
-
-======================================================================
-
-THE CONSTRUCTION RULE IS THE POINT OF THIS FILE, so it is stated next:
 
     Every name below is written by hand from REAL-WORLD application vocabulary.
     Nothing here may be generated, derived or copied from `fsm_llm.constants` --
@@ -45,20 +10,8 @@ THE CONSTRUCTION RULE IS THE POINT OF THIS FILE, so it is stated next:
     not by importing the module at all. This module MUST NOT import
     `fsm_llm.constants`.
 
-Why the rule exists. Three consecutive corpora in this plan (step 8's, D-016's,
-D-026's 6330-key one) were enumerated by crossing the allowlist's own token list
-with itself. Such a corpus is STRUCTURALLY INCAPABLE of containing a key whose
-suffix the allowlist omits, so it reports 0 over-strips no matter what the
-pattern does -- D-026's "107 policy-shaped keys: 0 over-stripped" was guaranteed
-by construction, not measured. And for three consecutive rounds the residual
-defect hid in exactly that blind spot: round 1 an under-match, round 2 an
-over-match of the same class. A corpus drawn from the vocabulary under test can
-only ever confirm the pattern against itself.
-
 So: to add a key here, think of an application you have seen, and write the key
 name that application would use. Do not read `constants.py` first.
-
-See decisions.md D-030.
 """
 
 # --------------------------------------------------------------------------
@@ -266,7 +219,7 @@ SAFE_KEYS: tuple[str, ...] = (
 # both fail the test -- so the cost of the fail-closed default stays visible and
 # cannot drift silently in either direction.
 #
-# Why these specifically are NOT fixed (D-030): a key is kept when its WHOLE
+# Why these specifically are NOT fixed: a key is kept when its WHOLE
 # suffix decomposes into allowlisted tokens, so any token added to the allowlist
 # is also keepable as the ENTIRE suffix. Adding `code` would keep
 # `password_reset_code`; `url` would keep `password_reset_url`, which embeds the
@@ -1503,7 +1456,7 @@ CARVE_OUT_CREDENTIAL_ENTRIES: tuple[tuple[str, str, object], ...] = (
     # G3, exhibit 2/3 and 3/3: one character outside
     # `_CREDENTIAL_VALUE_CHARSET_RE` is enough. Widening the charset is not
     # available -- `:` is excluded so `cache_key: "sha256:..."` survives
-    # (D-021) -- so these are disclosed, not closable here.
+    # -- so these are disclosed, not closable here.
     ("g3/hash_character", "upload_key", "9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2a#D8cE4rT7uI"),
     ("g3/at_character", "upload_key", "9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2a@D8cE4rT7uI"),
     # G4, exhibit 1/2: the residual of the path fix. Every `/`-separated
@@ -1713,7 +1666,7 @@ CARVE_OUT_SAFE_ENTRIES: tuple[tuple[str, str, object], ...] = (
 # movement to be recorded rather than absorbed.
 CARVE_OUT_KNOWN_FAIL_OPEN: frozenset[str] = frozenset(
     {
-        # --- FIXED by plan step 4 (D-003), no longer listed ----------------
+        # --- FIXED by plan step 4, no longer listed ----------------
         # `uuid/credential` (`merchant_key`) and `ulid/credential`
         # (`partner_key`) both leaked here until step 4 narrowed the UUID/ULID
         # carve-out to a fail-closed identifier-noun vocabulary. Neither name
@@ -1722,7 +1675,7 @@ CARVE_OUT_KNOWN_FAIL_OPEN: frozenset[str] = frozenset(
         # proof of that fix; their safe counterparts (`uuid/safe`,
         # `ulid/safe`) are still kept and are pinned by
         # `CARVE_OUT_KNOWN_OVER_STRIPPED` NOT listing them.
-        # --- FIXED by plan step 5 (D-005), no longer listed ----------------
+        # --- FIXED by plan step 5, no longer listed ----------------
         # `whitespace/credential` (`gateway_key`), `percent/credential`
         # (`upload_key`), `path_ext/credential` (`distribution_key`) and
         # `many_slash/credential` (`mailer_key`) all leaked here until step 5
@@ -1753,7 +1706,7 @@ CARVE_OUT_KNOWN_FAIL_OPEN: frozenset[str] = frozenset(
         "low_entropy/credential",
         # The token arm KEEPS `bool`/`int`/`float` by design, so a numeric OTP
         # seed is kept. Reversing that strips every metering count in the
-        # framework -- the cure is far worse (D-021).
+        # framework -- the cure is far worse.
         "numeric/credential",
         # --- ADDED BY STEP 10: the G2/G3/G4 exhibits, now COUNTED ----------
         # These eight were demonstrated by three shipped tests and counted by

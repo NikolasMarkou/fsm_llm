@@ -1,12 +1,8 @@
 """The agent-bound calls of the handler bodies of three pattern agents.
 
 The agent classes kept thin ``_delegate_to_workers``,
-``_execute_all_plans`` and ``_make_result_checker`` methods that only tests called (plan 32019baf
-step 41): a run applies the same bodies as private tools (plan 86494fb1). The tests
+``_execute_all_plans`` and ``_make_result_checker`` methods that only tests called: a run applies the same bodies as private tools. The tests
 read them through these functions, with the arguments the methods passed.
-
-Interface contract: each function takes the agent first and the arguments of the method it
-replaced, and returns what that method returned.
 """
 
 from __future__ import annotations

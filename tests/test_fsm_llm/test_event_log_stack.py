@@ -1,13 +1,5 @@
-"""The stack in the event log and its fold (plan 5a6a1f80 step 2, roadmap row 1.4): the push and pop
-records carry what a stack restore needs, ``fold_stack`` replays them under the recovery rule
-(D-004), ``turn_cut`` finds the cut of a fork.
-
-Three layers: the fold on hand-built tapes (one test per clause of the recovery rule, so a gap, a
-duplicate or a forged record is exact), the turn cut, and a real stacked conversation
-(``ScriptedLLM``) whose log is folded after every state-carrying append and compared with what the
-LIVE ``API`` showed at that moment (the golden view of the crash sweep of step 6: it is observed
-from the engine, never computed by a second fold). Bytes, counts and sequences, never timing.
-Unverified until the Windows run: the byte-level tampering helper opens a blob in binary mode.
+"""The stack in the event log and its fold: the push and pop
+records carry what a stack restore needs, ``fold_stack`` replays them under the recovery rule, ``turn_cut`` finds the cut of a fork.
 """
 
 from __future__ import annotations
@@ -314,7 +306,7 @@ class TestTheLiveStackRecords:
 
 
 class TestAPopOfAFrameAnotherPopAlreadyTookDown:
-    """Two pops of one child frame: the loser writes no second `stack/pop` (plan 0bcc06f1)."""
+    """Two pops of one child frame: the loser writes no second `stack/pop`."""
 
     def _api(self, log: EventLog) -> tuple[API, str]:
         api = API(copy.deepcopy(_ROOT), llm_interface=_llm(), event_log=log)

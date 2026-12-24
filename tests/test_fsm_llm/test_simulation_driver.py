@@ -1,8 +1,4 @@
-"""The generic turn loop ``fsm_llm.simulation.driver.play`` (offline, scripted double).
-
-The loop moved out of ``eval.cases.run_case_trial`` (plan c720601d step 4): these
-rows pin it without eval, and the eval suites pin the public wrapper.
-"""
+"""The generic turn loop ``fsm_llm.simulation.driver.play`` (offline, scripted double)."""
 
 from __future__ import annotations
 

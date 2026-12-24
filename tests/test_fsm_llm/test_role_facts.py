@@ -1,20 +1,7 @@
-"""Consumer prerequisites of the roles in core (plan 32019baf, step 22, D-019).
+"""Consumer prerequisites of the roles in core.
 
 The monitor and the builders must check a definition against a host catalog and hold no live
 connection, tool or approval object, so core gives them:
-
-- ``RoleFacts`` (``core/verify/roles.py``): the names-only plain data of a catalog, read from a
-  catalog, a dict or a data-only JSON file, accepted wherever a catalog is (``check_fsm``,
-  ``check_executable``, ``save_fsm``) with the same report;
-- ``core/verify/role_file.py``: the one file format (``read_role_file``,
-  ``read_role_document``, ``read_connection_records``), which refuses an inline credential, an
-  unknown field and every malformed part, naming the part and never a value or a path;
-- ``save_fsm(catalog=)``: a role the host cannot serve is refused at save, nothing written;
-- ``role`` in the ``current_state`` dict of ``get_complete_conversation`` (absent, never ``None``,
-  for a state with no role) and ``LLMUsage.by_role`` (a field with a default that leaves every
-  existing dump unchanged).
-
-The planted-mutant and red-on-parent proofs are in the step log.
 """
 
 from __future__ import annotations

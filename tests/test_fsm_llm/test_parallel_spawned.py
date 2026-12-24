@@ -1,11 +1,4 @@
-"""A ``parallel`` state whose branches are runs (plan b437dce8 step 13, D-002).
-
-A branch that names a graph executable, or holds an inline ``graph``, starts as a run of its own
-under the ``Runner`` (the child host of ``call.spawn``); the state waits for the ``call_done`` of
-each run and joins them in one record. A branch may wear a ``role`` of the parent definition, which
-the run then wears as the frame of a ``call`` state does. Every row runs the real core on scripted
-doubles (no network, no model). Each row names the mutant it kills.
-"""
+"""A ``parallel`` state whose branches are runs."""
 
 from __future__ import annotations
 

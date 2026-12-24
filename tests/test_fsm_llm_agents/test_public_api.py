@@ -1,9 +1,4 @@
-"""Step 24 (API-01 / API-03 / PAT-13): the public agents entry points.
-
-``create_agent`` takes the pattern first, ``AgentConfig`` rejects unknown
-fields and carries ``instructions``, and the default model honours
-``LLM_MODEL``.
-"""
+"""Step 24 (API-01 / API-03 / PAT-13): the public agents entry points."""
 
 from __future__ import annotations
 
@@ -146,9 +141,10 @@ class TestWithInstructions:
 
 
 class TestTheOldAgentStackIsGone:
-    """Plan f2de25c6 step 7.2 (D-046): the base class, its config, result and trace models and the helpers of
+    """Plan f2de25c6 step 7.2: the base class, its config, result and trace models and the helpers of
     the stack are gone, not aliased; the survivors live where the agents read them. Red on the parent: every
-    row below passed the other way round there."""
+    row below passed the other way round there.
+    """
 
     def test_the_refusals_name_no_removed_class(self):
         from fsm_llm.agents.outcome import adopt_context

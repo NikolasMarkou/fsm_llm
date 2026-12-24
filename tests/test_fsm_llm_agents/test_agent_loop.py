@@ -115,7 +115,7 @@ class TestEmptyToolInputRecovery:
 
 
 class TestEmptyInputListParamRecovery:
-    """D-030: an empty input fills a single list-typed param with ``[task]``."""
+    """An empty input fills a single list-typed param with ``[task]``."""
 
     _TASK = "weather in paris"
 
@@ -169,7 +169,7 @@ class TestEmptyInputListParamRecovery:
 
 
 class TestTraceRecords:
-    """Plan f2de25c6 step 7.2 (D-046): the entry builder and the trace record that replaced two pydantic models."""
+    """Plan f2de25c6 step 7.2: the entry builder and the trace record that replaced two pydantic models."""
 
     def test_a_run_trace_dumps_the_two_facts_and_lists_the_tools_sorted(self):
         from fsm_llm.agents.outcome import RunTrace

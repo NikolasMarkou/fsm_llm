@@ -1,22 +1,11 @@
 """Integration-seam tests for streaming conversation-history shape (T3 / D-015).
 
-Drives ``API.converse_stream`` through the real seam
-(``API`` -> ``FSMManager.process_message_stream`` -> ``MessagePipeline.process_stream``
--> ``MessagePipeline._stream_response_generation_pass``) with a mock LLM whose
-stream fails part-way through.
-
-The contract under test:
-
 * a **backend stream error** must leave history in the same shape as the
   identical synchronous failure — no truncated assistant turn, and the user turn
   rolled back;
 * **client abandonment** (``GeneratorExit``) must keep its existing, deliberately
   documented behaviour (``engine/fsm/turns.py``, ``_open_locked_stream``): the partial reply the user actually
   saw IS persisted, and the user turn stays.
-
-No ``time.sleep`` anywhere.  The mock stream is fully deterministic, and every
-consumption loop carries an explicit iteration bound so a runaway generator
-fails the test instead of hanging the gate.
 """
 
 from __future__ import annotations

@@ -1,9 +1,4 @@
-"""MCPToolProvider against a real stdio MCP server (``mcp_fixture_server.py``).
-
-Skipped when ``mcp`` is not installed, which includes the project ``.venv``
-(D-014, D-025 of plan-2026-09-24T091842-c1d5bfbc: installing mcp upgrades
-shared dependencies). CI installs the ``mcp`` extra, so they run there.
-"""
+"""MCPToolProvider against a real stdio MCP server (``mcp_fixture_server.py``)."""
 
 from __future__ import annotations
 
@@ -60,7 +55,7 @@ class TestMCPStdio:
         provider = _provider(tmp_path / "pid", _DISCOVERY_TIMEOUT)
         tools = asyncio.run(provider.discover_tools())
         assert sorted(t.name for t in tools) == ["add", "fail", "slow"]
-        # mcp 2.x names the field input_schema (D-025); both must yield it.
+        # mcp 2.x names the field input_schema; both must yield it.
         add_tool = next(t for t in tools if t.name == "add")
         assert add_tool.parameter_schema["required"] == ["a", "b"]
 
@@ -74,7 +69,7 @@ class TestMCPStdio:
         assert result.result == "5"
 
     def test_tool_error_is_failed_call(self, tmp_path: Path) -> None:
-        """A raising server tool comes back as an MCP error result (D-026)."""
+        """A raising server tool comes back as an MCP error result."""
         provider = _provider(tmp_path / "pid", _DISCOVERY_TIMEOUT)
         asyncio.run(provider.discover_tools())
         registry = ToolRegistry()

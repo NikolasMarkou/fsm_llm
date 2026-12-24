@@ -1,12 +1,4 @@
-"""The graph ``prompt_chain`` (plan 791517ca step 7, D-013).
-
-``patterns/prompt_chain.json`` is a template with no handler: one speaking state per step, one silent
-``call`` state per gated step that applies the tool its ``gate`` names (``agents.host_tools``), and ``output``. The
-rules of the removed gate handler (D-038 of plan 06a5ec0a, D-012 of this plan) are held here and by the
-seven frozen cells of ``test_wave2_frozen.py``. Differences from the handler path, each pinned below:
-the function receives named keys only; a gated run keeps the engine's ``call_result``; the reply of the
-state after a gate has no ``<extracted_data>`` block.
-"""
+"""The graph ``prompt_chain``."""
 
 from __future__ import annotations
 
@@ -243,7 +235,7 @@ class TestTheGate:
                 assert result.outputs[ContextKeys.GATE_PASSED] is False
 
     def test_a_raising_gate_records_nothing_and_the_next_step_reuses_the_result(self):
-        """D-012: the behaviour of the handler path, kept as it was."""
+        """The behaviour of the handler path, kept as it was."""
         later = _Gate()
         model = _Model()
 

@@ -1,19 +1,4 @@
-"""The role examples, offline (plan 32019baf, step 35).
-
-`basic/triage_persona` and `agents/role_models_per_phase` are the
-one place roles are shown end to end (`agents/research_write_send`, a Tier B example that ran
-delegated patterns as roles, was deleted with delegated mode: plan 984b4c50 step 4). Each example's `run.py` keeps its host side in importable
-builders (`build_catalog`, `build_targets`, the approval callback), so these rows read the REAL
-wiring of the example with scripted models and never run `main()` against a provider:
-
-- each FSM file is clean under `check_fsm`, and under `check_fsm(catalog=)` against the catalog
-  the example itself builds (so a role naming a connection, tool or approval the example's host
-  code does not supply is red here, not at the first live run);
-- the scripted path walks the example's own states, and the prompts carry the right role text;
-- `role_models_per_phase`: each phase runs on the connection its role names;
-
-The planted mutants are listed in the step log (progress.md of plan 32019baf).
-"""
+"""The role examples, offline."""
 
 from __future__ import annotations
 

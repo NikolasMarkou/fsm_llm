@@ -1,4 +1,4 @@
-"""The resolved options of a pattern agent (plan a555dcfe, step 28.2, D-035).
+"""The resolved options of a pattern agent.
 
 The Phase P1 review found that the factories and hooks of the handler library read only the options the
 CALLER passed and fell back to Python constants, while the FSM was built from the file's defaults: a

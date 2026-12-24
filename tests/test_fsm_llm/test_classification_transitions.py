@@ -359,7 +359,8 @@ class TestAmbiguousTransitionExceptionDiscipline:
         """A ``ValueError`` from ``Classifier(...)`` (an interface without
         ``complete``, a model mismatch) is a configuration error, not an
         outage: it fails the turn (D-037 of plan 944e2692), where it was a
-        silent stay on every turn."""
+        silent stay on every turn.
+        """
         exc = ValueError("schema rejected at construction")
         api, conv_id, patcher, exc = _api_with_failing_classifier(exc)
         with patcher as mock_cls:
@@ -496,7 +497,8 @@ def _provider_backed_mock(model: str) -> MagicMock:
     """A spec'd mock conversation interface whose ``complete`` is a real
     ``LiteLLMInterface``'s for ``model``: the classifier sends through the
     conversation's interface (D-006 of plan 944e2692), so this is how its
-    request reaches the binding ``_StructuredProvider`` scripts."""
+    request reaches the binding ``_StructuredProvider`` scripts.
+    """
     mock_llm = MagicMock(spec=LLMInterface)
     mock_llm.model = model
     mock_llm.complete.side_effect = LiteLLMInterface(model=model).complete
@@ -607,7 +609,7 @@ class TestClassificationExtractionWithoutUserMessage:
 
 
 # ---------------------------------------------------------------------------
-# Plan 944e2692 step 5 (D-006): the classifier uses the conversation's own
+# Plan 944e2692 step 5: the classifier uses the conversation's own
 # LLM interface
 # ---------------------------------------------------------------------------
 
@@ -897,7 +899,8 @@ def _outage(request: Any) -> Any:
 class TestClassifierErrorContract:
     """Review area 3, concern 1: a bug inside a custom interface's
     ``complete`` became a silent "stay" or a skipped field, while the same
-    bug in ``generate_response`` failed the turn (0d9c218e/D-001)."""
+    bug in ``generate_response`` failed the turn (0d9c218e/D-001).
+    """
 
     def test_a_provider_error_is_a_classification_error(self):
         classifier = Classifier(_INTENTS, llm_interface=_Custom(_outage))

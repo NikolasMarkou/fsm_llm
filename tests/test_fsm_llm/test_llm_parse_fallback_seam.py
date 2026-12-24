@@ -311,20 +311,13 @@ class _FakeThinkingMessage:
 
 
 class TestMultiJsonTieBreakDivergence:
-    """D-023: the two embedded-JSON recovery helpers DISAGREE on multi-JSON text.
+    """The two embedded-JSON recovery helpers DISAGREE on multi-JSON text.
 
     ``llm.json_extraction.extract_json_from_text`` Strategy 3 returns the FIRST parsed
     object; ``LiteLLMInterface._extract_content_from_thinking`` prefers the LAST
     (and so does Strategy 4, which makes Strategy 3 the outlier inside its own
     module). Which helper you hit depends only on whether the provider split the
     reasoning trace into a separate ``thinking`` field.
-
-    This divergence is REAL and still OPEN. It is pinned here rather than fixed,
-    because flipping Strategy 3 to last-wins was tried (D-021) and reverted: it
-    left the fenced case untouched (Strategy 2 runs first and is also
-    first-match) while breaking the answer-then-example shape below. These tests
-    document the status quo -- if a future change resolves the divergence, they
-    are the tests to REWRITE deliberately, not to delete.
     """
 
     def test_the_two_recovery_helpers_still_disagree(self):
@@ -346,13 +339,8 @@ class TestMultiJsonTieBreakDivergence:
 
 
 class TestCutOffFieldEnvelopeIsUnwrapped:
-    """D-050 (plan 06a5ec0a): a single-field envelope the JSON rungs cannot
+    """A single-field envelope the JSON rungs cannot
     parse (``max_tokens`` cut it off) yields its ``value``, never the envelope.
-
-    Before the fix the unstructured ``str`` rung stored the whole
-    ``{"field_name": ..., "value": ...`` text as the field value, and agents
-    shipped it as their answer. D-022 still binds: prose that merely contains
-    JSON is kept verbatim.
     """
 
     @staticmethod
@@ -739,7 +727,7 @@ class TestStep08D1D5:
             assert "zzsecretzz" not in repr(view)
             assert view["creds"] == "<redacted:Creds>"
             assert view["proxy"] == "<redacted:mappingproxy>"
-            # stdlib value scalars are data, not objects (D-032)
+            # stdlib value scalars are data, not objects
             assert view["when"] == data["when"]
             assert view["amount"] == data["amount"]
             assert view["nested"]["deep"] == (
@@ -754,9 +742,10 @@ class TestStep08D1D5:
     # -- D3 --------------------------------------------------------------
 
     def test_d3_node_budget_truncates_fail_closed(self):
-        """The node budget is a PROMPT bound only (D-045): the data walkers
+        """The node budget is a PROMPT bound only: the data walkers
         (``get_data``, ``clean_context_keys``) never truncate, see
-        ``TestStep08_1``."""
+        ``TestStep08_1``.
+        """
         from fsm_llm.constants import MAX_CONTEXT_FILTER_NODES
 
         big = {"first": "kept", "items": list(range(MAX_CONTEXT_FILTER_NODES + 50))}

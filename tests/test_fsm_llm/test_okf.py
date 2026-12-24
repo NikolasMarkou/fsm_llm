@@ -168,7 +168,8 @@ class TestResolveWithin:
         """1920 (cannot access the file) is also what Windows answers for a reparse
         point it cannot follow (WSL link, app execution alias, cloud placeholder), and
         ``ntpath.realpath`` tolerates it: no evidence that a loop raises it, so a path
-        through such a point resolves as before (review of step 11.1)."""
+        through such a point resolves as before (review of step 11.1).
+        """
         error = OSError(errno.EINVAL, "cannot access the file")
         error.winerror = 1920  # type: ignore[attr-defined]
 
@@ -1799,7 +1800,7 @@ class TestPerFileCatchAll:
 
 
 class TestIdCollisions:
-    """Ids with one lookalike key all load; the loader only warns (D-017)."""
+    """Ids with one lookalike key all load; the loader only warns."""
 
     def _write_pair(self, root: Path, first: str, second: str) -> None:
         root.mkdir()
@@ -1942,7 +1943,7 @@ class TestExportOfHostileMetadataNeverRaises:
 
 # --------------------------------------------------------------
 # Step 3.3: the check phase is bounded, link resolution is cheap, every
-# metadata cut warns, loaded implies writable (D-018)
+# metadata cut warns, loaded implies writable
 # --------------------------------------------------------------
 
 
@@ -2032,7 +2033,7 @@ class TestLoadedImpliesWritable:
 
 
 # --------------------------------------------------------------
-# Step 7.3 (D-018): an incomplete bundle says so; exported metadata is writable
+# Step 7.3: an incomplete bundle says so; exported metadata is writable
 # --------------------------------------------------------------
 
 
@@ -2088,7 +2089,7 @@ class TestExportedMetadataIsAlwaysWritable:
 
 
 # --------------------------------------------------------------
-# Step 4.4 (D-018): anything the writer accepts loads back without a size issue
+# Step 4.4: anything the writer accepts loads back without a size issue
 # --------------------------------------------------------------
 
 
@@ -2139,7 +2140,7 @@ class TestWrittenImpliesLoadable:
 
 
 # --------------------------------------------------------------
-# Step 3.4 (D-019): the stop issue survives the issue cap, no global cache,
+# Step 3.4: the stop issue survives the issue cap, no global cache,
 # a bounded index.md, exported metadata of any numeric/text subclass
 # --------------------------------------------------------------
 

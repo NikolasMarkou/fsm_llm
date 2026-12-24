@@ -1,13 +1,4 @@
-"""Scripted ``rewoo`` runs compared between the handler agent and the graph (plan 86494fb1, step 2).
-
-``rewoo`` ran on three library handlers until step 2 and runs as a handler-free graph template since.
-What the handler agent did on each row of ``ROWS`` is kept as DATA in
-``tests/fixtures/executables/rewoo_handler_rows.json``, written ONCE from commit fdbb00c2 (the parent of
-step 2) by the one-off script ``step2-freeze.py`` of the plan directory. No command of this tree rewrites
-it and nothing may edit it by hand to make a graph run pass: a difference is a graph that behaves
-otherwise.
-
-Interface contract:
+"""Scripted ``rewoo`` runs compared between the handler agent and the graph.
 
 - ``ROWS: dict[str, Row]``: one scripted scenario each (plan, tools, ``max_iterations``, run context).
 - ``run(name, build=None) -> dict``: a fresh agent (``rewoo agent`` unless *build* says otherwise) run

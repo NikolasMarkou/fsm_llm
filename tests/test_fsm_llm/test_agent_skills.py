@@ -407,7 +407,7 @@ class TestSymlinks:
     def test_a_link_to_another_file_of_the_same_skill_is_still_refused(
         self, tmp_path: Path
     ) -> None:
-        """Plain `resolve_within` containment would pass this one (D-023)."""
+        """Plain `resolve_within` containment would pass this one."""
         folder = _mk(tmp_path, "s", files={"real.txt": "real", ".env": "DOTSECRET"})
         symlink_or_skip(folder / "alias.txt", folder / "real.txt")
         symlink_or_skip(folder / "sneaky.txt", folder / ".env")

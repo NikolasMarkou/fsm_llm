@@ -1,17 +1,4 @@
-"""The ``Runner``: the one host of resumable runs (One Graph plan 9ee64bbc, step 12, D-006, D-034).
-
-A ``Runner`` starts runs of a registry's executables, indexes the OPEN ones (``running``: stopped
-to wait and detached, the continuation in the event log) and wakes them: ``notify`` (a targeted
-notice: the run is taken back with no step, the notice goes through that API's ``anotify`` and a
-run its wait woke gets one leg), ``publish`` (each indexed run that waits for the notice, one
-after another, each in its own ``try``) and ``resume`` (a user message, or the approver asked
-again). ``load`` rebuilds the index from the log with no step. The cap on live runs refuses a
-start with ``failed/push_failed``. One caller holds a run at a time.
-
-Phase 3 exit bullet 3 is ``TestPhase3Exit``. Every row runs the real core with scripted doubles
-(no network, no model) and names the mutant it kills. ``Runner`` is new in this step: it is
-imported inside ``_runner``, so on a tree without it each row fails on its own, after its setup.
-"""
+"""The ``Runner``: the one host of resumable runs (One Graph plan 9ee64bbc)."""
 
 from __future__ import annotations
 
@@ -107,7 +94,8 @@ class TestAPendingApproval:
         broadcast (its log is not even read for a take-back) and a targeted notice only queues:
         the approver is not asked and the tool does not run. ``resume`` asks again; the yes runs
         the tool once. Kills: a publish that takes back or drives every idle run, a notify that
-        drives a run its notice did not wake (the approver would be asked)."""
+        drives a run its notice did not wake (the approver would be asked).
+        """
         answers = _Answers()
         registry = _registry(_pay(), executables=[_approval(answers)])
         with EventLog(tmp_path) as log:
@@ -214,10 +202,11 @@ print(result.status.value, result.reason.value, result.handle)
 
 class TestAStartThatStops:
     def test_a_start_a_budget_stops_is_indexed_and_resume_continues_it(self, tmp_path):
-        """Review R3 (D-039): the first leg of a run is a leg like the others: a budget that
+        """Review R3: the first leg of a run is a leg like the others: a budget that
         spends it leaves the run open, indexed, and each ``resume`` takes the next steps with a
         fresh budget. Kills: an index that keeps only the ``running`` results of a start (the
-        run would be open in the log and held by nobody)."""
+        run would be open in the log and held by nobody).
+        """
         long = _doc(fsm=_long(), ident="long", inputs=("topic",), outputs=())
         with EventLog(tmp_path) as log:
             runner = _runner(_registry(long), log, max_steps=1)
@@ -238,8 +227,9 @@ class TestAStartThatStops:
 
 
 class TestAStopOfALegLeavesTheRunOpen:
-    """Review R3 (D-039) under the Runner: a host that cancels its context while a leg runs
-    stops that leg; the runs it holds are not destroyed."""
+    """Review R3 under the Runner: a host that cancels its context while a leg runs
+    stops that leg; the runs it holds are not destroyed.
+    """
 
     def test_a_cancel_during_a_leg_leaves_the_run_open_and_a_new_runner_continues_it(
         self, tmp_path, monkeypatch
@@ -278,8 +268,9 @@ class TestAStopOfALegLeavesTheRunOpen:
 
 
 class TestWhatTheRunnerResumesWith:
-    """Review R1 and R2 (D-037, D-038): a run is resumed with the notice it was given and with
-    the executable it started on."""
+    """Review R1 and R2: a run is resumed with the notice it was given and with
+    the executable it started on.
+    """
 
     def test_a_near_cap_notice_with_a_secret_looking_entry_does_not_poison_the_run(
         self, tmp_path
@@ -353,10 +344,11 @@ def _fan() -> dict[str, Any]:
 
 
 class TestACancelInALegFinalizesNothing:
-    """Review P1 (D-049): a set token STOPS a held leg and writes no final record at a wait, a
+    """Review P1: a set token STOPS a held leg and writes no final record at a wait, a
     pending approval or a parallel state, so the run is open and a later leg continues it. On
     51b14c9c each of these ended the record ``cancelled`` and the next leg took its failure edge
-    (the wait and the approval were destroyed while the run read as open)."""
+    (the wait and the approval were destroyed while the run read as open).
+    """
 
     def test_a_cancel_while_the_run_enters_its_wait_leaves_the_wait_waiting(
         self, tmp_path
@@ -386,10 +378,11 @@ class TestACancelInALegFinalizesNothing:
     def test_a_cancel_while_a_pending_approval_is_taken_back_leaves_it_pending(
         self, tmp_path, monkeypatch
     ):
-        """The R7 row followed one leg further: the human's yes runs nothing (D-040) and the
+        """The R7 row followed one leg further: the human's yes runs nothing and the
         approval is still pending for the next leg, which asks the approver again and runs the
         tool once. Kills: a pending approval ended ``failed/cancelled`` (the next leg never
-        asked and the run ended ``ok`` in its failure state with no tool run)."""
+        asked and the run ended ``ok`` in its failure state with no tool run).
+        """
         token = CancelToken()
         answers = _Answers()  # pending
         executable = _approval(answers)
@@ -552,7 +545,7 @@ class TestNotify:
             try:
                 from fsm_llm.engine.executables import RunHeldError
 
-                # review P8 (D-053): one type for "held, retry", from notify and resume alike
+                # review P8: one type for "held, retry", from notify and resume alike
                 with pytest.raises(RunHeldError, match="held"):
                     runner.notify(handle, "paid", {"receipt": "R"})
                 with pytest.raises(RunHeldError, match="held"):
@@ -584,8 +577,9 @@ class TestNotify:
 
 
 class TestWhatANotifyAndAPublishTellTheCaller:
-    """Review R4 and R5 (D-044): no notice is lost with no signal, and no delivery is repeated
-    because of a refusal that came after it."""
+    """Review R4 and R5: no notice is lost with no signal, and no delivery is repeated
+    because of a refusal that came after it.
+    """
 
     def test_a_notify_never_raises_held_after_it_delivered(self, tmp_path, monkeypatch):
         """Another process takes the run between the take-back that delivered and the leg. The
@@ -655,8 +649,9 @@ class TestWhatANotifyAndAPublishTellTheCaller:
 
 
 class TestADeterministicStopEndsTheRun:
-    """Review P4 (D-052): a prompt over the cap is refused again by every leg, so it ENDS the
-    run (``failed/prompt_too_large`` and its ``run/end``) instead of leaving it open for ever."""
+    """Review P4: a prompt over the cap is refused again by every leg, so it ENDS the
+    run (``failed/prompt_too_large`` and its ``run/end``) instead of leaving it open for ever.
+    """
 
     @staticmethod
     def _too_large() -> None:
@@ -685,8 +680,9 @@ class TestADeterministicStopEndsTheRun:
 
 class TestConstructionAndClose:
     def test_it_refuses_a_context_that_names_a_parent(self, tmp_path):
-        """Review P3 (D-051): a run under a derived context keeps no continuation (D-042), so a
-        Runner on one would end every run that stops to wait. Kills: a Runner that accepts it."""
+        """Review P3: a run under a derived context keeps no continuation, so a
+        Runner on one would end every run that stops to wait. Kills: a Runner that accepts it.
+        """
         from fsm_llm.engine.executables import Runner
 
         with EventLog(tmp_path) as log:

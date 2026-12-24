@@ -1,4 +1,4 @@
-"""``parallel`` ``join`` and ``aggregate`` for tool branches (plan b437dce8, step 8).
+"""``parallel`` ``join`` and ``aggregate`` for tool branches.
 
 ``join`` is ``all`` (the default), ``any`` or ``{"quorum": n}``: once an ``any`` or a quorum join is
 met no branch starts, and a branch that never started is ``aborted/cancelled``; a branch that had

@@ -1,11 +1,4 @@
-"""``Agent``: a graph pattern file on the one engine body (plan f2de25c6 step 1.2).
-
-The byte and outcome equality of the react rows is held by ``test_pattern_request_bytes.py`` and the
-graph-row corpus (``tests/pattern_runs.py`` builds ``Agent`` for them); the HITL and trust rows of react run
-on ``Agent`` too (``test_hitl_security.py``, ``test_hitl_recovery.py``, ``test_trust_boundary.py``). The
-rows below pin what is new: the construction refusals, the filter of the caller's context, the engine
-values for a cancel and a spent budget, the shape of the result, and a tool state entered again.
-"""
+"""``Agent``: a graph pattern file on the one engine body."""
 
 from __future__ import annotations
 
@@ -202,7 +195,7 @@ class TestRefusedActions:
 
 
 class TestReflexionAndRewooConstruction:
-    """The keywords, refusals and defaults of ``reflexion`` and ``rewoo`` (plan f2de25c6 step 3.1)."""
+    """The keywords, refusals and defaults of ``reflexion`` and ``rewoo``."""
 
     def test_a_bad_limit_is_refused_never_clamped(self, subtests) -> None:
         for bad in [0, -1, True, 1.5, "2"]:
@@ -265,7 +258,7 @@ def _passes(output: str, context: dict[str, Any]) -> Any:
 
 
 class TestDebateMakerCheckerEvaluatorConstruction:
-    """The keywords, refusals and defaults of the three patterns of step 3.2 (plan f2de25c6)."""
+    """The keywords, refusals and defaults of the three patterns of step 3.2."""
 
     def test_a_bad_round_count_is_refused_never_clamped(self, subtests) -> None:
         for bad in [0, -1, True, 1.5, "2"]:
@@ -304,7 +297,8 @@ class TestDebateMakerCheckerEvaluatorConstruction:
 
 class TestRewooRowsOnAgent:
     """The frozen runs of the handler agent (``tests/rewoo_rows.py``) on ``Agent``: equal, but the three
-    rows that end by an engine stop, which ``Agent`` returns as the value of D-004."""
+    rows that end by an engine stop, which ``Agent`` returns as the value of D-004.
+    """
 
     _STOPS = ("run_budget", "cancel", "large")
 
@@ -464,7 +458,7 @@ class TestAdaptSelfConsistencyRuns:
 
 
 class TestStopsOfAdaptAndSelfConsistencyAreValues:
-    """D-025: the stops the classes raise (``AgentTimeoutError``, ``RunCancelledError``) come back as values."""
+    """The stops the classes raise (``AgentTimeoutError``, ``RunCancelledError``) come back as values."""
 
     def test_a_spent_clock_ends_self_consistency_as_budget_spent_seconds(
         self, monkeypatch: pytest.MonkeyPatch
@@ -528,9 +522,10 @@ def _native_agent(*replies: Any, **kw: Any) -> tuple[Agent, Any]:
 
 
 class TestNativeFcOnAgent:
-    """``native_fc`` on ``Agent`` (plan f2de25c6 step 4.2, D-027): its request bytes are held by
+    """``native_fc`` on ``Agent``: its request bytes are held by
     ``test_native_fc_golden.py``; the rows below pin the construction rules, the system message and what the
-    caller's context may not seed."""
+    caller's context may not seed.
+    """
 
     def test_the_seed_is_an_interface_setting_and_is_refused_beside_one(self) -> None:
         with pytest.raises(AgentError, match="seed"):

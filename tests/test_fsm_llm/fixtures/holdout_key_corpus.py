@@ -1,13 +1,5 @@
 """BURNED independence holdout for the `key`/`token` context-value filter.
 
-======================================================================
-                            **BURNED**
-======================================================================
-
-THIS CORPUS HAS BEEN MEASURED AGAINST THE SHIPPED FILTER (steps 2-8 of
-`plan-2026-07-20T103203-b8a6b855`). IT IS A **REGRESSION** ARTIFACT FROM
-THIS POINT ON AND MUST **NOT** BE USED AS AN INDEPENDENCE STATISTIC AGAIN.
-
 A future plan needing an independence number MUST derive a FRESH corpus,
 exactly as this one was derived: authored in full BEFORE the pattern
 source is opened in that working context. Re-quoting the figures below as
@@ -19,10 +11,6 @@ category error that invalidated a prior plan's headline number
     `context_key_corpus.py`. Keep the two files, and the two claims they
     support, apart. Do not merge them.
 
-----------------------------------------------------------------------
-HOW THIS CORPUS WAS DERIVED -- the property that made it worth anything
-----------------------------------------------------------------------
-
 AUTHORING ORDER (H-8, `LESSONS [I:5]`). Every name and every value below
 was written BEFORE `src/fsm_llm/constants.py` and BEFORE
 `tests/test_fsm_llm/fixtures/context_key_corpus.py` were opened in the
@@ -32,64 +20,8 @@ CI/CD, database/broker, observability, e-commerce, i18n and design-system
 domains -- never from the filter's own alternations and never from any
 prior corpus.
 
-ALL credential values are SYNTHESIZED. No real secret appears here.
-
-COMPOSITION -- 181 entries:
-
-    key arm    41 credential / 50 safe
-    token arm  40 credential / 50 safe
-
-MEASURED VALUE-ATTRIBUTABLE SHARE AT STEP 2 (the number that makes this
-corpus able to speak about the VALUE layer at all): **58.0%** of its
-credential half was decided at layer 2 on the VALUE, not struck at layer 1
-on the NAME -- key arm 51.2%, token arm 65.0%. A probe under a name layer 1
-already strikes measures the NAME layer and says nothing about the value
-layer; a majority-value-attributable corpus is the precondition for reading
-its fail-open figure as a statement about the control this plan changed.
-(For contrast, the shipped corpus's key arm is only **9.8%** value-attributable
-and its key-arm fail-open figure must NEVER be read as a value-layer
-measurement.)
-
-    CORRECTION (step 9, adversarial review concern 8). This banner shipped
-    at step 8 reading "only 3.0% value-attributable". That number is WRONG.
-    3.0% was the step-2 BASELINE figure, measured at `034b0ec` BEFORE steps
-    4, 5 and 8 moved five shipped key-arm credentials out of `leaked` and
-    into value-attributable; it was carried into a step-8 file unchanged.
-    The figure at the commit this banner ships in is **9.8% (10/102)**, and
-    `test_context_unit.py`'s sibling comment ("~9%") and `decisions.md` D-008
-    ("9.8%") both had it right -- this banner was the outlier of three.
-    Recorded rather than silently overwritten, per the convention step 8
-    established for its own two numeric corrections; the whole point of that
-    convention is that a security artifact's numbers are auditable, and a
-    number that was quietly swapped teaches nobody why it was wrong.
-    The 3.0% -> 9.8% change does NOT weaken the sentence it sits in: at 9.8%
-    the shipped key arm is still nowhere near a majority, so the contrast
-    being drawn -- that this holdout can speak about layer 2 and that corpus
-    cannot -- holds exactly as stated, and holds for the same reason.
-
-    Every other number in this banner was re-verified against a live
-    measurement at step 9 (entry counts, arm splits, the two intersection
-    figures, the step-2 shares, and the byte lengths quoted in the residual-
-    leak notes below). No further defect was found.
-
-DISJOINTNESS vs `context_key_corpus.py`, mechanically enforced by
-`test_the_burned_holdout_is_disjoint_from_the_regression_corpus`:
-
     NAME  intersection: 0 -- and it must stay 0.
     VALUE intersection: exactly 1 -- the scalar literal ``True``.
-
-That one value overlap is DISCLOSED, not tolerated silently. `bool` has two
-inhabitants, so it is structurally NOT re-derivable: re-deriving can only
-change the NAME (done -- `streaming_enabled_token` became
-`push_notifications_enabled_token`). Dropping the entry instead would have
-deleted the bool arm's shape coverage, which is the worse error. Step 2
-found five collisions in total and RE-DERIVED four of them rather than
-trimming them, because trimming biases a corpus toward what the filter
-already handles.
-
-----------------------------------------------------------------------
-RESIDUAL LEAKS -- disclosed, NOT patched
-----------------------------------------------------------------------
 
 Three credentials in this corpus still reach the prompt, and one safe value
 on each arm is still stripped. They are pinned two-sided in
@@ -97,11 +29,6 @@ on each arm is still stripped. They are pinned two-sided in
 `HOLDOUT_KNOWN_OVER_STRIPPED` below -- the same mechanism as
 `TOKEN_KNOWN_OVER_STRIPPED`. An id LEAVING either set is a fix that must be
 recorded; an id JOINING one is an undisclosed regression.
-
-NONE of them was patched after being observed. `LESSONS [I:4]`: declining
-to patch a holdout leak after seeing it is what makes the measurement mean
-anything, and a threshold tuned to an instance you just watched leak is the
-one move that discipline forbids outright.
 
 Entry shape: ``(name, value, ground_truth)`` with ground_truth in
 {"credential", "safe"}. "credential" = MUST be stripped. "safe" = MUST be
@@ -526,7 +453,7 @@ HOLDOUT_KNOWN_FAIL_OPEN: frozenset[str] = frozenset(
         # `<label>:<pure hex>` colon composite. The filter splits on the last
         # colon and judges the tail; `robot$ci+deploy:<32 hex>` rides the
         # carve-out that exists so `cache_key: "sha256:..."` survives. Accepted
-        # gap G7, disclosed by the PRIOR plan (D-021) before this corpus was
+        # gap G7, disclosed by the PRIOR plan before this corpus was
         # written -- so this is a known gap being independently re-found, not a
         # new one. No step of this plan was scoped to it.
         "harbor_robot_token",

@@ -120,8 +120,9 @@ class TestResultIsTerminalOnly:
 
 class TestNamesAreValidated:
     def test_agent_trace_is_the_one_framework_key_a_set_may_write(self):
-        """plan 984b4c50 D-005: an agent graph builds its trace entries with `obj`; a `clear` and
-        a result key still refuse the name, and the model-origin gates refuse both (below)."""
+        """An agent graph builds its trace entries with `obj`; a `clear` and
+        a result key still refuse the name, and the model-origin gates refuse both (below).
+        """
         assert FSMDefinition(**_definition(start={"set": {"agent_trace": []}}))
         assert "public key names" in _refused(
             _definition(start={"clear": ["agent_trace"]})

@@ -1,44 +1,10 @@
 """Open writer handles of an ``EventLog`` (row 1.18; D-004 and D-005 of plan 77e5fef9).
 
-One ``JsonlWriter`` (the log descriptor and its lock descriptor) is opened on the first append of
-a conversation tree. ``EventLog(max_open_writers=N)`` closes the least recently used idle writer
-(``DEFAULT_MAX_OPEN_WRITERS`` by default, ``None`` is the unbounded table, ``0`` closes a writer
-the moment its append ends). This is the one test file of the bound; the rows that prove the
-bound does not move a byte of the log (parity, kill sweeps, census, hops) live in the suites of
-those subjects and run at ``None`` and ``0`` through ``event_log_support.writer_bound``.
-
-The ``max_open_writers=None`` rows are the baselines (non-vacuity of the rest):
-
-- ``TestDescriptorBaseline``: ``IDLE_CONVERSATIONS`` idle conversations (a start and one turn
-  each, one shared ``EventLog``, doubles only) hold ``DESCRIPTORS_PER_IDLE_CONVERSATION``
-  descriptors each, sync and async; ending a conversation frees its two; closing the log frees
-  the rest. Counted through ``/proc/self/fd`` (Linux), so the count rows skip elsewhere; the
-  writer-table rows are cross-platform. The count is ``own_descriptors(root)``, the descriptors
-  that point at a file under the log's own root, never the process-wide total (D-084: the
-  total moved with a garbage collection of an unrelated test's files).
-- ``TestExhaustionBaseline``: a child process under a low ``RLIMIT_NOFILE`` fails with
-  ``LogWriteError`` (cause ``EMFILE``) inside ``EXHAUSTION_WINDOW`` conversations on the
-  unbounded log.
-
-The bound (D-004):
-
-- ``TestBoundedDescriptors``: under ``BOUND`` the same conversations hold at most two
-  descriptors per open writer above the baseline, every log is complete and paired, a fresh log
-  resumes the first one; the exhaustion child passes where the unbounded one failed.
-- ``TestTheBoundIsValidated``, ``TestEviction`` (LRU order, pins, poison, the lock fd closed,
-  bound 0), ``TestTheLeaseSet`` (``open_existing``, ``has_writer``, ``prune``, ``release``,
-  ``close``), ``TestReopen`` (same file, ``seq`` continues, fail closed on a link, a vanished
-  file or a held lock), ``TestRaces`` (pin against evict on threads, recorded; an eviction from a
-  lane thread; queued lane jobs of an evicted id).
-
-The re-open (D-005): ``TestReopenFailsClosed`` (a log appended to, cut or replaced while idle is
+The re-open: ``TestReopenFailsClosed`` (a log appended to, cut or replaced while idle is
 refused and never forked, the model call is not made, a big log is re-opened by reading the
 window only) and ``TestAKilledChurningChild`` (a kill in the write of a re-opened writer, then a
 lock holder that continues). The equivalence of the tail read and the full scan is in
 ``test_event_log_jsonl.py`` (``TestTailReopen``).
-
-Interface contract of the shared helper ``open_log(root, bound)``: *bound* is None for the
-unbounded log or a non-negative int for ``max_open_writers``; returns an ``EventLog`` on *root*.
 """
 
 from __future__ import annotations
@@ -730,8 +696,9 @@ def _point_of(log: EventLog, cid: str) -> tuple[int, int, int]:
 
 
 class TestReopenFailsClosed:
-    """A re-open trusts the middle of an idle log and checks its tail (D-005): a file another
-    writer changed, cut or replaced while the lock was free is refused, never forked."""
+    """A re-open trusts the middle of an idle log and checks its tail: a file another
+    writer changed, cut or replaced while the lock was free is refused, never forked.
+    """
 
     def _evicted(self, tmp_path: Path) -> tuple[EventLog, Path]:
         log = open_log(tmp_path, 1)

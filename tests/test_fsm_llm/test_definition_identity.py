@@ -1,8 +1,4 @@
-"""The identity recipe of an FSM definition is ONE core function (plan ace7a8c8, F1).
-
-``_literal`` writes the old inline recipe out on purpose: the independent
-reference every row compares with.
-"""
+"""The identity recipe of an FSM definition is ONE core function (F1)."""
 
 from __future__ import annotations
 

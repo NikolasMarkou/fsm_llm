@@ -135,7 +135,8 @@ class TestStructuralPresenceChecks:
         above (which uses `MagicMock(choices=[])` -- attribute PRESENT,
         value empty): here `choices` does not exist on the response object
         AT ALL, the exact case the plan's own D-003 falsification signal
-        asks for."""
+        asks for.
+        """
         mock_completion.return_value = SimpleNamespace()  # no `.choices` at all
 
         llm = LiteLLMInterface(model="test-model")
@@ -158,9 +159,10 @@ class TestStructuralPresenceChecks:
     def test_message_missing_content_attribute_entirely_raises(
         self, mock_params, mock_completion
     ):
-        """The ONE hasattr() call deliberately left unconverted (D-022):
+        """The ONE hasattr() call deliberately left unconverted:
         confirm it still correctly detects a GENUINELY missing `content`
-        attribute -- a different case than the next test's None-valued one."""
+        attribute -- a different case than the next test's None-valued one.
+        """
         mock_completion.return_value = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace())]
         )
@@ -462,19 +464,7 @@ class TestStreamEmptyContentGuard:
 
 
 class TestStreamMalformedChunksSkipped:
-    """D-022 (iter-3) / review-iter-3.md WARNING 3.
-
-    D-022 converted the streaming loop's ``chunk.choices`` guard from
-    ``hasattr(chunk, "choices") and chunk.choices`` to
-    ``getattr(chunk, "choices", None)`` (then ``if not choices: continue``),
-    and cached ``choices[0]`` into a local instead of re-reading
-    ``chunk.choices[0]``. Every pre-existing streaming fixture
-    (``_stream_chunk``) always builds a non-empty ``choices`` list, so this
-    is the ONE D-022 call site with zero coverage of the branch it actually
-    changed. These tests exercise both malformed shapes the conversion is
-    claimed to handle identically to the old ``hasattr()`` form: a chunk
-    missing ``.choices`` entirely, and one with ``choices=[]``.
-    """
+    """D-022 (iter-3) / review-iter-3.md WARNING 3."""
 
     @staticmethod
     def _request():
@@ -589,16 +579,7 @@ class TestStreamReasoningFragmentAccumulation:
 
 
 class TestReasoningContentRecovery:
-    """Regression for C2 + H3: recover the answer from the reasoning field.
-
-    These tests are driven by REAL ``litellm.types.utils.Message``/``Delta``
-    objects — NOT a hand-stubbed ``.thinking`` attribute. That distinction is
-    load-bearing: installed litellm renames the raw ``thinking`` field to
-    ``reasoning_content`` and DELETES ``thinking`` before building the object
-    (``litellm/types/utils.py``). A ``.thinking``-only stub is therefore GREEN
-    on the broken pre-fix code — it never probed the gap, which is exactly how
-    C2 shipped. See plan D-001/D-002.
-    """
+    """Regression for C2 + H3: recover the answer from the reasoning field."""
 
     def test_make_llm_call_recovers_from_none_content(self):
         """SC-2: content=None + reasoning_content, driven through _make_llm_call.
@@ -662,10 +643,11 @@ class TestFieldExtractionNaNConfidence:
 
 
 class TestDefaultModel:
-    """Plan 0068b055 step 0 (D-014, D-015): the framework default embedder is
+    """Plan 0068b055 step 0: the framework default embedder is
     one constant. Plan d454fd62 D-005: there is no default chat model; a
     model-less ``API`` and a model-less ``Classifier`` raise
-    ``ModelNotConfiguredError``."""
+    ``ModelNotConfiguredError``.
+    """
 
     def test_model_less_api_and_classifier_raise(self, monkeypatch):
         from fsm_llm import API, ModelNotConfiguredError

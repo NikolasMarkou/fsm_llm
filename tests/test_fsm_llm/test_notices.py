@@ -1,19 +1,4 @@
-"""The notice events and the durable inbox (plan 9ee64bbc step 10, D-032).
-
-With an event log, ``API.notify`` makes a notice durable before anything can take it: its inbox
-entry holds its place as pending, ``notice/send`` (a checkpoint, frame 0) is written, and only then
-does the entry carry that line's ``seq``. ``settle_wait`` writes ``notice/deliver`` naming that
-``seq`` AFTER the final record of the wait that took the notice. ``API.resume`` gives back every
-send no deliver names: delivery is AT LEAST ONCE, and the sweep at the end kills a resumable run at
-every event offset of a send, a deliver and the run pair. With no log given the API's own log in
-memory holds the send.
-A name new in this step is read inside the rows that need it, so on a tree without the pair each
-row fails on its own.
-
-Every row runs the real core with scripted doubles and names the mutant it kills. The lock-order,
-turn-gate and cancel rows of the wait form are in ``test_fsm_lock_order.py``, ``test_turn_gate.py``
-and ``test_async_cancel.py``; the producer, privacy and parity matrices hold the two types too.
-"""
+"""The notice events and the durable inbox."""
 
 from __future__ import annotations
 
@@ -254,10 +239,11 @@ class TestDurableFirst:
     def test_a_notice_for_a_live_conversation_on_a_closed_log_says_the_log_is_closed(
         self, tmp_path: Path
     ) -> None:
-        """Review P7 (D-053): the host closed the shared log first. The held append names the
+        """Review P7: the host closed the shared log first. The held append names the
         closed log (``LogWriteError``), not "unknown conversation" (a ``ValueError`` that read
         as a conversation that was gone), and queues nothing. Kills: the released-id check
-        before the closed check."""
+        before the closed check.
+        """
         log = EventLog(tmp_path)
         api = _api(log)
         cid, _ = api.start_conversation()
@@ -271,12 +257,13 @@ class TestDurableFirst:
     def test_a_detach_on_another_thread_while_the_send_is_written_leaves_no_writer(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Review R11 (D-045). In sync mode no lane orders the detach and the write: the
+        """Review R11. In sync mode no lane orders the detach and the write: the
         notifier checked the conversation, then (the window is widened by holding the blob) a
         detach on another thread released the writer, and the late line re-opened it, so this
         EventLog kept the lock of a conversation no API holds. The line is appended ``held``:
         nothing is written, ``notify`` refuses, no lock is leaked. Kills: a plain ``append`` for
-        the send, or a check that is not the append's own step."""
+        the send, or a check that is not the append's own step.
+        """
         log = EventLog(tmp_path)
         api = _api(log)
         cid, _ = api.start_conversation()
@@ -425,7 +412,7 @@ class TestTheInboxComesBack:
             api.close()
 
     def test_a_fork_carries_no_notice(self, tmp_path: Path) -> None:
-        """A notice is addressed to one conversation id: the fork starts with none (D-032)."""
+        """A notice is addressed to one conversation id: the fork starts with none."""
         with EventLog(tmp_path) as log:
             api = _api(log)
             cid, _ = api.start_conversation()
@@ -437,8 +424,9 @@ class TestTheInboxComesBack:
 
 
 class TestAnAppendThatNeverReopens:
-    """Review R11 (D-045): ``EventLog.append(..., held=True)`` is the check and the append in one
-    step against ``release``."""
+    """Review R11: ``EventLog.append(..., held=True)`` is the check and the append in one
+    step against ``release``.
+    """
 
     _FIELDS: ClassVar[dict[str, Any]] = {"notice": "x", "send_seq": 1, "state": "s"}
 
@@ -478,10 +466,11 @@ class TestAnAppendThatNeverReopens:
     def test_a_rebuilt_inbox_over_the_cap_keeps_every_notice_and_refuses_new_ones(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Review R14 (D-047). Lines that cancelled ``anotify`` calls left can put the rebuilt
+        """Review R14. Lines that cancelled ``anotify`` calls left can put the rebuilt
         inbox over ``MAX_NOTICE_INBOX``: none is dropped, and ``notify`` refuses new notices until
         it is under the cap. Green on the parent by design. Kills: a rebuild that cuts the inbox
-        (an accepted notice would be lost)."""
+        (an accepted notice would be lost).
+        """
         from fsm_llm.engine.api import notices as notices_module
 
         monkeypatch.setattr(notices_module, "MAX_NOTICE_INBOX", 3)

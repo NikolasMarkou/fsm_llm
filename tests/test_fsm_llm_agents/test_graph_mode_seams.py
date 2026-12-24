@@ -1,19 +1,4 @@
-"""The graph-mode seams of plan 791517ca, step 2 (D-001: D1, D6, the ``without_tools`` prerequisite, D7).
-
-Plan b6b24aef shipped graph mode with four refusals the wave-two conversions cannot live with. Each is
-lifted here by a seam in agent-side code, and no operator, form, core rule or shipped byte moves:
-
-- No handler binding (D1): a document that binds ``run.hooks`` or names ``requires.handlers`` does not
-  load, at any origin. The callable refusal narrows to the host objects the file's private steps read
-  (``memory``).
-- Text variables (D1): ``_text_variables()`` reaches the instantiation of a graph run.
-- The step ceiling (D6): ``run.step_budget`` is the STEPS PER ITERATION of a graph pattern; the ceiling is
-  ``step_budget * max_iterations + GRAPH_STEP_MARGIN``; the default stays 8, the value of react.
-- The empty registry: a template that declares ``without_tools`` is buildable with no tool at all; a
-  template that does not (react, reflexion) keeps refusing it.
-- The meta-builder's ``Target.takes`` lists the declared options a caller may give, never the ones the
-  agent fills (``DERIVED_OPTIONS``).
-"""
+"""The graph-mode seams of plan 791517ca, step 2 (D1, D6, the ``without_tools`` prerequisite, D7)."""
 
 from __future__ import annotations
 

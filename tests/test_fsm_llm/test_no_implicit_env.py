@@ -1,9 +1,4 @@
-"""Importing ``fsm_llm`` never loads a ``.env`` file (plan d454fd62, step 16, D-005).
-
-litellm calls ``load_dotenv()`` at import unless ``LITELLM_MODE=PRODUCTION``.
-``fsm_llm.llm`` (the one module that imports litellm) sets that mode around its
-own ``import litellm`` and restores the environment afterwards, so a stale
-``.env`` can no longer fill ``LLM_MODEL`` or a key behind the caller's back.
+"""Importing ``fsm_llm`` never loads a ``.env`` file.
 
 Every test runs a child interpreter (the import is the behaviour under test)
 with a scrubbed environment: the model-server variables point at a closed

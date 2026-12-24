@@ -1,9 +1,4 @@
-"""Tests for `fsm_llm.core.verify.flow` and `definitions.logic_has_unresolvable_reads`.
-
-Plan 2cefeb61 step 2. The first section is a refactor proof: a golden table of
-`FSMValidator._find_trap_components` written BEFORE the Tarjan function moved
-out of the validator, green on the parent commit and still green after.
-"""
+"""Tests for `fsm_llm.core.verify.flow` and `definitions.logic_has_unresolvable_reads`."""
 
 from __future__ import annotations
 
@@ -75,7 +70,7 @@ class TestLogicHasUnresolvableReads:
 
 
 # --------------------------------------------------------------
-# G3 data flow (plan 2cefeb61 step 3)
+# G3 data flow
 # --------------------------------------------------------------
 
 

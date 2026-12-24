@@ -1,9 +1,5 @@
-"""What a rebuilt tree trusts and keeps (plan 5a6a1f80, the fix round of its whole-diff review): each
+"""What a rebuilt tree trusts and keeps (the fix round of its whole-diff review): each
 finding has a test that fails on the parent commit, and a named mutant that turns it red.
-
-A restored frame carries no internal key (fork and resume), prune checks a blob again right before
-the delete, a pushed frame keeps its own lifetime limits through the log, a classifier the API
-cannot run is a log fact, and a symlinked log is refused before the lock.
 """
 
 from __future__ import annotations

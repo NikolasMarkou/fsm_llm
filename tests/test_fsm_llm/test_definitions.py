@@ -125,7 +125,8 @@ class _Model(BaseModel):
 
 class TestDeeplyNestedDataNeverRaisesRecursionError:
     """A condition's data list is free-form and not depth-checked (D-014 of plan 8a03483a), so
-    the walks over a loaded definition must not recurse (plan 8525c797, step 9)."""
+    the walks over a loaded definition must not recurse.
+    """
 
     _DEPTH = 2 * sys.getrecursionlimit()
 

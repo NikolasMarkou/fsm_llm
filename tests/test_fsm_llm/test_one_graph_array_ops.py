@@ -1,5 +1,5 @@
 """JsonLogic array operators (`map filter reduce all some none merge`) and the
-work bound of `evaluate_logic` (plan 31d45e86, step 2).
+work bound of `evaluate_logic`.
 
 Semantics are those of json-logic-js: a lambda body sees only its element (for
 `reduce`, `{current, accumulator}`), never the context. The evaluator stays pure

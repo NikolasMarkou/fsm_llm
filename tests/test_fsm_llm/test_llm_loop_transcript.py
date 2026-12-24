@@ -1,10 +1,4 @@
-"""A loop of a model turn and a tool, with no handler (plan 86494fb1 step 5, D-008).
-
-Two kernel rules: an ``llm`` state ENTERED AGAIN by a transition asks the model again (a turn that
-BEGINS in it still skips), and the ``returns`` of a ``call`` state may write one kind of internal
-key, the ``messages_key`` of an ``llm`` state of the same definition. The second is a security
-surface, so most rows are refusals. Offline: the bare ``API`` and a scripted model.
-"""
+"""A loop of a model turn and a tool, with no handler."""
 
 from __future__ import annotations
 

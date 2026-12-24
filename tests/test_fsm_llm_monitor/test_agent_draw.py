@@ -54,10 +54,10 @@ def _graph(body: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestEveryDrawableIdDrawsTheParentGolden:
-    def test_native_fc_draws_the_seven_state_file_machine(self):
+    def test_native_fc_draws_the_ten_state_file_machine(self):
         body = _client().get(URL, params={"agent_type": "native_fc"}).json()
-        assert body["fsm"]["state_count"] == 7
-        assert GOLDEN["native_fc"]["real"]["states"] == 3
+        assert body["fsm"]["state_count"] == 10
+        assert GOLDEN["native_fc"]["real"]["states"] == 6
 
     def test_the_default_id_is_react(self):
         client = _client()

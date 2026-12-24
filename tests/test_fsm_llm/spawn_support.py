@@ -1,18 +1,5 @@
 """Builders shared by the spawn rows (``test_call_spawn.py``, ``test_runner_spawn.py``): plan
 b437dce8 step 11, ``call.spawn`` and the ``call_done`` notice.
-
-Two executables and one double:
-
-- ``worker`` (``w1`` -> ``w2`` -> ``fin``): a child that speaks in every state and writes its one
-  declared output ``result`` on arrival in ``fin``. With ``Gated`` it parks in ``w2`` until the row
-  opens the gate, so a row controls WHEN the child ends.
-- ``boss`` (``launch`` -> ``chat`` -> ``join`` -> ``done``): a parent that spawns ``worker`` (the
-  handle in the handler-only key ``child``), then chats with its user (it stays in ``chat`` until a
-  message holds ``go``), then waits for ``call_done`` correlated with the handle and returns the
-  child's outputs as ``worker_out``.
-- ``Gated``: a ``ScriptedLLM`` that parks the reply of one state until ``gate`` is set, in sync mode
-  (a blocking wait on the calling thread) and in async mode (the wait runs on a worker thread, so the
-  loop is free), and extracts ``go: true`` from a message that contains ``go``.
 """
 
 from __future__ import annotations

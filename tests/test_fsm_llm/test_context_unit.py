@@ -526,7 +526,7 @@ _PW_SECRET_SUFFIXES = [
     "_pbkdf2",
     "_hash2",
     "_wibble",
-    # --- COMPOUND `_<policy-token>_<secret>` suffixes (D-026) --------------
+    # --- COMPOUND `_<policy-token>_<secret>` suffixes --------------
     # The list above is entirely SINGLE-token, which is why it could not see the
     # infix bypass: D-016's lookahead only inspected the token immediately after
     # `password`, so ANY allowlisted token inserted in front of a secret one
@@ -755,7 +755,7 @@ class TestIndependentVocabularyKeyCorpus:
     application vocabulary and never imports `fsm_llm.constants`. On its first
     run it caught two credential keys -- `signing_key` and `encryption_key` --
     that every generated corpus had missed, because `private[-_.]?key` covered
-    exactly one qualifier (D-031).
+    exactly one qualifier.
     """
 
     @staticmethod
@@ -780,27 +780,6 @@ class TestIndependentVocabularyKeyCorpus:
 
 def _shipped_vocabulary_union() -> set[str]:
     """THE anti-tautology denominator: the UNION of every word list that ships.
-
-    ONE definition, read back out of `fsm_llm.constants` at call time, shared by
-    both anti-tautology tests. Do NOT inline a second copy: two hand-maintained
-    denominators drift, and denominator SELECTION is itself the thing under
-    audit at this seam (`plans/plan-2026-07-20T040150-876e7164/findings/
-    review-iter-1-pass3.md`, "Adjudication of the 44%", defect 1 -- the prior
-    plan reported a per-arm SPLIT figure while its own criterion said "absent
-    from EVERY shipped alternation", and the looser of the two available
-    denominators was the one reported).
-
-    UNION, not SPLIT, and the difference is real. Measured on the shipped
-    corpora at this commit:
-
-        half         SPLIT    UNION
-        key/SAFE     87.7%    85.8%
-        key/CRED     18.1%    16.7%
-        token/SAFE   56.2%    56.2%
-        token/CRED   48.3%    41.7%
-
-    The token credential half is the one that moves most (-6.6pp) and it is the
-    half nothing used to gate at all.
 
     Returns: a set of lowercased vocabulary words, drawn from all SEVEN shipped
     lists. Never raises; never mutates `constants`.
@@ -855,37 +834,6 @@ class TestCryptoKeyAndTokenTriggers:
     """D-015 (correcting D-014). The two triggers now have DIFFERENT polarity,
     because their vocabularies have opposite structure:
 
-      `key`   -- an ENUMERATED CRYPTO DENYLIST. Not a class control; it fails
-                 OPEN on crypto vocabulary nobody listed. D-014 shipped a
-                 fail-closed allowlist here and it destroyed 42% of an
-                 independently-sourced safe corpus (31 names) on the live
-                 prompt path.
-      `token` -- a fail-CLOSED, START-ANCHORED allowlist for the `<qual>_token`
-                 suffix shape, plus a value-head denylist for the `token_<head>`
-                 prefix shape.
-
-    Four controls, deliberately inseparable:
-
-    (a) TWO-DIRECTION measurement. The secret half alone is satisfied by
-        "strip everything", which is a strictly worse outcome than the leak it
-        replaces (LESSONS [I:5]); the safe half alone is satisfied by the
-        denylist that was already there. Both halves are asserted, and the
-        residual over-strip is pinned two-sided so it cannot drift in either
-        direction unannounced.
-    (b) ANTI-TAUTOLOGY. D-014 passed (a) with 0/100 over-strip while shipping a
-        live bypass, because 36/36 and 21/21 of its safe corpus's qualifiers
-        were themselves members of its own allowlist. A corpus grown from the
-        vocabulary under test cannot see what that vocabulary omits. The guard
-        below measures that OVERLAP mechanically, which is the check the
-        "no verbatim constant" guard structurally could not perform.
-    (c) ANCHORING. D-014's lookaheads inspected only the qualifier immediately
-        before the trigger, so `ssh_cache_key`, `csrf_max_token` and
-        `signing_public_key` were all KEPT. The prefix-bypass shape is probed
-        by name here.
-    (d) ANTI-VACUITY and ReDoS. G-14; and these patterns run on the prompt path
-        while the per-conversation lock is held, over context keys that are
-        arbitrary consumer input.
-
     All of it operates on the EXACT SHIPPED PATTERNS read back out of
     `fsm_llm.constants`, never on a copy restated here.
     """
@@ -895,7 +843,7 @@ class TestCryptoKeyAndTokenTriggers:
     def _kept(key, value="v"):
         """Does this ENTRY survive the filter?
 
-        D-021: the token arm decides on (name, value), not on the name alone,
+        The token arm decides on (name, value), not on the name alone,
         so the value is a real parameter now. It defaults to the inert ``"v"``
         -- short, single-character-class, no possible credential -- so a caller
         passing only a name is asking a well-defined question: *does the NAME
@@ -920,12 +868,6 @@ class TestCryptoKeyAndTokenTriggers:
     def _vocabularies():
         """The four shipped vocabulary alternations, by name, each paired with
         the direction its removal must move the result set.
-
-        `deny` groups make keys STRIP, so neutralising one must make keys
-        newly KEPT. `allow` groups make keys KEEP, so neutralising one must
-        make keys newly STRIPPED. Asserting the direction is what stops a
-        future edit from inverting a polarity unnoticed -- the exact defect
-        D-015 exists to correct.
         """
         from fsm_llm.security import patterns as c
 
@@ -947,14 +889,7 @@ class TestCryptoKeyAndTokenTriggers:
 
     @staticmethod
     def _shipped_sources():
-        """Every regex source the filter's NAME layer decides on, in order.
-
-        D-021 split this across two homes, so a guard that reads only
-        `FORBIDDEN_CONTEXT_PATTERNS` silently stops covering the token
-        allowlist. The referral regex is appended last and flagged, because
-        neutralising it has the OPPOSITE effect of neutralising a shipped
-        pattern: it removes a referral, not a strip.
-        """
+        """Every regex source the filter's NAME layer decides on, in order."""
         from fsm_llm.security import FORBIDDEN_CONTEXT_PATTERNS
         from fsm_llm.security.names import _TOKEN_VALUE_SCAN_NAME_RE
 
@@ -1000,15 +935,7 @@ class TestCryptoKeyAndTokenTriggers:
 
     @staticmethod
     def _value_for(name):
-        """The corpus's own value for `name`, or the inert placeholder.
-
-        Step 1 of plan-2026-07-20-b8a6b855 added the two `key`-arm maps. Until
-        then this helper knew only the token arm, so every `key`-arm name in
-        `_universe()` was surveyed at the inert `"v"` -- which is a
-        well-defined question about the NAME and no question at all about the
-        control, since `stripe_key` and `order_key` are the same string to the
-        name layer and only the value separates them (LESSONS [I:5]).
-        """
+        """The corpus's own value for `name`, or the inert placeholder."""
         if name in TOKEN_SECRET_VALUES:
             return TOKEN_SECRET_VALUES[name]
         if name in TOKEN_SAFE_VALUES:
@@ -1066,7 +993,8 @@ class TestCryptoKeyAndTokenTriggers:
         has to catch those. This test is what stops a future editor deleting
         that list on the reasonable-looking grounds that "the value layer
         handles tokens now": every entry here has a value the value layer
-        cannot see, and every one must still strip."""
+        cannot see, and every one must still strip.
+        """
         leaked = [
             name
             for name, value in TOKEN_SECRET_SHORT_VALUE_ENTRIES
@@ -1143,23 +1071,12 @@ class TestCryptoKeyAndTokenTriggers:
     def test_the_safe_corpus_is_not_a_restatement_of_the_shipped_vocabulary(self):
         """THE GUARD THAT WOULD HAVE CAUGHT D-014.
 
-        D-014's safe corpus reported 0/100 over-strip while the shipped pattern
-        carried a live bypass, because every `*_key`/`*_token` qualifier in that
-        corpus (36/36 and 21/21) was itself a member of the allowlist being
-        tested. A corpus grown from the vocabulary under test is structurally
-        blind to what that vocabulary omits, so its green is a restatement of
-        the pattern rather than a measurement of it.
-
         `test_the_corpus_does_not_paste_the_pattern_it_tests` cannot see this:
         no constant is pasted verbatim, the words are merely the same words.
         This test measures the OVERLAP instead, and requires that a substantial
         majority of the safe corpus's vocabulary be words the pattern author
         never enumerated -- i.e. that the corpus can actually disagree with the
         implementation.
-
-        DENOMINATOR: the UNION of all seven shipped lists, not a per-arm SPLIT.
-        See `_shipped_vocabulary_union` for why, and for the measured gap
-        between the two readings.
         """
         shipped_words = _shipped_vocabulary_union()
         qualifiers = _qualifier_words
@@ -1211,14 +1128,7 @@ class TestCryptoKeyAndTokenTriggers:
 
 
 class TestValueShapeLayer:
-    """D-019 / D-021 -- layer 2, the (name, value) half of the filter.
-
-    D-017 recorded that `stripe_key` and `order_key` are inseparable as NAMES,
-    and D-019 measured that they are trivially separable as PAIRS: a
-    credential's value is high-entropy BY DEFINITION, because a low-entropy
-    secret is already a broken secret. No name vocabulary can have that
-    property. This class pins the consequences on both arms.
-    """
+    """D-019 / D-021 -- layer 2, the (name, value) half of the filter."""
 
     @staticmethod
     def _kept(key, value):
@@ -1260,60 +1170,9 @@ class TestValueShapeLayer:
     def test_the_generic_arm_carries_the_control(self):
         """THE LOAD-BEARING SECURITY CLAIM OF THIS ENTIRE LAYER, PINNED.
 
-        `constants.py`'s D-019 block argues that layer 2 is a CLASS control and
-        not an enumerated vendor list, on the grounds that the GENERIC arm
-        (charset + character-class mix + length + Shannon entropy) does the work
-        while the PREFIX arm (`_CREDENTIAL_VALUE_PREFIXES`: `sk_live_`, `ghp_`,
-        `AKIA`, `AIza`, `xoxb-`, ...) is a disclosed denylist that "is NOT the
-        arm the class claim rests on".
-
-        That claim shipped UNPINNED for four attempts. A prior round cited a
-        test of THIS NAME as pinning it; the test did not exist, and the citation
-        was retracted at CLOSE of `plan-2026-07-20T040150-876e7164` (see the
-        D-019 block). This is that test, written for real, now that step 1 has
-        given the corpus credential VALUES to measure against.
-
-        METHOD. Neutralise `_CREDENTIAL_VALUE_PREFIXES` to the empty tuple --
-        `str.startswith(())` is always `False`, so the enumerated arm is
-        switched off without touching any other rule -- and re-run every
-        credential value in the shipped corpus. The question is what fraction of
-        the detections the generic arm still makes on its own.
-
-        MEASURED AT PLAN STEP 8: **99.4% (153/154)**. Every credential the
-        filter detects bar one, it detects on shape alone. That is stronger than
-        the 73%/27% the retracted citation claimed from a scratchpad.
-
-        TWO CORRECTIONS TO WHAT THIS DOCSTRING SAID AT STEP 7, both found by
-        step 8's audit and both recorded rather than quietly overwritten:
-
-        1. Step 7 wrote "100% (148/148)". The share was right; the COUNT was
-           wrong -- re-measured on step 7's own commit (`aee9753`) the corpus
-           yields 153 head detections, not 148. A hand-transcribed denominator
-           in a security anchor is exactly the class of claim
-           `LESSONS [I:5]` says to grep before trusting.
-        2. Step 7 wrote that 100% was "partly an artifact of WHICH vendor
-           credentials this corpus holds", that the prefix arm is load-bearing
-           only for a published vendor credential SHORTER than the 24-character
-           floor, and that the corpus contained no such instance. All three were
-           true. Step 8 CLOSED that gap rather than leaving it disclosed: the
-           corpus now carries `vendor_prefix_short/credential`
-           (`kiosk_key`, `AKIA...`, 20 chars). It is the single entry in
-           `prefix_only` below, and it is why the share is no longer a clean
-           100%. The number got worse because the instrument got better.
-
         So: do NOT read this test as licence to delete
         `_CREDENTIAL_VALUE_PREFIXES`. It buys the short tail, the corpus now
         contains that tail, and the second half of this test pins it besides.
-
-        The floor is 0.50 -- a genuine majority claim, deliberately NOT a
-        restatement of the measured 1.00. If it ever drops below half, the class
-        argument in the D-019 block has become false and the block must be
-        rewritten before the filter is.
-
-        Patches `fsm_llm.security.shapes`, the module whose globals the function
-        reads (it binds `_CREDENTIAL_VALUE_PREFIXES` from `shape_data`, so
-        assigning on `shape_data` or on the `constants` re-export would not reach
-        it).
         """
         from fsm_llm.security import shapes as c
 
@@ -1435,14 +1294,7 @@ class TestValueShapeLayer:
     # -- D-005: the ONE charset/shape rule, and its ONE gaps list ---------
 
     def test_the_length_floor_is_a_measured_refusal_not_an_omission(self):
-        """ACCEPTED GAP G1, pinned TWO-SIDED, and the reason it is a gap.
-
-        Credentials under `_MIN_CREDENTIAL_VALUE_LENGTH` are invisible to the
-        generic arm; the NAME layer is their only control. D-005 swept the floor
-        against both corpora and refused every lower value: the shortest pinned
-        credential is 13 characters and any floor reaching it puts holdout
-        over-strip at 18-22%, past the 15% bound. The safe side below is what
-        that would have destroyed."""
+        """ACCEPTED GAP G1, pinned TWO-SIDED, and the reason it is a gap."""
         from fsm_llm.security.shape_data import _MIN_CREDENTIAL_VALUE_LENGTH
 
         assert _MIN_CREDENTIAL_VALUE_LENGTH == 24, (
@@ -1499,18 +1351,7 @@ class TestValueShapeLayer:
 
 
 class TestHostileStrSubclasses:
-    """D-006 -- the `str`-SUBCLASS rule, swept across the whole filter.
-
-    `plans/LESSONS.md [I:4]` records that this codebase learned this rule at one
-    call site (`memory.py` D-016) and then failed to generalise it, so the SAME
-    hostile shape shipped live at three more sites in a security filter. These
-    probes are deliberately one-per-DUNDER-or-METHOD rather than one-per-known-
-    bug, so a future site that reintroduces any of them is caught here.
-
-    Every assertion is on the VERDICT, not on the absence of an exception.
-    `LESSONS [I:5]`: "no exception" is satisfied by silently KEEPING the value,
-    which is strictly worse than the raise it replaced.
-    """
+    """D-006 -- the `str`-SUBCLASS rule, swept across the whole filter."""
 
     # A credential-shaped payload: 32 chars, mixed class, high entropy.
     SECRET = "9dR2pQ7mZ1xW4vB8nK6tL0sF2aD8cE4r"
@@ -1520,14 +1361,7 @@ class TestHostileStrSubclasses:
 
     @staticmethod
     def _hostile_types():
-        """One `str` subclass per hookable operation reachable from the filter.
-
-        `__getitem__` and `.lower` are the two sites `plan.md` step 6 named;
-        `__len__`/`__bool__` are the latent third site (the `if name`
-        short-circuit step 4 added, reachable only under a UUID-shaped value);
-        the rest are the sweep the brief asked for -- every operator the layer-2
-        chain applies to a caller-supplied value.
-        """
+        """One `str` subclass per hookable operation reachable from the filter."""
 
         class EvilSlice(str):
             def __getitem__(self, item):
@@ -1608,12 +1442,7 @@ class TestHostileStrSubclasses:
                 )
 
     def test_a_benign_str_subclass_value_also_fails_closed(self):
-        """The cost of D-006's polarity, pinned explicitly rather than implied.
-
-        A subclass carrying ordinary data is stripped too. That is deliberate:
-        the filter cannot tell a lying subclass from an honest one without
-        running its code, and over-strip is the axis with headroom (S-1).
-        """
+        """The cost of D-006's polarity, pinned explicitly rather than implied."""
 
         class Benign(str):
             pass
@@ -1625,7 +1454,7 @@ class TestHostileStrSubclasses:
         """The KEY arm reads the underlying buffer instead of failing closed.
 
         Failing closed on every subclass KEY would strip unrelated names
-        wholesale, so this site is unbound-`str` (D-006). The verdict must
+        wholesale, so this site is unbound-`str`. The verdict must
         therefore MATCH the plain-`str` verdict for the same name, not merely
         avoid raising -- otherwise the guard has silently changed the filter.
         """
@@ -1646,12 +1475,7 @@ class TestHostileStrSubclasses:
                 )
 
     def test_the_uuid_carve_out_name_read_is_not_a_latent_raise_site(self):
-        """The third site: `if name` truthiness, reachable only under a UUID.
-
-        Step 4 added a `if name else ()` short-circuit that read the subclass's
-        `__len__`/`__bool__`. It survived step 5 because no probe supplied a
-        UUID-shaped value, which is the only shape that reaches it.
-        """
+        """The third site: `if name` truthiness, reachable only under a UUID."""
         for hostile in self._hostile_types():
             kept = is_forbidden_context_entry(hostile("idempotency_key"), self.UUID)
             stripped = is_forbidden_context_entry(hostile("merchant_key"), self.UUID)
@@ -1663,12 +1487,7 @@ class TestHostileStrSubclasses:
             )
 
     def test_the_internal_prefix_helper_survives_a_hostile_key(self):
-        """`has_internal_prefix` is the fourth site, found by the D-006 sweep.
-
-        It is outside `plan.md` step 6's stated two sites but inside the same
-        file and the same defect class, and its own docstring claimed "Never
-        raises". Same verdict-preservation contract as the key arm above.
-        """
+        """`has_internal_prefix` is the fourth site, found by the D-006 sweep."""
         for hostile in self._hostile_types():
             for name in ("system_flag", "SYSTEM_flag", "_hidden", "user_name"):
                 expected = has_internal_prefix(name)
@@ -1685,17 +1504,6 @@ class TestHostileStrSubclasses:
         """D-009 -- the FIFTH raise site, and the one step 6's sweep could not
         have caught because step 4 had already introduced it and step 6's census
         looked at `str` SUBCLASS hostility rather than at the *name*'s TYPE.
-
-        `str.lower(name)` is raise-proof for a subclass and raises `TypeError`
-        for a non-`str`. Reachable only when the value is UUID/ULID-shaped --
-        the same latency that hid site C from step 4, which is why "we swept
-        once" is not a defence and this file now sweeps the name TYPE axis too.
-
-        The assertion is the STRIP, not the absence of a `TypeError`
-        (`LESSONS [I:5]`): blanking the name to `""` must cost the value its
-        D-003 identifier-noun carve-out, so a UUID/ULID value under a nameless
-        call STRIPS. A guard that swallowed the error and returned False would
-        satisfy "no exception" while handing the credential to the prompt.
         """
         for shaped in (self.UUID, self.ULID):
             for name in (
@@ -1718,19 +1526,7 @@ class TestHostileStrSubclasses:
                     )
 
     def test_the_public_entry_point_never_raises_for_any_key_or_value(self):
-        """The claim `is_forbidden_context_entry`'s docstring actually makes.
-
-        The second full sweep (step 9) drove 9,557 cells -- 13 hostile
-        subclasses x 18 value shapes x both parameters x 9 non-`str` types --
-        and the public entry point raised on NONE of them. That is the property
-        the three call sites (`context.py`, `prompts.py`, `runner.py`) depend
-        on, so it is asserted here rather than left to a scratchpad script.
-
-        The five private helpers are NOT covered by this claim and their
-        docstrings say so: they are raise-proof for an exact `str`, which is all
-        the containment argument buys and all any caller in this package can
-        reach.
-        """
+        """The claim `is_forbidden_context_entry`'s docstring actually makes."""
         shapes = [
             self.SECRET,
             self.SAFE,
@@ -1861,33 +1657,6 @@ def wilson_interval(successes: int, n: int) -> tuple[float, float]:
 def distinct_shape_count(entries) -> int:
     """Count distinct ``(value, ground_truth)`` SHAPES in an iterable of pairs.
 
-    THE UNIT OF MEASUREMENT, and the reason this exists. The census corpus is
-    274 ROWS but only 129 distinct VALUES, 124 of which appear in BOTH the
-    ``*_key`` and the ``*_token`` arm. The arm split is therefore **not
-    independent evidence**, and iteration 1's "three over-strip cells breached"
-    was largely ONE observation counted three times (adversarial review
-    Concern 3; D-006 disclosure 1). Counting rows measures how often the corpus
-    author typed a value; counting ``(value, ground_truth)`` pairs measures how
-    many distinct things were actually observed. Every scorer below reports the
-    SHAPE-level rate as its PRIMARY figure for that reason, and a row-level rate
-    is never quoted alone.
-
-    Ground truth is part of the shape, not a tag on it: the same 36-character
-    UUID is a session IDENTIFIER under one name and a session CREDENTIAL under
-    another (F-02), and those are two observations, not one. Two rows sharing a
-    value AND a ground truth are one shape however many names carry them.
-
-    Values are keyed by ``(type name, repr)`` rather than by the value itself,
-    generalising the ``repr`` idiom
-    `test_the_burned_holdout_is_disjoint_from_the_regression_corpus` uses.
-    ``True == 1`` and ``hash(True) == hash(1)`` in Python, so keying on the raw
-    value silently merges a bool row into an int row; keying on bare ``repr``
-    then merges both into the STRING ``"True"``. The holdout carries ``bool``,
-    ``int`` and ``float`` values, so both collisions are live rather than
-    hypothetical -- the second one was caught by this function's own tests
-    during its introduction. Type-tagging also lets unhashable values (a
-    ``dict`` context value) key without raising.
-
     An EMPTY iterable RAISES, matching `wilson_interval`'s treatment of ``n ==
     0`` deliberately: these two functions report on the same cells, side by
     side, and one of them laundering vacuity into a publishable ``0`` while the
@@ -1987,21 +1756,7 @@ class TestWilsonInterval:
 
 
 class TestBurnedHoldoutCorpus:
-    """The independence corpus, after it was spent.
-
-    `holdout_key_corpus.py` was authored in full BEFORE `constants.py` and
-    `context_key_corpus.py` were opened in its authoring context, then measured
-    against the shipped filter across steps 2-8 of
-    `plan-2026-07-20T103203-b8a6b855`. That measurement BURNED it: it is a
-    regression artifact now and its figures may never be re-quoted as an
-    independence statistic (H-7, H-8; `plans/LESSONS.md` [I:5]).
-
-    What ships here is therefore not an independence claim. It is (a) the
-    mechanical guarantee that the two corpus artifacts stay separate, (b) the
-    two-sided disclosure of every wrong verdict the corpus found, and (c) the
-    bounds it was scored against, so that a future edit moving any of them has
-    to say so.
-    """
+    """The independence corpus, after it was spent."""
 
     @staticmethod
     def _stripped(key, value):
@@ -2097,30 +1852,7 @@ class TestBurnedHoldoutCorpus:
 
     # -- SC-3 / SC-4: the bounds, per-arm AND slice-total ------------------
     def test_the_burned_holdout_scores_inside_both_bounds_on_both_arms(self):
-        """SC-3 and SC-4, mechanised in one test because they are one claim.
-
-        Pre-Mortem 2 of the plan: *a one-axis improvement gets mistaken for a
-        fix*. Every prior design on this seam moved error from one axis to the
-        other with every gate green, because a stop trigger existed for one axis
-        and not the other. So both axes are computed here, per arm AND
-        slice-total -- six cells, all asserted, one failure message.
-
-        The scoring is per-arm as well as total on purpose: at step 2 this
-        corpus's token arm was at 12.5% fail-open while its key arm was at 2.4%,
-        and a 7.4% slice-total would have masked exactly that.
-
-        THE PRIMARY FIGURE IS THE SHAPE RATE, THE GATE IS THE ROW RATE, AND THAT
-        SPLIT IS DELIBERATE. Iteration 2 fixed the unit of measurement: a cell
-        is now reported as distinct `(value, ground_truth)` shapes first and
-        rows second, because rows over-count mirrored values (see
-        `distinct_shape_count`). The BOUND, however, is compared against the
-        same ROW-level point estimate it has always been compared against. This
-        bound is a shipped criterion; re-denominating a live gate in the same
-        edit that improves its disclosure would be tuning a threshold under
-        cover of a reporting change, which is the move `plans/LESSONS.md` [I:4]
-        names. The pass/fail semantics of this test are BYTE-IDENTICAL to what
-        they were before `d` was added. Only the report grew.
-        """
+        """SC-3 and SC-4, mechanised in one test because they are one claim."""
         bounds = {"over-strip": 15.0, "fail-open": 5.0}
         cells = [(axis, arm) for axis in bounds for arm in ("key", "token", "total")]
         counts = {cell: [0, 0] for cell in cells}
@@ -2180,15 +1912,6 @@ class TestBurnedHoldoutCorpus:
 
 class TestShippedCorpusBounds:
     """The OTHER twelve cells. Added at step 9 for adversarial-review NOTE 9.
-
-    `decisions.md` D-005/D-006/D-008 all headline **ALL 24 CELLS PASS**. Until
-    this class existed, only six of those twenty-four survived in the test
-    suite: `test_the_burned_holdout_scores_inside_both_bounds_on_both_arms`
-    mechanised the holdout, and the shipped corpus's twelve rested on exact pin
-    sets. An exact pin set is a strong guard -- arguably stronger against drift,
-    since it names every entry -- but it pins IDENTITY, not a BOUND. It cannot
-    answer "is fail-open still under 5%?", because it does not compute a rate.
-    A headline nobody can re-derive from the suite is a headline on trust.
 
     THE COMPARISON IS DELIBERATE AND IS THE SAME ONE THE HOLDOUT TEST USES.
     SC-3 and SC-4 read "fail-open <= 5%" and "over-strip <= 15%", so the bound
@@ -2447,14 +2170,7 @@ _VENDOR_SECRET_PREFIXES: tuple[str, ...] = (
 
 
 class TestCensusCorpusAdequacy:
-    """SC-1. Guards on the census corpus ITSELF, not on the filter.
-
-    Every assertion in this class holds regardless of what
-    `is_forbidden_context_entry` does. That is deliberate: these guards must
-    keep failing loudly across the `constants.py` change in plan step 5, so a
-    corpus weakened to flatter a rate is caught by the corpus's own tests
-    rather than by whoever reads the rate months later.
-    """
+    """SC-1. Guards on the census corpus ITSELF, not on the filter."""
 
     @staticmethod
     def _corpus_names(module) -> set:
@@ -2484,45 +2200,7 @@ class TestCensusCorpusAdequacy:
         return names
 
     def test_the_census_mirror_is_measured_and_pinned(self):
-        """THE MIRROR GUARD. Adversarial review Concern 3, mechanised.
-
-        At iteration 2 step 2 the census was 274 ROWS but only 129 distinct
-        VALUES, and 124 of those appeared in BOTH the `*_key` and the `*_token`
-        arm. So the two arms were near-perfect mirrors of each other, the
-        slice-total was the same rows a third time, and iteration 1's "three
-        over-strip cells breached, either clause alone would have fired it" was
-        largely ONE observation counted three times. That fact was measurable
-        from the corpus at any point in iteration 1 and nothing in the suite
-        measured it, so nobody reading the 18-cell tables could see it. This test
-        makes it impossible for that to recur: the mirror is a number the suite
-        prints.
-
-        **STEP 3 RE-PINNED THESE NUMBERS AND THE RATCHET IMPROVED.** 47
-        decisive-cell rows were added, every one a NEW value in exactly ONE arm,
-        so the both-arms count did NOT move:
-
-            274 rows / 129 values / 124 both / d=135   ratio 0.471  (step 2)
-            321 rows / 176 values / 124 both / d=182   ratio 0.548  (step 3)
-            341 rows / 196 values / 124 both / d=202   ratio 0.575  (step 5b)
-
-        **STEP 5b RE-PINNED THEM AGAIN AND THE RATCHET IMPROVED AGAIN.** 20 rows
-        of ordinary values under RESOURCE/PRINCIPAL-noun names -- a population
-        the census carried ZERO of -- each a NEW value in exactly ONE arm.
-
-        THE FOUR COUNTS ARE PINNED EXACTLY, ON PURPOSE, so any later addition has
-        to state its effect on the mirror rather than absorb it silently. The two
-        ratchet clauses below are what make the DIRECTION binding: the
-        distinct/row ratio must stay strictly better than step 2's, and it may
-        never fall below what step 3 achieved. Adding a mirrored row (a value
-        already present in the other arm) lowers the ratio and fails here.
-
-        `d` (202) exceeds the distinct-VALUE count (196) because six values are
-        ground-truthed BOTH ways across the corpus -- the F-02 class, where the
-        same string is an identifier under one name and a credential under
-        another. That gap is a feature of the corpus, not an inconsistency. All
-        six are original rows: a value confined to one arm under one truth cannot
-        be one, so neither step 3's nor step 5b's additions could widen that gap.
-        """
+        """THE MIRROR GUARD. Adversarial review Concern 3, mechanised."""
         from tests.test_fsm_llm.fixtures.census_key_corpus import CENSUS, arm_of
 
         def _key(value):
@@ -2569,21 +2247,7 @@ class TestCensusCorpusAdequacy:
         )
 
     def test_the_resource_noun_ordinary_value_population_is_not_vacuous(self):
-        """SC-2, step 5b. The population the census carried ZERO rows of.
-
-        Every RESOURCE/PRINCIPAL-noun row in the census was a credential, while
-        the comparable OBSERVABILITY-noun family had 16 ordinary-value rows. One
-        family of names was represented only by its credential-bearing side, so
-        no measurement could see what an ORDINARY value under such a name costs
-        -- structurally the same defect D-006 found as the empty decisive cell,
-        one axis over.
-
-        The floor is COMPUTED off the corpus and counts DISTINCT SHAPES, like
-        every other floor in this class. The `<head> <uuid>` wrapped shapes are
-        excluded because they are already measured by the grid above; this
-        population is ORDINARY values -- bare identifiers, slugs, enum words,
-        labels, semvers, timestamps, dotted paths, small numerics.
-        """
+        """SC-2, step 5b. The population the census carried ZERO rows of."""
         from tests.test_fsm_llm.fixtures.census_key_corpus import CENSUS
 
         population = {
@@ -2700,10 +2364,6 @@ class TestCensusCorpusAdequacy:
         """F-15. The repo is currently blocked by GitHub push protection on
         exactly this class of literal. A new fixture that re-blocks the push
         would cost the plan its final step.
-
-        This is a cheap belt, not GitHub's scanner -- only a push attempt gets
-        the authoritative answer. It exists so an obvious mistake fails in 50ms
-        rather than at step 10.
         """
         from tests.test_fsm_llm.fixtures.census_key_corpus import CENSUS
 
@@ -2928,11 +2588,12 @@ _DEEP_SECRET = "hunter2-DEEPSECRET"
 
 
 class TestStep5ContextSnapshotFilter:
-    """Security (D-007): ``classification_results[f]["context_snapshot"]`` is
+    """Security: ``classification_results[f]["context_snapshot"]`` is
     built from security-filtered values: a forbidden entry is dropped at every
     depth (top level, nested dict, dict inside a list), allowed values are kept
     exactly. Driven through ``API.converse`` and
-    ``FSMManager.get_complete_conversation`` (the monitor's read path)."""
+    ``FSMManager.get_complete_conversation`` (the monitor's read path).
+    """
 
     def _run(self, context: dict[str, Any], keys: list[str]) -> tuple[API, str]:
         api = API.from_definition(_snapshot_fsm(keys), llm_interface=_mock_llm())

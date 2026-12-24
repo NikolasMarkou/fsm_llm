@@ -1,25 +1,4 @@
-"""The request-bytes differential of the role overlay (plan 32019baf, step 10).
-
-Step 10 routes the extraction and reply calls of a state through ``llm_for``. A definition with
-no role must not move one request byte. ``kind_corpus.py`` already holds 114 definitions (the
-examples, the builder outputs, the reasoning strategies, the bench and the fixtures); this module
-runs EVERY one of them through two scripted drivers (``start_conversation`` and three ``converse``
-turns, and ``start_conversation`` and one ``converse_stream`` turn) against ONE deterministic
-double, and records the sha256 of every request the double received, per case. The golden
-``fixtures/role_overlay_request_bytes.json`` was written from the PARENT commit (a ``git archive``
-of ``474abff6``, the commit before the seams existed), and ``test_role_overlay.py`` recomputes the
-record on the working tree, with no ``roles=`` and with an empty ``RoleCatalog``, and compares.
-
-Interface contract (callers: ``test_role_overlay.py`` and the regenerate command below):
-
-- ``record_case(definition, *, roles=None)``: the record of one case,
-  ``{"turns": run, "stream": run}`` where a run is ``{"requests": ["<method>:<sha256 of the
-  request body, first 24 hex>", ...], "error": "<exception class name>" | None}``. Never raises:
-  a definition that cannot start (a ``call`` or ``synthesize`` state with no executor, a
-  schema refusal) records its exception CLASS name, so a change of refusal shows as a
-  difference. The clock is frozen at ``RECORDED_DAY`` (an extraction prompt names the day).
-- ``build_record(roles_factory=None)``: ``{case name: record}`` over ``kind_corpus.corpus()``.
-- ``read_golden(path)``: the stored file, ``{"parent": <commit>, "cases": {...}}``.
+"""The request-bytes differential of the role overlay.
 
 Regenerate (never implicit, never in CI), ON THE PARENT: extract the parent into an empty
 directory with ``git archive 474abff6 | tar -x -C DIR``, copy this file into
@@ -28,10 +7,6 @@ directory with ``git archive 474abff6 | tar -x -C DIR``, copy this file into
 --parent 474abff6<full hash> --out <repo>/tests/fixtures/role_overlay_request_bytes.json``.
 The run refuses to write when ``fsm_llm`` does not import from ``DIR/src`` (it prints the path).
 The file is written with ``\\n`` line ends, UTF-8, sorted keys, no timestamp and no path.
-
-One case was rewritten in place from the tree (plan e2f26d0e step 6.3): the calculator strategy
-applies a primitive from a ``call`` state, so ``reasoning/simple_calculator`` on a bare ``API`` is
-refused with ``MissingExecutorError``.
 """
 
 from __future__ import annotations

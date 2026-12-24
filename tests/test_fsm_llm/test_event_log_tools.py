@@ -1,5 +1,4 @@
-"""The tool wrapper: ``ToolRegistry.execute`` writes ``tool/call`` and ``tool/result`` (plan 3f4530d3
-step 3, roadmap rows 1.3 and 1.16, decisions D-005 and D-006).
+"""The tool wrapper: ``ToolRegistry.execute`` writes ``tool/call`` and ``tool/result`` (roadmap rows 1.3 and 1.16, decisions D-005 and D-006).
 
 Every row runs a registry tool through PRODUCT code: the host of a scripted conversation calls
 ``registry.execute`` under ``API.event_scope`` (the log scope ``API`` binds), a ``parallel_react agent``
@@ -254,7 +253,8 @@ class TestTheOrderIsTheCheckpointRule:
     ):
         """Review 6 of plan 3f4530d3. Kills: ``str(error)`` of the log in the failed result (the
         model saw the log file name and the operating system text: ``append to <id>.jsonl failed:
-        OSError No space left on device``)."""
+        OSError No space left on device``).
+        """
         ran: list[int] = []
 
         class _Refuses:
@@ -540,9 +540,10 @@ class TestRetryAndCache:
 
 class TestParallelReact:
     def test_three_parallel_calls_log_three_pairs_one_call_id_each(self, log: EventLog):
-        """A whole run (plan e2f26d0e step 10.2: the batch is a ``parallel`` state, its tools run on
+        """A whole run (the batch is a ``parallel`` state, its tools run on
         three worker threads under the turn scope): three ``tool/call`` and three ``tool/result``
-        lines with one call id each, none left unresolved."""
+        lines with one call id each, none left unresolved.
+        """
         from tests.test_fsm_llm_agents.test_parallel_react import _BatchLLM
 
         barrier = threading.Barrier(3, timeout=30 * current_timing_factor())
@@ -595,7 +596,7 @@ class TestTheFoldNeverMovesOnAToolResult:
 
 
 class TestTheLayerStaysClean:
-    """``tools`` and ``policy`` reach the log only through ``core.tool_observer`` (D-005)."""
+    """``tools`` and ``policy`` reach the log only through ``core.tool_observer``."""
 
     _ROOT = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 

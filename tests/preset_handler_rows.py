@@ -1,18 +1,4 @@
-"""What the handler path of the hook presets sent and returned, recorded before they ran as graphs (plan 791517ca, step 3).
-
-Until step 3 of plan 791517ca the presets ``verified_react`` and ``auto_memory`` extended the private handler
-base ``react_base``: seven rows of ``pattern_request_bytes.json`` pinned the sha256 of every request they sent
-and their outcome. Step 3 puts the five presets on the graph ``react`` (``extends: react``) and moves those rows
-into the graph golden (``pattern_graph_request_bytes.json``, ``pattern_runs.PRESET_ROWS``). What the handler
-path did on each row is kept here as DATA, so the graph run is compared with the real thing request by request
-(``graph_differences.explain_run``) and not only with a hash.
-
-The fixture ``tests/fixtures/executables/preset_handler_rows.json`` was written ONCE from a ``git archive`` of
-commit c691ce4c (the parent of step 3, the last commit whose presets ran on the handler base) by the one-off
-script ``step3-freeze.py`` of the plan directory. It has no command in this tree that rewrites it, and nothing
-may edit it by hand to make a graph run pass: a difference is a graph that now behaves otherwise.
-
-Interface contract:
+"""What the handler path of the hook presets sent and returned, recorded before they ran as graphs.
 
 - ``data() -> dict``: the parsed fixture (cached): ``{"_meta": ..., "rows": {row: {"requests", "outcome",
   "texts"?}}}``. ``requests`` are the ``{call, label, sha256}`` rows of ``pattern_runs``, ``outcome`` the

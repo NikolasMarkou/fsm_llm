@@ -1,4 +1,4 @@
-"""The shipped pattern files and their loader (plan a555dcfe step 9, D-015).
+"""The shipped pattern files and their loader.
 
 ``agents/patterns/<name>.json`` are executable documents of kind ``pattern``; ``pattern_files``
 reads them as package data. These rows hold the loader contract (order, canonical text, deep

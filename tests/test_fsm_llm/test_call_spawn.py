@@ -1,7 +1,4 @@
-"""``call.spawn``, ``inbox``, ``as`` and ``handle_key`` (plan b437dce8 step 11, D-001).
-
-A ``call`` state with ``spawn: true`` starts its target as a run of its OWN under the ``Runner``
-(the end-to-end rows, with threads, are in ``test_runner_spawn.py``). This file holds the rest:
+"""``call.spawn``, ``inbox``, ``as`` and ``handle_key``.
 
 - ``TestTheForm``: the loader rules of the four fields, the alias ``as`` surviving a dump, the
   definition identity of a call that omits them.
@@ -10,8 +7,6 @@ A ``call`` state with ``spawn: true`` starts its target as a run of its OWN unde
   exact call it makes, the handle MARKER that makes a retry ask for the same id, the final record,
   every refusal as a record, and what it never takes from the record.
 - ``TestWithoutARunner``: a run no Runner holds ends the call ``failed/push_failed``.
-
-Every row names the mutant it kills.
 """
 
 from __future__ import annotations

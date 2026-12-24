@@ -1,14 +1,4 @@
-"""The FSM dict of eleven shipped pattern files, instantiated the way ``Agent`` does (``reflexion``: the graph).
-
-``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
-(and ``build_native_fc_fsm`` for ``native_fc``) that no source module read (plan 32019baf step 41,
-plan 156336e1 step 2); the tests still read the dict a pattern
-file makes, so the wrappers live here, with the signatures and the bodies they had.
-
-Interface contract: each function takes the arguments of the builder it replaced and returns
-the FSM dict (``pattern_fsm`` over ``load_envelope(<id>)``); a disallowed context key raises
-``ValueError`` from ``pattern_fsm``.
-"""
+"""The FSM dict of eleven shipped pattern files, instantiated the way ``Agent`` does (``reflexion``: the graph)."""
 
 from __future__ import annotations
 
@@ -153,11 +143,7 @@ def build_reflexion_fsm(
     include_approval_state: bool = False,
     context_keys: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """The shipped GRAPH reflexion (plan b6b24aef step 5) instantiated for *registry*, as a run does.
-
-    The handler reflexion this name used to build is gone; the graph is ``pattern_fsm`` over the options
-    and the ``tool_names`` text the agent derives (``agents.pattern_graph.graph_fsm``).
-    """
+    """The shipped GRAPH reflexion instantiated for *registry*, as a run does."""
     from fsm_llm.agents.constants import Defaults
 
     return pattern_fsm(

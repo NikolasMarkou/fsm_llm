@@ -140,7 +140,7 @@ class TestEvalOptAnswer:
     """The answer chain of the pattern; the loop rules are in
     ``test_pattern_evaluator_optimizer``."""
 
-    # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
+    # D-046: ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
         agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
@@ -186,7 +186,8 @@ class _PoemLLM(LLMInterface):
 
 class TestGeneratedOutputCountsAsAnAnswer:
     """LV4-04 / D-036: an evaluator-passed run with a non-empty
-    ``generated_output`` and no ``final_answer`` is a success."""
+    ``generated_output`` and no ``final_answer`` is a success.
+    """
 
     def _run(self, generated: str | None):
         agent = Agent(
@@ -206,8 +207,9 @@ class TestGeneratedOutputCountsAsAnAnswer:
 
 
 class TestGenerateStateNeverBlocks:
-    """Plan plan-2026-09-24T045559-3e4eb3e5 step 2.1 (review concern 4, D-002):
-    ``generate`` must not BLOCK when ``generated_output`` never extracts."""
+    """Plan plan-2026-09-24T045559-3e4eb3e5 step 2.1 (review concern 4):
+    ``generate`` must not BLOCK when ``generated_output`` never extracts.
+    """
 
     def test_generate_has_unconditional_fallback_edge(self):
         transitions = build_evalopt_fsm()["states"]["generate"]["transitions"]
@@ -246,9 +248,10 @@ class _VersionedLLM(LLMInterface):
 
 
 class TestEvaluationFnWrongType:
-    """F-AM-03 (plan 5ed71cf2): an evaluator that returns a bool,
+    """F-AM-03: an evaluator that returns a bool,
     a dict with no ``passed`` or None is a failed evaluation, not a swallowed handler error that
-    let the first draft ship as ``answered``."""
+    let the first draft ship as ``answered``.
+    """
 
     def test_the_run_records_a_failed_verdict(self, subtests):
         for case_id, bad_fn in zip(
@@ -269,8 +272,9 @@ class TestEvaluationFnWrongType:
 
 
 class TestShortAnswer:
-    """F-AM-02 (D-010): the shipped answer is the artifact the evaluator
-    judged, however short; only an empty one falls through."""
+    """F-AM-02: the shipped answer is the artifact the evaluator
+    judged, however short; only an empty one falls through.
+    """
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
         agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))

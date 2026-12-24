@@ -1,19 +1,4 @@
-"""The requests each built-in pattern sends to a scripted model (plan a555dcfe, step 8).
-
-The census invariant D5 (request bytes) for the conversion of the pattern builders to files
-(E4.2, steps 9 to 18): a scripted run of every file-able pattern, the sha256 of every request the
-model received (extract_field, extract_bulk_data, generate_response), with the clock frozen and
-timestamps and uuids normalised, plus the outcome of the run. The FSM text fixtures
-(``test_executables_corpus.py``) prove the dict equal; this proves what the model SEES equal, which
-the dict does not (a handler that writes a context key a prompt reads moves a byte with the dict
-unchanged).
-
-The golden is ``tests/fixtures/executables/pattern_request_bytes.json``, written by
-``python -m tests.executables_corpus --write`` on the PARENT tree of the conversion (nothing
-converted yet at step 8) and holds a hash per request, as ``kind_equality_baseline.json`` does for
-long values; the differential script of the plan compares full text against a git-archive copy of
-the parent. ``native_fc`` is pinned by ``test_native_fc_golden.py`` (twelve scenarios, two
-providers, full request text), which this file only checks is still in the D5 set.
+"""The requests each built-in pattern sends to a scripted model.
 
 Do NOT regenerate the fixture to make a failure go away: a difference is a pattern that now sends
 the model different bytes (STOP IF 2 of the plan).
@@ -91,7 +76,7 @@ class TestGoldenRequests:
         )
 
 
-# ---- the blind spots of the first golden (plan a555dcfe, step 28.5, D-035) -----------------------
+# ---- the blind spots of the first golden -----------------------
 #
 # The review found the golden blind to the retry note of ``verified_react``, the recall and remember
 # texts of ``auto_memory`` (both pinned for the graph by ``test_preset_graphs.py`` since plan 791517ca
@@ -128,7 +113,7 @@ class TestTheBlindSpotsAreCovered:
             assert persona in joined
 
 
-# ---- the negative paths and the seam of react and reflexion (plan 31d45e86 step 1) ---------------
+# ---- the negative paths and the seam of react and reflexion ---------------
 #
 # This file once held the denied, stalled, forced-stop, unknown-tool, empty-input and timed-out rows of
 # ``react`` and ``reflexion`` as handler goldens and a seam test that ran the graph file against them.

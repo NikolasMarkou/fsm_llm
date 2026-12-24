@@ -1,10 +1,4 @@
-"""Roles per phase, the data model and the loader (plan 32019baf, step 4; docs/agents_in_fsm.md).
-
-``Role`` (names and operator text), ``FSMDefinition.roles``, ``State.role``, the per-kind
-``KindSpec.role_fields``, the loader rules, the schema 4.4 tiers and the default version bump
-with its one documented ``fsm_id`` exception (an explicit ``"version": "4.3"``). The engine
-does nothing with a role yet (later steps), so every row here is about the definition.
-"""
+"""Roles per phase, the data model and the loader (docs/agents_in_fsm.md)."""
 
 from __future__ import annotations
 
@@ -232,7 +226,7 @@ def _with_state_role(value: Any) -> dict[str, Any]:
     return body
 
 
-# Every way a role can be refused, one body each (plan 32019baf step 6): the pydantic-level
+# Every way a role can be refused, one body each: the pydantic-level
 # constraints of `Role` (types, patterns, caps, bounds), the shapes of the two new containers and
 # the four cross-field loader rules.
 _REFUSED_BY_THE_LOADER = {
@@ -277,7 +271,8 @@ _REFUSED_BY_THE_LOADER["shared_role_call_field"]["states"]["end"]["role"] = "r"
 
 class TestValidatorParityForRoles:
     """Plan 32019baf step 6, success criterion 3: the validator reports an ERROR where the
-    loader refuses and nowhere else, with the loader's own message and no extra error."""
+    loader refuses and nowhere else, with the loader's own message and no extra error.
+    """
 
     def test_a_zero_or_negative_budget_is_an_error_not_a_warning(self):
         """The one gap the sweep found: ``gt=0`` raises pydantic's ``greater_than``, which was

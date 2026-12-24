@@ -1,34 +1,4 @@
-"""Helpers the event log test files share (not collected: no ``test_`` prefix).
-
-Interface contract: ``_reply(text)`` and ``_chunk(text)`` build a provider reply and a stream
-chunk; ``_Wrapper(inner=None)`` is a custom interface around a real ``LiteLLMInterface`` (it
-never reaches ``_send`` by itself); ``_Dead`` is a ``BaseException`` that stands for a vanished
-process; ``child_env()`` is the one environment of every child Python process of these tests
-(the scrubbed ``support._child_env`` plus ``PYTHONPATH`` when the run uses one);
-``fold_root(events, load_blob)`` is the root frame of ``fold_stack`` (``None`` when the log
-holds no state);
-``has_writer(log, cid)`` says whether *log* holds *cid* (appended to or opened, not released);
-``llm_call(...)`` is ``allm_call`` entered and left with no event loop;
-``sync_stream(call, chunks)`` reads *chunks* through ``LlmCall.astream`` the way a sync turn
-does (``aio.iterate_sync``);
-``reopen_after_kill(open_)`` calls *open_*, retrying on ``LogLockedError`` only on Windows;
-``tree_files(root)`` lists the regular files under *root* in sorted order without the writer's
-``*.lock`` files and ``tree_bytes(root)`` joins their bytes (the one way a test reads "every
-byte the log wrote": Windows refuses a read of a byte-range-locked file, even in the same
-process, so a test never reads a lock file).
-``child_process(args, err, *, stdin=DEVNULL)`` is a context manager that starts ``python -m
-<args>`` from the repository root with ``child_env()``, stderr in the file *err*, and kills and
-reaps it on exit if it still runs; ``wait_ready(proc, ready, err)`` polls (a bounded number of
-sleeps scaled by the timing factor, never a clock read) until the child has written *ready* and
-fails the test with the tail of *err* when the child exits first.
-``own_descriptors(root)`` counts the descriptors this process holds on a file under *root*, through
-``/proc/self/fd`` (Linux; ``FileNotFoundError`` elsewhere, so a row checks for ``/proc`` first): the
-log's own two per open writer and nothing else. A descriptor of any other file, pipe or socket
-(pytest capture, an earlier test's file that a garbage collection closes during the row, another
-thread's) is not counted, so the count does not move with the load of the machine (D-084 of plan
-276ef57a: the process-wide delta of ``len(os.listdir("/proc/self/fd"))`` read 28 against 32).
-The ``log`` fixture lives in this folder's ``conftest.py``.
-"""
+"""Helpers the event log test files share (not collected: no ``test_`` prefix)."""
 
 from __future__ import annotations
 

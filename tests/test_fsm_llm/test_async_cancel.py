@@ -1,4 +1,4 @@
-"""A cancelled async turn changes nothing (plan f150ec28, step 4, D-002).
+"""A cancelled async turn changes nothing.
 
 The sweep runs a scripted turn once to count its model awaits N, then once per k in 1..N on a
 double that parks the k-th await (``_Parking``), cancels the task there and checks what the
@@ -209,7 +209,8 @@ async def _next(stream) -> str:
 
 class TestTheWaitForm:
     """A notice is taken in ``settle`` after the turn committed and leaves the inbox only once its
-    final record is written (plan 9ee64bbc step 9, D-029), so a cancel loses no notice."""
+    final record is written, so a cancel loses no notice.
+    """
 
     async def test_a_cancel_at_the_write_leaves_the_record_running_and_the_notice_queued(
         self,
@@ -266,7 +267,7 @@ class TestTheWaitForm:
 
 
 # ----------------------------------------------------------------------------------------------
-# Step 7.6: limits of the cancel and parity rules that the docs name (D-020). A row that fails
+# Step 7.6: limits of the cancel and parity rules that the docs name. A row that fails
 # here means the limit was fixed: remove its doc sentence and the row together.
 # ----------------------------------------------------------------------------------------------
 

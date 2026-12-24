@@ -1,48 +1,4 @@
-"""The kill-mid-turn child and the scripted tool conversation it shares with the crash sweep.
-
-Plan 21e6f00d step 11. Not collected (no ``test_`` prefix). Run as
-``python -m tests.test_fsm_llm.event_log_child <directory> <ready_file>`` from the repository
-root; ``test_event_log_crash.py`` also imports ``drive_exchange``, ``tool_fsm`` and ``view``
-so the child and the in-process sweep drive the same conversation.
-
-Interface contract:
-    - ``tool_fsm()`` -> the definition dict: ``intake -> call_model (completion, tools) ->
-      run_tools -> call_model -> ... -> done``. The consumer runs a tool, around
-      ``logged_tool``.
-    - ``ChildLLM(replies, *, block_at=None)``: a ``ScriptedLLM`` (a custom interface, so the
-      engine fallback writes the request events) whose ``complete`` call number *block_at*
-      (0-based) calls ``on_block`` and then never returns. A safety bound ends it after
-      ``BLOCK_SECONDS`` so an orphan cannot outlive a crashed parent.
-    - ``view(api, cid)`` -> a JSON-able dict of what a restore must give back: ``current_state``,
-      ``data`` (public context), ``history`` and the completion ``transcript``.
-    - ``drive_exchange(api, log, cid, mark=None)``: advance to ``call_model``, let the model ask
-      for a tool, run it inside ``logged_tool`` (a side-effecting checkpoint), append the
-      paired exchange with ``update_context`` and advance back to ``call_model``. *mark* (no
-      arguments) is called after every step that wrote events, so a caller can record a view at
-      each boundary. Raises whatever the API raises.
-    - ``leave_a_tool_in_flight(log, cid)``: a side-effecting ``tool/call`` with no result, the log a
-      kill inside a tool leaves (no product path writes ``tool/call`` yet, plan 3f4530d3 step 3):
-      the SETUP of a scenario whose product event is the ``unknown`` ``tool/result`` of ``API.resume``.
-    - ``registry_main(argv)`` (``main`` with ``registry`` as its third argument): a tool of a
-      ``ToolRegistry`` the host runs in the ``run_tools`` state under ``API.event_scope``, so the product path
-      (``ToolRegistry.execute`` -> ``core.tool_observer`` -> the log scope) writes ``tool/call``;
-      the tool BODY announces itself by writing *ready_file* and blocks, and the parent kills it
-      there (plan 3f4530d3 step 3, the done-when of roadmap row 1.3).
-    - ``main(argv)``: the child. Drives the exchange, takes ``view`` as the expected restore,
-      then calls ``api.advance`` inside a second ``logged_tool`` named ``in-flight``; the model
-      double announces itself by writing *ready_file* (``conversation_id`` and ``expected``,
-      through a temp file and ``os.replace`` so the parent never reads half of it) and blocks.
-
-Plan 5a6a1f80 step 6 (the stack): the same conversation one frame up. ``chat_fsm()`` is the root
-definition, ``stack_llm(replies, **kw)`` a ``ChildLLM`` that also answers the root, ``top_id`` the
-manager id of the top frame, ``stack_view(api, cid)`` the LIVE ``(depth, [(state, public data)])``
-(the golden view of the stack sweep; JSON turns its tuples into lists). ``stacked_start(api, log)``
-plays a root turn, a push with options and a tool exchange at frame 1 and returns the root id;
-``stacked_finish(api, cid)`` the answer, the pop with a merge, a root turn and a second push left
-open. ``main`` with ``async`` as its third argument runs ``async_main`` (a kill after the request hop of an async turn); ``main`` with ``stacked`` as its third argument runs ``stacked_main``: role ``run`` blocks at
-frame 1 inside an in-flight tool call; role ``resume <conversation_id>`` resumes that log,
-announces and holds the writer lock until its stdin is closed.
-"""
+"""The kill-mid-turn child and the scripted tool conversation it shares with the crash sweep."""
 
 from __future__ import annotations
 
@@ -405,7 +361,8 @@ def registry_main(argv: list[str]) -> None:
 def async_main(argv: list[str]) -> None:
     """The async role (plan 3f4530d3 step 8b): an ``aadvance`` whose model call blocks on the
     loop thread AFTER the request hop, so the ``llm/request`` the parent finds was written and
-    fsynced by a lane job (the loop never wrote it). ``main`` with ``async`` as third argument."""
+    fsynced by a lane job (the loop never wrote it). ``main`` with ``async`` as third argument.
+    """
     import asyncio
 
     directory, ready = Path(argv[1]), Path(argv[2])

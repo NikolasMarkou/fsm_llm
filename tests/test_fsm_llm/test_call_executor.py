@@ -1,4 +1,4 @@
-"""The call executor, Pass 1 of a ``call`` state (plan baa37f40, step 11, D-022, roadmap E3.2).
+"""The call executor, Pass 1 of a ``call`` state.
 
 The executor makes no model call. It resolves the target through the pipeline's resolver and
 either refuses (a FINAL ``failed`` record, so the same turn takes the failure edge) or writes the
@@ -191,8 +191,9 @@ class TestTheRequestRecord:
         self, subtests
     ):
         """Two call states share the default key: the first one's record (or any value that is
-        not a record of ``work``) is not an answer for ``work``. Kills (D-025): the executor
-        skipping on any non-None value."""
+        not a record of ``work``) is not an answer for ``work``. Kills: the executor
+        skipping on any non-None value.
+        """
         for case_id, stale in zip(
             ["final-of-another-state", "running-of-another-state", "text", "list"],
             [

@@ -1,16 +1,4 @@
-"""Why the four fan-out patterns keep their private tools (plan b437dce8 step 18).
-
-``orchestrator``, ``adapt``, ``self_consistency`` and ``parallel_react`` each fan work out through a
-private tool module. Each row here makes the port that would delete it: the shipped file with its
-fan-out state rewritten into a ``parallel`` state whose branch is a run, loaded, and run by plain
-``Agent.run`` on the scripted model of that pattern's request-byte golden row.
-
-Two facts are measured per pattern. A run branch is a spawned run and needs the ``Runner`` that
-holds its parent; an ``Agent`` run has none, even when its ``context=`` carries one (an agent takes
-the interface, log, token and ledger of a context and nothing else), so the state ends
-``failed/push_failed``. And the golden row moves: the requests of the fan-out are not sent. A change
-that closes the blocker turns a row red and reopens the port.
-"""
+"""Why the four fan-out patterns keep their private tools."""
 
 from __future__ import annotations
 

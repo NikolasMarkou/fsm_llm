@@ -589,11 +589,7 @@ class TestClassificationPromptWithoutUserMessage:
 
 
 def _response_prompt(user_message, *, plain=False, exchanges=None):
-    """The Pass-2 prompt of a state entered from ``review`` on this turn.
-
-    The state has one outgoing edge: a state with none is a closing state and its
-    guidelines differ (step 23, ``test_closing_reply_prompt.py``), so this helper
-    stays the pin of the conversational wording of every other state."""
+    """The Pass-2 prompt of a state entered from ``review`` on this turn."""
     builder = ResponseGenerationPromptBuilder()
     instance = _make_instance(
         current_state="report",
@@ -625,10 +621,11 @@ def _section(prompt: str, tag: str) -> str:
 
 
 class TestResponsePromptWithoutUserMessage:
-    """``user_message=None`` is a step with no user message (D-035): the reply
+    """``user_message=None`` is a step with no user message: the reply
     is the state's output, and nothing asks the model to acknowledge a message,
     new information or a state change. Live (qwen3.5:4b), the conversational
-    wording made final answers open with thanks for a message nobody sent."""
+    wording made final answers open with thanks for a message nobody sent.
+    """
 
     def test_names_no_agent_concept(self):
         prompt = _response_prompt(None).lower()
@@ -783,8 +780,9 @@ class TestStep06A6:
             assert prompt.count("</conversation_summary>") == 1
 
     def test_a6_resume_into_smaller_history_keeps_both_digests(self, tmp_path):
-        """D-029: the logged summary is seeded before replay, so exchanges the
-        replay trims (smaller ``max_history_size``) are appended after it."""
+        """The logged summary is seeded before replay, so exchanges the
+        replay trims (smaller ``max_history_size``) are appended after it.
+        """
         saver = API.from_definition(
             _a6_fsm(),
             llm_interface=_mock_llm(),

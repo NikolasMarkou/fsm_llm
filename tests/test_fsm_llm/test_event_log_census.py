@@ -7,9 +7,6 @@ thread count ``fsync`` (the log, the blobs, their directories), ``os.replace`` o
 is ZERO on the loop. The total across ALL threads equals the sync run (non-vacuity: the durability
 is moved, not dropped). A parked fsync plus a loop task that ticks shows the loop stays free with
 no clock: inline, the stub can never be released and the row fails by assertion.
-
-A tool or approval body that runs inline on the loop still fsyncs there: the tool row
-pins that known limit as exactly the ``tool/call`` fsync.
 """
 
 from __future__ import annotations
@@ -469,13 +466,14 @@ class TestWhatRunsWhere:
 
 
 class TestAReopenUnderChurn:
-    """Plan 77e5fef9 (bounded writers, D-004): which thread re-opens an evicted conversation.
+    """Plan 77e5fef9 (bounded writers): which thread re-opens an evicted conversation.
 
     The first write of a turn is a lane job, so a re-open normally runs on a lane thread. The
     named limit: when more turns are in flight than ``max_open_writers``, an INLINE line append
     of an evicted id (the plain line writes that stay on the loop) re-opens on the loop and
     adds an ``os.open``, a lock and a tail read to the loop census. The bound must be at least
-    the number of conversations in flight; below it the loop pays a re-open."""
+    the number of conversations in flight; below it the loop pays a re-open.
+    """
 
     @staticmethod
     @contextlib.contextmanager
@@ -584,7 +582,7 @@ def _sync_stream(api: API, census: Census) -> list[str]:
 
 
 class TestAStreamedTurn:
-    """Plan 77e5fef9 step 5 (S2a, D-007): the joined reply of a streamed turn is a lane job."""
+    """Plan 77e5fef9 step 5 (S2a): the joined reply of a streamed turn is a lane job."""
 
     async def test_a_streamed_async_turn_blocks_the_loop_on_no_log_io(
         self, tmp_path: Path
@@ -748,8 +746,9 @@ def _sync_push(api: API, census: Census) -> str:
 
 
 class TestAnAsyncPush:
-    """Plan 77e5fef9 step 6 (S2b, D-008): the three blobs and the line of ``stack/push`` are a
-    lane job, the loop does no log I/O for a push."""
+    """Plan 77e5fef9 step 6 (S2b): the three blobs and the line of ``stack/push`` are a
+    lane job, the loop does no log I/O for a push.
+    """
 
     async def test_an_awaited_push_blocks_the_loop_on_no_log_io(
         self, tmp_path: Path

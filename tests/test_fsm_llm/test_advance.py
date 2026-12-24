@@ -305,11 +305,7 @@ def _blocked_step(**fields: Any) -> AdvanceResult:
 
 
 class TestAdvanceResultSuspended:
-    """``AdvanceResult.suspended`` (plan 9ee64bbc step 2): a suspension reason or ``None``.
-
-    Each row names the mutant it kills. On the parent commit the model has no such field and
-    ignores the keyword, so every refusal row there constructs without an error.
-    """
+    """``AdvanceResult.suspended``: a suspension reason or ``None``."""
 
     def test_old_keyword_constructions_stay_equal(self):
         # Mutant: a default other than None, or the field placed before an old one.
@@ -499,7 +495,8 @@ class TestAdvanceExtraction:
 
 class TestAdvanceBulkNeverOverwrites:
     """Decision D-023 end to end: with no message the additive bulk pass fills
-    only unset keys, never overwrites a set value, reports no correction."""
+    only unset keys, never overwrites a set value, reports no correction.
+    """
 
     def _fsm(self) -> dict[str, Any]:
         fsm = _trip_fsm()
@@ -698,9 +695,10 @@ class TestAdvanceStack:
 
 
 class TestConverseOnASilentState:
-    """Plan 07ad3f8c step 16 (D-029, D-037): a ``converse`` turn that ends on
+    """Plan 07ad3f8c step 16: a ``converse`` turn that ends on
     a silent state keeps the user exchange, makes no Pass-2 call, returns the
-    empty string and records no ``[state]`` marker."""
+    empty string and records no ``[state]`` marker.
+    """
 
     def test_converse_and_advance_interleave(self):
         llm = _ScriptedLLM({"city": "Paris"})
@@ -723,8 +721,9 @@ class TestConverseOnASilentState:
 
 
 class TestStepResponsePrompt:
-    """Plan 07ad3f8c step 13 (D-035): a step's Pass-2 prompt has the
-    no-message wording; a ``converse`` turn and the greeting keep theirs."""
+    """Plan 07ad3f8c step 13: a step's Pass-2 prompt has the
+    no-message wording; a ``converse`` turn and the greeting keep theirs.
+    """
 
     _ACK = "Acknowledge this transition naturally."
 
@@ -740,7 +739,7 @@ class TestStepResponsePrompt:
         assert "No user message was sent on this step." in request.system_prompt
         assert "cknowledge" not in request.system_prompt
         assert "<transition_info>" not in request.system_prompt
-        # The request says "no user message" with None (D-044).
+        # The request says "no user message" with None.
         assert request.user_message is None
 
     def test_converse_reply_prompt_keeps_the_conversational_wording(self):
@@ -1212,7 +1211,7 @@ class TestAdvanceStream:
         assert api.fsm_manager.get_conversation_state(sub_id) == "route"
 
     def test_streamed_step_prompt_asks_for_no_acknowledgement(self):
-        # Step 13 (D-035): the stream site passes the same "no message" value.
+        # Step 13: the stream site passes the same "no message" value.
         llm = _StreamingLLM({"city": "Paris"})
         api, conv_id = _prepared_stream(llm)
 

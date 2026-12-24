@@ -1,13 +1,4 @@
-"""The async bodies of the pipeline answer like the sync ones (plan f150ec28, step 2).
-
-Each body is written once as ``async def`` and the sync name is a ``run_sync`` wrapper, so a
-row runs the same scripted work twice: sync, and async on a double whose ``a*`` twins really
-suspend (``_Suspending``, one loop turn per call). A row compares what a caller can see: the
-reply, the data, the history, the state, the bytes of every request in order and the usage
-meter. ``suspensions`` equal to the number of calls proves every model call went through its
-``a`` twin in async mode (a body that called the sync name there would not suspend). The
-mutants each row kills are named in its docstring.
-"""
+"""The async bodies of the pipeline answer like the sync ones."""
 
 from __future__ import annotations
 
@@ -473,7 +464,8 @@ class TestRunLoops:
 
     async def test_a_spent_seconds_budget_stops_before_the_next_step(self, monkeypatch):
         """The injected clock moves 10 s per reply against a 5 s budget: step 1 runs, step 2
-        never starts. Kills: a seconds check that is skipped or run after the step."""
+        never starts. Kills: a seconds check that is skipped or run after the step.
+        """
         clock = _Ticking()
         bind_api_clock(monkeypatch, clock)
         api, _, _ = _run_api(lambda **kw: _SlowReplies(clock, 10.0, **kw))

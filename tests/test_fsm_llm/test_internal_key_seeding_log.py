@@ -1,14 +1,4 @@
-"""Seeding an internal-prefix key does not warn (plan 0068b055, step 12.29).
-
-Live evidence (findings/live-runs-3.md Defect 4): with library logging on, every
-agent run printed ``Context update contains internal-prefix key:
-'_max_iterations'``. The warning sat in ``FSMContext.update``. Every caller of
-``update`` that can reach it writes a key BY NAME through a public write path:
-
-* ``FSMManager.start_conversation`` seeding ``initial_context`` (agents seed
-  their own ``_max_iterations`` etc.; ``push_fsm`` seeds inherited context);
-* ``FSMManager.update_conversation_context`` (``API.update_context``: the HITL
-  grant, the reasoning push flag, the meta-builder artifact).
+"""Seeding an internal-prefix key does not warn.
 
 The ACCIDENTAL write path never reaches ``update``'s warning: an extraction
 result goes through ``clean_context_keys`` (internal keys dropped). So the line

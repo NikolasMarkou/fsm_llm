@@ -1,4 +1,4 @@
-"""The form record helper (plan 31d45e86, step 5, D-017).
+"""The form record helper.
 
 ``form_record`` is the one place the shared record shape is written: ``status`` and ``state``
 are always present, ``reason`` and ``value`` only when they are not ``None`` (an absent key

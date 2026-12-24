@@ -1,26 +1,4 @@
-"""The extended parity matrix of the event log (plan 3f4530d3 step 9; roadmap rows 1.1, 1.3, 1.18).
-
-The later flip of the log default is one line only if a logged run is, to a caller, the run it
-would have been without the log. This file proves that for the five product paths no earlier
-parity row covers together (a registry tool the host runs, a ``react agent`` run with a tool, the
-greeting, an approval that is granted and then denied, a ``call`` run), through the SYNC entry
-points (no event loop) and the ASYNC ones (lane threads write the boundaries), with the default log in memory,
-at privacy ``values`` and at ``shape``. The cells live in ``event_log_parity_cells.py`` and run on a
-REAL ``LiteLLMInterface`` whose provider is scripted, so the bytes compared are the bytes a host
-would send. Per cell the rows pin:
-
-1. the default log equals the golden ``fixtures/event_log_parity_golden.json``, written by the cells module
-   on a ``git archive`` of the plan base 7b1206e3 (before any producer existed): what the product
-   did before the log writes anything, byte for byte;
-2. a directory log (``values`` and ``shape``) equals the default: replies, ``get_data``, history, the saved
-   snapshot, the usage meter and the provider request kwargs, and the logged run holds the event
-   types its path must write;
-3. the rebuild: the stored prompt blob of EVERY ``llm/request`` equals the bytes the provider
-   received, in order, the greeting included (no slicing), on both paths;
-4. the sync log and the async log of one cell hold the same event types in the same order, and
-   the same prompt bytes (a lane hop moves no byte, no event);
-5. the final produced set is exactly the declared types, so a future type cannot slip in unseen.
-"""
+"""The extended parity matrix of the event log."""
 
 from __future__ import annotations
 
@@ -234,10 +212,11 @@ def _stable_event(event: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestEveryAppendMayReopen:
-    """G1 (plan 77e5fef9): the bound changes nothing a caller or a reader can see. With the
+    """G1: the bound changes nothing a caller or a reader can see. With the
     table unbounded and with bound 0 (every append closes and re-opens its writer) a cell gives
     the replies, data, history, snapshot, usage and provider bytes of the golden and
-    writes the log the default bound writes, event for event."""
+    writes the log the default bound writes, event for event.
+    """
 
     def test_the_comparison_can_fail(
         self,
@@ -269,9 +248,9 @@ class TestTheFinalProducedSet:
         seen = {e["type"] for got in runs.values() for e in got.flat}
         # what only another scenario reaches: a provider failure, a spent budget and an
         # out-of-scope intent (test_event_log_producers.py holds each). A declared key still unset
-        # after Pass 1 is reached here since ``react`` is a graph (plan b6b24aef step 5): the
+        # after Pass 1 is reached here since ``react`` is a graph: the
         # ``think`` turn that selects no tool leaves ``tool_input`` unset. The run pair is written
-        # only by a resumable executable run (plan 9ee64bbc step 7) and the notice pair only by a
+        # only by a resumable executable run and the notice pair only by a
         # notice (step 10): no cell runs one.
         elsewhere = {
             "provider/error",
@@ -290,7 +269,7 @@ class TestTheSweepsCoverTheTypes:
     producer cannot join ``EventType`` without a sweep that dies inside it."""
 
     #: Every produced type is swept: the run pair, carried from plan 9ee64bbc step 7 (D-024,
-    #: D-026), is swept with the notice pair by ``test_notices.py`` (step 10, D-032), which kills a
+    #: D-026), is swept with the notice pair by ``test_notices.py``, which kills a
     #: resumable run that sends and takes a notice at every offset.
     UNSWEPT: frozenset[str] = frozenset()
 

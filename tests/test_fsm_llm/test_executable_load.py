@@ -1,4 +1,4 @@
-"""The load sequence V1 to V5 and V7, and ``fsm-llm-validate`` reading executables (plan ace7a8c8, C8).
+"""The load sequence V1 to V5 and V7, and ``fsm-llm-validate`` reading executables (C8).
 
 ``load_executable`` reports every failure of a document in one call, tagged ``[schema] [body]
 [variables] [inputs] [contract] [names] [model]``. The built-ins of the corpus are the real
@@ -517,9 +517,10 @@ def _role_fsm(*, table: bool = True, role: bool = True) -> dict[str, Any]:
 
 
 class TestModelOriginRefusesRoles:
-    """Roles per phase (plan 32019baf step 5): a role names a connection, tools and an
+    """Roles per phase: a role names a connection, tools and an
     approval object of the host, so a model-written body may carry neither a `roles` table nor
-    a state `role` (the V7 copy of G5 `roles-set` and `role-set`). A hand-written one loads."""
+    a state `role` (the V7 copy of G5 `roles-set` and `role-set`). A hand-written one loads.
+    """
 
     def test_a_table_no_state_wears_is_refused_alone(self):
         _, result = load_executable(
@@ -688,8 +689,9 @@ class TestFsmLlmValidateReadsExecutables:
     def test_a_preset_is_valid_with_one_info_line_and_no_error_record(
         self, tmp_path, capsys
     ):
-        """D-068: the command loads no base, so a preset is not an error (`fsm-llm-meta --type
-        agent` saves exactly this document), and no ERROR record is printed before the verdict."""
+        """The command loads no base, so a preset is not an error (`fsm-llm-meta --type
+        agent` saves exactly this document), and no ERROR record is printed before the verdict.
+        """
         from fsm_llm.core.verify.cli import main
         from fsm_llm.logging import logger
 
@@ -723,8 +725,9 @@ class TestFsmLlmValidateReadsExecutables:
         assert any("lifecycle" in e for e in report["errors"])
 
     def test_the_loader_refuses_a_preset_without_bases_unless_asked_and_trusted(self):
-        """D-068: only the operator-origin keyword softens it; a model-origin preset with no bases
-        never passes, and the keyword is refused for that origin."""
+        """Only the operator-origin keyword softens it; a model-origin preset with no bases
+        never passes, and the keyword is refused for that origin.
+        """
         from fsm_llm.core.verify.executable import load_executable
 
         for origin in ("operator", "model"):
@@ -809,8 +812,7 @@ def _from_a_deep_host(headroom: int, call: Callable[[], Any]) -> Any:
 
 
 class TestDeepDocumentsNeverRaiseRecursionError:
-    """A document under the V1 depth cap loaded by a host that is already deep in its own stack
-    (plan 8525c797, step 9): the variable fill is iterative, as `_json_tree` is."""
+    """A document under the V1 depth cap loaded by a host that is already deep in its own stack: the variable fill is iterative, as `_json_tree` is."""
 
     _NEST = 150  # under MAX_DOCUMENT_DEPTH (200)
 
@@ -884,9 +886,10 @@ class _CountingValues(dict):
 
 class TestSubstituteVariablesCycles:
     """A cyclic structure is refused, a shared acyclic container is filled in both places
-    (plan 8525c797, step 9.1, concern 6): the old recursive walk raised `RecursionError` on a
+    (concern 6): the old recursive walk raised `RecursionError` on a
     cycle and copied a container reached twice once per place; the iterative walk must keep
-    both, with a clean `ValueError` for the cycle instead of an endless loop."""
+    both, with a clean `ValueError` for the cycle instead of an endless loop.
+    """
 
     def test_a_cyclic_list_is_refused_not_looped_on(self):
         cyc: list[Any] = [

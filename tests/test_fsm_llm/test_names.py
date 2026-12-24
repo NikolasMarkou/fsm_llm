@@ -1,10 +1,4 @@
-"""The name registry of core (plan ace7a8c8, roadmap 0.17, contract C10) and its namespaces.
-
-Three parts: the primitive (``NameRegistry``: register, resolve, collisions, freeze, the leaf
-lock, lazy entry-point loading on the first miss), the list of every namespace with its sources,
-and the guard that no NEW private name table appears (a module-level dict that a ``register*``
-function mutates) beside the five that remain and the row of the roadmap that retires each.
-"""
+"""The name registry of core (contract C10) and its namespaces."""
 
 from __future__ import annotations
 
@@ -565,7 +559,7 @@ class TestNamespaces:
         assert namespaces.EXECUTABLE_KINDS._group == "fsm_llm.executable_kinds"
         assert namespaces.EXECUTABLE_SOURCES._group == "fsm_llm.executable_sources"
         # in-process the list also holds what an imported package registered (the agents package
-        # adds `pattern`, plan a555dcfe step 9), so the engine-only list is asked of a fresh interpreter
+        # adds `pattern`), so the engine-only list is asked of a fresh interpreter
         assert {"fsm", "procedure", "strategy"} <= set(
             namespaces.EXECUTABLE_KINDS.list()
         )

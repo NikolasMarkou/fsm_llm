@@ -1,19 +1,5 @@
 """The shipped graph templates of ``react`` and ``reflexion`` against their own golden and against the RECORDED handler path (plans 31d45e86, 984b4c50 and b6b24aef).
 
-``agents/patterns/react.json`` is a pattern written as a graph TEMPLATE and ``reflexion.json`` a preset that
-takes its ``reflexion`` variant: kind
-``pattern``, ``body.fsm`` carries a ``template`` header, no handler, no hook, no callable, only the forms of
-the one graph (``set``, ``visits``, ``call`` of a primitive, ``obj``, ``result``) and ``$each`` over the
-``tools`` option, which generates one ``call`` state per tool of the run. ``react_approval`` and
-``reflexion_approval`` are the same documents run with the ``approval`` variant. ``pattern_runs.run_graph_row``
-expands a row (options from the tools, ``agents.pattern_tools.tool_options``) and returns the shape of
-``run_case``: the sha256 of every request the model received, the full normalised requests, and the outcome.
-
-Until plan b6b24aef step 5 these rows were also run on the handler react and reflexion, request for request.
-That path is deleted: what it did on each row is the recorded fixture
-``tests/fixtures/executables/graph_mode_expected.json`` (``tests/handler_frozen.py``, section ``rows``),
-frozen from commit 63e19c04. Three things are pinned here (D-002 of plan 984b4c50):
-
 1. The graph form's OWN golden, ``tests/fixtures/executables/pattern_graph_request_bytes.json``, written
    by ``python -m tests.executables_corpus --write``: every row of ``pattern_runs.GRAPH_ROWS`` sends
    exactly the recorded requests and ends with the recorded outcome.
@@ -21,20 +7,6 @@ frozen from commit 63e19c04. Three things are pinned here (D-002 of plan 984b4c5
 3. For every other row, the exact enumerated differences from the recorded handler requests (the
    ``explain`` column of the record, made with ``graph_differences.explain_run`` when the handler path
    still existed): the table below is the whole list, and the record must say exactly that.
-
-The enumerated differences (what the model sees, never what the run does: the outcome of every row is
-equal to the handler path, with the tool inputs read as key names, D-001 of plan b6b24aef):
-
-- ``trace_timestamp``: an ``agent_trace`` entry of the graph has no ``timestamp`` (an expression has no clock).
-- ``memory_timestamp``: the same for an ``episodic_memory`` entry of reflexion (the episode is built by ``obj``).
-- ``call_result_visible``: the uniform record of the ``call`` state shows in the reply prompt.
-- ``timeout_sentence``: a timed-out tool is one fixed sentence, not the registry's failure text.
-- ``context_key_order``: the refusal keys of a denied call are in another place of the context.
-- ``input_values_dropped``: an observation, a trace entry and a refusal text name the key names of a tool
-  input, never its values.
-- ``counter_visible`` and ``approval_flag`` (step 4): the graph's ``no_tool_streak`` and the value of
-  ``approval_required`` in a prompt that lists the whole context (``test_graph_mode_variants.py`` reaches
-  them; no row of the 16 shows either).
 """
 
 from __future__ import annotations
@@ -83,7 +55,7 @@ _DENIED = {
     15: {"call_result_visible", "context_key_order", *_DROP},
 }
 _SLOW = {"timeout_sentence", *_DROP}
-#: row -> request index -> the kinds of difference of that request (the whole list, D-002)
+#: row -> request index -> the kinds of difference of that request (the whole list)
 _DIFFERENCES: dict[str, dict[int, set[str]]] = {
     "react": {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE},
     "react_approval": {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE},
@@ -118,7 +90,7 @@ _DIFFERENCES: dict[str, dict[int, set[str]]] = {
 
 
 def _keys_only(outcome: dict[str, Any]) -> dict[str, Any]:
-    """*outcome* of the handler path with each tool's parameters read as key names (D-001)."""
+    """*outcome* of the handler path with each tool's parameters read as key names."""
     return {
         **outcome,
         "tools": [[name, list(params)] for name, params in outcome["tools"]],
@@ -280,7 +252,7 @@ class TestTheEnumeratedDifferences:
         assert _handler("react_empty_input")["outcome"]["tools"] == [
             ["search", {"x": runs._TASK}]
         ]
-        # the observation names the key the call passed, never the task text it recovered (D-001)
+        # the observation names the key the call passed, never the task text it recovered
         assert uncached["outcome"]["tools"] == [["search", ["x"]]]
 
     def test_the_reflexion_rows_reflected_where_the_handler_path_did(self):

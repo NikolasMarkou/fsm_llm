@@ -1,9 +1,4 @@
-"""``check_executable``: ``load_executable`` as one ``CheckReport`` (plan 276ef57a iteration 2, step 13).
-
-The verdict of the load sequence (V1 to V7) in the finding type
-``check_fsm`` uses, so the repair loop of the meta-builder asks one helper for every artifact type:
-``code`` is the tag of the load step, and ``repair_text`` is the same capped, defanged text.
-"""
+"""``check_executable``: ``load_executable`` as one ``CheckReport`` (plan 276ef57a iteration 2, step 13)."""
 
 from __future__ import annotations
 

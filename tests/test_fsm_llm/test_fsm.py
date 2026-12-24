@@ -106,13 +106,7 @@ def test_conversation_context_missing_keys():
 
 
 class TestGetConversationDataNestedFiltering:
-    """The internal-prefix filter applies at EVERY nesting level (D-010).
-
-    Both clauses matter together: a fix that recursed but dropped the whole
-    nested dict would pass the "secret is gone" clause while destroying the
-    caller's data, and a fix that kept everything would pass the "sibling
-    survives" clause while leaking. Neither clause alone pins the behaviour.
-    """
+    """The internal-prefix filter applies at EVERY nesting level."""
 
     @staticmethod
     def _manager_with(data):
@@ -135,12 +129,7 @@ class TestGetConversationDataNestedFiltering:
         return manager
 
     def test_depth_bound_is_fail_closed_and_shared_with_the_sibling_filters(self):
-        """A container past the bound is DROPPED, never returned unfiltered.
-
-        The bound is pinned against ``clean_context_keys`` rather than against a
-        hardcoded number, so re-declaring a local depth limit in ``engine/fsm/helpers.py``
-        fails this test (D-011: one bound for every context filter).
-        """
+        """A container past the bound is DROPPED, never returned unfiltered."""
         from fsm_llm.constants import MAX_CONTEXT_FILTER_DEPTH
         from fsm_llm.context import clean_context_keys
 
@@ -165,7 +154,7 @@ class TestGetConversationDataNestedFiltering:
         assert data == clean_context_keys(dict(too_deep), "conv-1")
 
     def test_matched_keys_are_dropped_not_redacted(self):
-        """This site DROPS; ``context.filtering.redact_context`` is the redactor (D-010)."""
+        """This site DROPS; ``context.filtering.redact_context`` is the redactor."""
         manager = self._manager_with({"user": {"_internal_note": "secret"}})
 
         data = manager.get_conversation_data("conv-1")

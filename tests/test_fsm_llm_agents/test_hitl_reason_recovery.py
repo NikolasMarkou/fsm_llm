@@ -1,11 +1,4 @@
-"""The ``reason`` tool is judged, asked about, granted and run on ONE call.
-
-Plans: plan-2026-12-01T144430-bae35b90 / D-005 and D-015 (the handler form, which recovered a blank
-input into the task) and plan-2026-12-08T081741-86494fb1 / D-010 (the tool form: the call state passes
-what the model wrote, a blank ``problem`` is refused and the task is never put in its place). The rows
-pin that the engine never reasons on a text the approver and the policy did not see, and that no OTHER
-tool gets a blank-is-empty reading.
-"""
+"""The ``reason`` tool is judged, asked about, granted and run on ONE call."""
 
 from __future__ import annotations
 

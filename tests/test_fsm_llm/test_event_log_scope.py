@@ -1,4 +1,4 @@
-"""The turn scope of the runtime layer (plan 21e6f00d step 6): ``emit``, the request observer,
+"""The turn scope of the runtime layer: ``emit``, the request observer,
 the engine fallback ``llm_call`` and the per-step scope of a stream (``aio.asteps``).
 
 The provider is the patched ``fsm_llm.llm.providers.litellm.completion`` binding; the model
@@ -276,8 +276,9 @@ def _read_stream(llm: Any, request: Any, *, abandon_after: int | None = None) ->
 
 
 class TestAStreamLinksItsOwnRequestOnly:
-    """D3 (plan 52ce5464, runtime audit 1.1 and 1.3): what a stream's outcome event points at,
-    and what happens to the provider stream when the reader stops."""
+    """D3 (runtime audit 1.1 and 1.3): what a stream's outcome event points at,
+    and what happens to the provider stream when the reader stops.
+    """
 
     def _earlier_call(self, log: Any, llm: LiteLLMInterface) -> None:
         with patch(COMPLETION, lambda **kw: _reply()):

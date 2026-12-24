@@ -1,14 +1,4 @@
-"""Acceptance proofs of the event log, in-process (plan 21e6f00d step 10, reduced by D-023).
-
-Only what the other event-log suites do not already prove (the matrix is in progress.md): the
-roadmap's "Log test" (every ``llm/request`` of a multi-turn conversation rebuilt byte for byte
-from the log) on the provider path and, per call kind, on the engine path; strangler parity of a
-real interface (replies, data, history, ``usage()`` and the exact provider requests,
-log on versus off, with a failed Pass 2 and its retry); and the privacy corpus run end to end
-over a real interface (key, base, header, context secrets). Bytes and counts, never timing.
-Unverified until the Windows run: nothing here opens a file itself (the files are
-``stores.jsonl``'s and ``blobs``').
-"""
+"""Acceptance proofs of the event log, in-process (reduced by D-023)."""
 
 from __future__ import annotations
 

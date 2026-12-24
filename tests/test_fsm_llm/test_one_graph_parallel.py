@@ -1,4 +1,4 @@
-"""The ``parallel`` state form applied by the engine (plan e2f26d0e, step 9.2).
+"""The ``parallel`` state form applied by the engine.
 
 Pass 1 only decides (a handler-only ``running`` record, rolled back with the turn); ``settle``
 derives every branch again from the parent's own definition and context, writes ONE ``started``
@@ -364,7 +364,8 @@ class TestTheStartedMarker:
 class TestACancelledAwait:
     """A cancel of the await leaves the record ``running`` with the marker (never re-run): the
     branches already started finish on their threads and the next entry ends the state
-    ``run_lost`` (plan e2f26d0e D-031; the cancel rule of ``test_async_cancel.py``)."""
+    ``run_lost`` (the cancel rule of ``test_async_cancel.py``).
+    """
 
     async def test_a_cancelled_settle_is_run_lost_on_the_next_entry_and_nothing_reruns(
         self,
@@ -408,7 +409,8 @@ def _registry_of(**functions: Any) -> ToolRegistry:
 
 class TestEachBranchValueIsBoundedBeforeTheJoin:
     """The cap of a merged return is shared by the branches (plan e2f26d0e completion fix 9.4a):
-    the list is always merged; only a branch value over its share is cut, with a marker."""
+    the list is always merged; only a branch value over its share is cut, with a marker.
+    """
 
     async def test_a_container_over_its_share_is_cut_not_a_failure(self):
         def search(query: str) -> list[str]:

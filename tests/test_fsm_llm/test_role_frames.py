@@ -1,5 +1,5 @@
 """Role frames: a role on a ``call`` state runs as the ambient role of the frame it pushes
-(plan b437dce8 step 12, D-004; design record ``docs/agents_in_fsm.md``, roadmap row E4.9).
+(design record ``docs/agents_in_fsm.md``).
 
 A ``call`` state that wears a role and whose target is a FRAME pushes it under that role: the
 persona and instructions are a ``<role>`` section of the Pass-2 prompt of the conversation states
@@ -8,11 +8,6 @@ of the frame that have no role of their own, ``model`` is the default connection
 tools and ``max_seconds`` narrows its budget. The role is read from the PARENT's own call state at
 every site (push, restore, settle) and never from a record. Offline: scripted connections and a
 real ``ToolRegistry``; no model, no network.
-
-Where each pinned row of the removed Tier B went: a role on a frame target was refused at
-construction (``test_role_wiring.TestARoleOnACallState``) and in Pass 1 and in ``settle``
-(``test_call_delegated_removed``); those rows now say the frame runs. What still refuses: a role on a
-``pattern`` target (construction), on a tool (``failed/push_failed``).
 """
 
 from __future__ import annotations

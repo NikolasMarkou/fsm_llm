@@ -923,7 +923,7 @@ class TestObservationWrapper:
 
 
 # --------------------------------------------------------------
-# Step 7.2 (D-017): the loop echoes the model's WHOLE input, not just the keys
+# Step 7.2: the loop echoes the model's WHOLE input, not just the keys
 # the tool names, so `reply_budget` keeps a fixed margin for extra keys
 # --------------------------------------------------------------
 
@@ -1049,7 +1049,7 @@ class TestExportSemanticMemoryHostileMetadata:
 
 
 # --------------------------------------------------------------
-# Step 7.3 (D-018): the model is told when the bundle is incomplete
+# Step 7.3: the model is told when the bundle is incomplete
 # --------------------------------------------------------------
 
 _INCOMPLETE = (

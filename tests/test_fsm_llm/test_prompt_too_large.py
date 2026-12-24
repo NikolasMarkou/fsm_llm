@@ -1,12 +1,4 @@
-"""A request refused for an over-cap prompt is its own error and its own reason (plan 276ef57a, D-048).
-
-A 27b strategy run died on "Prompt too large: the system prompt is 34605 characters but a request
-carries at most 30000" and the run said ``failed/provider_error``: no request was sent and no
-provider was involved. ``PromptTooLargeError`` (still an ``LLMResponseError``) is what
-``_PromptRequest.checked`` raises, ``llm.failures.reason_of_llm_error`` maps it to
-``Reason.PROMPT_TOO_LARGE`` and the executable adapter reports it. Rows assert the wire strings
-(``"prompt_too_large"``), so a tree without the member fails on the value, not on an import.
-"""
+"""A request refused for an over-cap prompt is its own error and its own reason."""
 
 from __future__ import annotations
 

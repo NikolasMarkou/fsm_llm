@@ -1,10 +1,5 @@
-"""``API.fork`` (plan 5a6a1f80 step 4, roadmap row 1.4): a new conversation tree from the state of an
+"""``API.fork``: a new conversation tree from the state of an
 old one at the end of its Nth turn, with the whole stack rebuilt from the log.
-
-Four layers: the happy paths on real conversations (``ScriptedLLM``, compared with what the LIVE
-source showed, never with a second fold), the forged routes (a log is a file: a hand-written tree
-whose blobs lie), the refusals, and the teardown at every stage of the rebuild. The D-009 trust
-rule has one RED test per route. Counts, bytes and sequences, never timing.
 """
 
 from __future__ import annotations

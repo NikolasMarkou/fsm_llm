@@ -1,12 +1,4 @@
-"""The shared edge rule of the result-key kinds (`fsm_llm.core.kind_call`).
-
-Plan baa37f40, step 6 (K1.0, D-014): the loader rule of the `synthesize` kind (the edges read the
-result key or a handler-only key, run on four sample results by the real evaluator, host keys do
-not collide with a result key) is one body, `check_result_edges`, that the `synthesize` kind calls
-in its own wording and the `call` kind of step 7 calls in its own. The synthesize wording is pinned
-byte for byte by the exact-message rows of `test_state_kinds`; these rows pin what the lift added:
-the four wording parameters, the lazy `owned` callable and the rule order.
-"""
+"""The shared edge rule of the result-key kinds (`fsm_llm.core.kind_call`)."""
 
 from __future__ import annotations
 
@@ -186,8 +178,9 @@ def _status_in(*statuses: str) -> dict[str, Any]:
 
 
 class TestTheFailureEdgeMustWin:
-    """Plan 8525c797 step 3 (D-004): passing is not enough, the failure edge is the
-    unique winner of the real ranking at the failed and the aborted sample."""
+    """Plan 8525c797 step 3: passing is not enough, the failure edge is the
+    unique winner of the real ranking at the failed and the aborted sample.
+    """
 
     def test_an_earlier_edge_that_also_passes_the_failure_is_refused(self):
         rival = _edge(
@@ -241,7 +234,8 @@ class TestTheFailureEdgeMustWin:
 
     def test_a_failure_edge_gated_on_another_key_stays_refused_as_a_known_limit(self):
         """The sampler fills the other keys with "x", so `attempts > 2` fails there
-        (D-005: no sampler change). The refusal is the old, unchanged wording."""
+        (no sampler change). The refusal is the old, unchanged wording.
+        """
         gated = _edge(
             "apology",
             {"and": [_status_in("failed", "aborted"), {">": [{"var": "attempts"}, 2]}]},

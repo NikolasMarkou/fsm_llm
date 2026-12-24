@@ -1,13 +1,4 @@
-"""The state-kind registry (plan d454fd62 step 46, D-004, D-015).
-
-`fsm_llm.core.state_kinds` names the kinds a state can have (conversation,
-completion, synthesize) and the declarative rules each kind owns. `State.kind`
-is a plain property that reads it. These tests pin the registry against the
-`State` model (a new kind field without a spec fails), against the rules the
-loader applies today, and the hard constraints: `kind` is not a field, not in
-`model_dump` and not in the JSON schema, so `fsm_id` and the library digest do
-not move; the module is a leaf that imports nothing from `fsm_llm`.
-"""
+"""The state-kind registry."""
 
 from __future__ import annotations
 
@@ -32,7 +23,7 @@ from tests.test_fsm_llm.support import _plain_state
 _MODULE = Path(sk.__file__)
 _PKG = _MODULE.parent.parent  # src/fsm_llm (the module sits in core/)
 # State fields typed `Model | None` that are not a state kind (`result` is the outcome label of
-# a terminal state, plan 31d45e86 step 3).
+# a terminal state).
 _NOT_KIND_FIELDS = {"context_scope", "result"}
 _CORPUS = kc.corpus()
 
@@ -174,7 +165,8 @@ def _config_attributes(node: ast.AST) -> set[str]:
 
 class TestResultKeyReaders:
     """Plan d454fd62 step 47: the readers of a kind's result key go through the
-    registry, so a new kind with a result key needs no edit in them."""
+    registry, so a new kind with a result key needs no edit in them.
+    """
 
     def _loaded(self):
         for name, (raw, _options) in _CORPUS.items():
@@ -190,8 +182,9 @@ class TestResultKeyReaders:
         ],
     )
     def test_no_reader_branches_on_a_kind_config(self, path, name, owner):
-        """Guards (D-015): these readers ask the kind registry, never
-        `.llm` or `.synthesize` (a new kind would need an edit in each)."""
+        """Guards: these readers ask the kind registry, never
+        `.llm` or `.synthesize` (a new kind would need an edit in each).
+        """
         node = _function_node(_PKG / path, name, owner)
         assert _config_attributes(node) == set(), (path, name)
 
@@ -250,7 +243,8 @@ class TestResultKeyReaders:
 class TestMintingHooks:
     """Plan d454fd62 step 48: the minting rule and the produced-keys rule live in
     the registry; the pipeline and the flow analyses read the hooks, and the hand
-    mirror in flow_analysis is gone."""
+    mirror in flow_analysis is gone.
+    """
 
     def _states(self):
         for name, (raw, _options) in _CORPUS.items():
@@ -306,8 +300,9 @@ class TestMintingHooks:
         ],
     )
     def test_no_reader_branches_on_a_kind_config(self, path, name, owner):
-        """Guards (D-015): the minting and arrival rules ask the registry, never
-        `.llm` or `.synthesize`."""
+        """Guards: the minting and arrival rules ask the registry, never
+        `.llm` or `.synthesize`.
+        """
         node = _function_node(_PKG / path, name, owner)
         assert _config_attributes(node) == set(), (path, name)
 
@@ -315,11 +310,13 @@ class TestMintingHooks:
 class TestStateValidationHooks:
     """Plan d454fd62 step 49: the State validator asks the registry for the rules
     of a kind (one form at most, the per-kind state check), so a new kind needs no
-    edit in it."""
+    edit in it.
+    """
 
     def test_the_validator_reads_no_kind_config(self):
-        """Guards (D-015): `State._validate_kind` never reads
-        `.llm` or `.synthesize` (a new kind would need an edit there)."""
+        """Guards: `State._validate_kind` never reads
+        `.llm` or `.synthesize` (a new kind would need an edit there).
+        """
         node = _function_node(
             _PKG / "core" / "definitions" / "state.py",
             "_validate_kind",
@@ -588,7 +585,8 @@ class TestDefinitionCheckHooks:
     state (its edges read the result key, run on sample results, and the host
     keys do not collide with a runner-owned key) live in the kind spec; the
     loader asks the registry and keeps only the call. Every refusal text is
-    byte-equal to the parent's."""
+    byte-equal to the parent's.
+    """
 
     def test_the_scenarios_cover_the_refusals_and_the_acceptances(self):
         assert set(_host_scenarios()) == set(_HOST_EXPECTED)
@@ -596,8 +594,9 @@ class TestDefinitionCheckHooks:
         assert len(refused) >= 9 and len(refused) < len(_HOST_EXPECTED)
 
     def test_a_failure_edge_that_does_not_win_is_refused_for_synthesize_too(self):
-        """Plan 8525c797 step 3 (D-004): the shared edge rule asks for the unique
-        winner, so the synthesize twin of the call rows refuses a loser and a tie."""
+        """Plan 8525c797 step 3: the shared edge rule asks for the unique
+        winner, so the synthesize twin of the call rows refuses a loser and a tie.
+        """
         rival = _host_edge("end", _host_condition(_FAILED))
         fail_edge = _host_edge("fail", _host_condition(_FAILED))
         loser = _host_definition(
@@ -625,7 +624,8 @@ class TestDefinitionCheckHooks:
 class TestVerifierHooks:
     """Plan d454fd62 step 51: G4 (through the produced keys), the dry-run gate G6a
     and the raw-dict lint of the validator read the registry, so a new kind needs
-    no edit in them; every verdict is equal to the parent's."""
+    no edit in them; every verdict is equal to the parent's.
+    """
 
     _ROOT = _PKG
 
@@ -1053,7 +1053,8 @@ class TestVerifierHooks:
 class TestToolAndProcedureHooks:
     """Plan d454fd62 step 52: the declared tool names (three copies before) and the
     "a procedure cannot hold this kind" rule read the registry; every answer is
-    equal to the parent's."""
+    equal to the parent's.
+    """
 
     _ROOT = _PKG / "synthesis"
 
@@ -1306,8 +1307,9 @@ class TestLeafModule:
 
     def test_it_imports_nothing_from_fsm_llm(self):
         """Guards: the registry is a leaf the loader, the flow analyses and the
-        engine all import (D-015); an import back would make a cycle. The only
-        `fsm_llm` import is its sibling leaf `kind_call`."""
+        engine all import; an import back would make a cycle. The only
+        `fsm_llm` import is its sibling leaf `kind_call`.
+        """
         for name in self._imports():
             assert not name.startswith("."), name
             if name.split(".")[0] == "fsm_llm":
@@ -1341,8 +1343,9 @@ class TestMovedRuleKeepsItsPointer:
 
 
 class TestTheWaitKind:
-    """Plan 9ee64bbc step 8 (D-009, D-027): the spec of the ``wait`` form, read through the
-    existing hooks only."""
+    """Plan 9ee64bbc step 8: the spec of the ``wait`` form, read through the
+    existing hooks only.
+    """
 
     @staticmethod
     def _state(**wait: Any) -> State:
@@ -1398,7 +1401,8 @@ class TestTheWaitKind:
 
 class TestRawDeclaredTargets:
     """Plan 8525c797 D-003: the raw hook beside ``raw_declared_tools``: the targets a RAW
-    state names, one entry each (``None`` for an entry with no readable name)."""
+    state names, one entry each (``None`` for an entry with no readable name).
+    """
 
     def test_only_the_call_kind_declares_targets(self):
         assert sk.CONVERSATION.raw_declared_targets({}) == ()

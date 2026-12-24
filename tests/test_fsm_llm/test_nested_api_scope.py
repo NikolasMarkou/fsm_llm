@@ -1,8 +1,4 @@
-"""An ``API`` run inside the logged turn of another writes its own log, never the outer one (plan e2f26d0e, step 9.3).
-
-``update_context`` and the model seam read the turn scope from a ContextVar, and a tool that
-runs on a worker thread copies the Context of the turn that started it. Offline.
-"""
+"""An ``API`` run inside the logged turn of another writes its own log, never the outer one."""
 
 from __future__ import annotations
 
@@ -27,9 +23,10 @@ def _clear_calls():
 
 
 class TestANestedApiKeepsItsOwnLog:
-    """plan e2f26d0e D-034: a tool that runs a turn of its OWN ``API`` runs under the
+    """A tool that runs a turn of its OWN ``API`` runs under the
     turn scope of the outer log (a ContextVar its worker copied), so the inner model calls were
-    written into the outer conversation's log and ``resume`` then failed on them."""
+    written into the outer conversation's log and ``resume`` then failed on them.
+    """
 
     async def test_an_inner_turn_writes_nothing_into_the_outer_log_and_resume_works(
         self, tmp_path

@@ -1,17 +1,4 @@
-"""``TurnGate``: the per-conversation lock owned by a ticket (plan f150ec28, steps 1.2 and 1.3).
-
-The ``threading.RLock`` it replaces is owned by a thread, so every task of one loop is "the same
-owner". The rows state who the owner is: a child task, a ``to_thread`` worker and a
-``copy_context().run`` thread re-enter; a sibling task and a plain thread do not. Each row names
-the mutant of the gate it kills: ownership by thread id (``sibling_task``), exclusion removed
-(the second-owner and the waiting rows), a release that needs the current Context (the
-release-by-ticket row), a wait on the loop thread (the fail-fast row; a watchdog frees the
-holder so the mutant ends the test instead of hanging it), a ticket reset by token (the
-asyncgen finalizer row), a binding never pruned (the pile-up row). The ``TestManagerLevel`` rows
-have the shape of ``findings/probes/p1_reentry.py``. No clock assertion (Windows ticks 15.6 ms):
-events and bounded joins, and one sleep, the 1 ms poll of ``_wait_queued`` (bounded by
-``BOUND_SECONDS``; the poll reads the private queue).
-"""
+"""``TurnGate``: the per-conversation lock owned by a ticket (steps 1.2 and 1.3)."""
 
 from __future__ import annotations
 
@@ -356,8 +343,9 @@ class TestManagerLevel:
         assert cid not in manager.instances
 
     async def test_a_detach_from_a_sibling_task_mid_turn_is_refused_at_once(self):
-        """``detach_conversations`` (``API.detach``, plan 9ee64bbc D-024) never waits for a turn:
-        a sibling task gets ``FSMError`` at once and nothing is dropped."""
+        """``detach_conversations`` (``API.detach``) never waits for a turn:
+        a sibling task gets ``FSMError`` at once and nothing is dropped.
+        """
         manager, cid = _manager()
 
         def probe() -> None:
@@ -384,7 +372,8 @@ class TestAFanOutIsOneDriver:
     """A ``parallel`` state's branches run in ``settle``, after the turn released the gate. A second
     turn on that conversation is refused at once (never waits) by the settle mark of the root, from
     a branch, from another task and from another thread, and the refusal names the fan-out (plan
-    e2f26d0e completion fix 9.4c; ``api/calls.py``, D-023 of plan baa37f40, D-031 of this plan)."""
+    e2f26d0e completion fix 9.4c; ``api/calls.py``, D-023 of plan baa37f40, D-031 of this plan).
+    """
 
     @staticmethod
     def _api(search: Callable[[str], str], *, concurrency: int = 1):
@@ -482,10 +471,11 @@ class TestAFanOutIsOneDriver:
 
 
 class TestANoticeIsNoTurn:
-    """``API.notify`` (plan 9ee64bbc step 9, D-029) is no turn: it never waits for one and never
+    """``API.notify`` is no turn: it never waits for one and never
     raises for one. A notice that comes during a turn is queued and the END settle of that turn
     takes it; a settle that finds the mark held by another entry only WAKES its holder, which
-    looks again before it lets go, so a notice is never left behind (the lost wake-up)."""
+    looks again before it lets go, so a notice is never left behind (the lost wake-up).
+    """
 
     async def test_a_notice_from_a_sibling_task_mid_turn_is_queued_and_the_turn_end_takes_it(
         self,

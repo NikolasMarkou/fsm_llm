@@ -1,8 +1,4 @@
-"""check_fsm: the one real check (loader, validator, flow, hollow and silent rules).
-
-Plan 276ef57a step 2. The shapes below are the ones the meta-builder produced live (a pizza
-bot whose edges were all unconditional) and the ones the analyses are known for.
-"""
+"""check_fsm: the one real check (loader, validator, flow, hollow and silent rules)."""
 
 from __future__ import annotations
 
@@ -166,7 +162,8 @@ class TestLoaderAndValidator:
 
 class TestRepairScope:
     """Step 3.1: the key-gate warning is shown and not repaired; repair lines are unique and
-    a core message that names no fix gets one."""
+    a core message that names no fix gets one.
+    """
 
     def _two_keys_one_gate(self) -> dict[str, Any]:
         return _fsm(
@@ -202,7 +199,8 @@ def _pass_through(report: CheckReport) -> list[str]:
 class TestPassThroughGate:
     """Step 9.1: a state whose every gate is open on entry cannot wait for the user. The
     fixtures are FSMs bonsai-2:9b and :27b built live in step 9 (pizza failed 5 of 5 on
-    9b because of this shape; ticket and appointment passed)."""
+    9b because of this shape; ticket and appointment passed).
+    """
 
     def test_a_hostile_state_name_cannot_spell_a_fence_in_the_line(self):
         fsm = _fsm(
@@ -236,7 +234,8 @@ class TestPassThroughGate:
 
 class TestAsVerdict:
     """``as_verdict``: the verdict of ``fsm-llm-validate`` with the check's own findings
-    listed beside it, never inside ``is_valid`` (step 10.1, review 3)."""
+    listed beside it, never inside ``is_valid`` (step 10.1, review 3).
+    """
 
     def _never_fires(self) -> dict[str, Any]:
         # an edge after an unconditional one can never be taken: a flow error
@@ -313,9 +312,10 @@ def _mid(reply: str = "Tell the next scene", **extra: Any) -> dict[str, Any]:
 
 
 class TestNarrationState:
-    """Plan fbd481b2 step 1 (D-002): a non-initial state that only narrates and whose winning
+    """Plan fbd481b2 step 1: a non-initial state that only narrates and whose winning
     edge has no gate moves on at the user's next message, so it cannot be discussed. A note,
-    never an error, never repaired, never in ``FSMValidator.validate()``."""
+    never an error, never repaired, never in ``FSMValidator.validate()``.
+    """
 
     def test_the_first_state_is_never_flagged(self):
         # `a` narrates and has an open edge, and is the initial state
@@ -364,9 +364,10 @@ def _hold(*edges: dict[str, Any], **extra: Any) -> dict[str, Any]:
 
 
 class TestRedundantGate:
-    """Plan fbd481b2 step 6.1 (D-008, review R5): a gate beside an open edge to the SAME
+    """Plan fbd481b2 step 6.1 (review R5): a gate beside an open edge to the SAME
     target decides nothing, because the open edge is reached whenever the gate fails. A
-    warning that is repaired (the fix is one ``remove_transition`` of the open edge)."""
+    warning that is repaired (the fix is one ``remove_transition`` of the open edge).
+    """
 
     def test_it_is_repaired_and_never_invalid(self):
         report = check_fsm(

@@ -1,10 +1,4 @@
-"""Usage counters of ``LiteLLMInterface`` (plan 944e2692, step 3, D-004).
-
-Every provider request goes through the one send path (``_send``), which
-counts it once on the interface instance, per call kind. The provider is the
-``fsm_llm.llm.providers.litellm.completion`` binding, patched; replies are real litellm
-``ModelResponse`` objects unless a test needs another usage shape.
-"""
+"""Usage counters of ``LiteLLMInterface``."""
 
 from __future__ import annotations
 

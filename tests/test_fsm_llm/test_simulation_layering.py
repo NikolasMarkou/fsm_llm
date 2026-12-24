@@ -1,4 +1,4 @@
-"""`fsm_llm.simulation` is a layer package that imports no consumer (plan c720601d, step 2, R1).
+"""`fsm_llm.simulation` is a layer package that imports no consumer (R1).
 
 Rows: the layers contract places it below its consumers, the kernel contract names it, and a
 consumer import planted in a copy of the tree turns a contract BROKEN (never vacuous).

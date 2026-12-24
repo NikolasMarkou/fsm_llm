@@ -132,9 +132,10 @@ class _BatchMockLLM(_DeterministicMockLLM):
 
 
 class TestParallelReactConcurrentRuns:
-    """F9 regression (D-004, D-014 of plan 089d0ec7): two overlapping ``run()`` calls on ONE
+    """F9 regression (D-014 of plan 089d0ec7): two overlapping ``run()`` calls on ONE
     instance (the AgentServer ``/invoke`` scenario) each get their own FSM, ``API`` and result; a
-    graph run keeps no per-run state on the agent (plan e2f26d0e step 10.2: no limiter object is left to share)."""
+    graph run keeps no per-run state on the agent (no limiter object is left to share).
+    """
 
     def test_two_concurrent_runs_on_one_instance_stay_apart(self, monkeypatch):
         import fsm_llm.agents.agent as pattern_agent_module
@@ -263,13 +264,7 @@ class _GatedToolMockLLM(_DeterministicMockLLM):
 
 
 class TestReactAgentApprovalIsSingleUse:
-    """D-015: an approval covers the one tool call it was granted for.
-
-    The policy gates every call, so each execution of ``danger`` must be
-    preceded by its own approval request. Before D-015 ``approval_granted``
-    was never reset: after one grant the callback was skipped and
-    ``await_approval`` routed to ``act`` on the stale True.
-    """
+    """An approval covers the one tool call it was granted for."""
 
     @staticmethod
     def _run(decide):

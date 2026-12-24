@@ -1,4 +1,4 @@
-"""Readable text fixtures of every built-in FSM (plan ace7a8c8, F1.2).
+"""Readable text fixtures of every built-in FSM (F1.2).
 
 ``tests/fixtures/executables/{agents,reasoning}/<case>.json`` hold the canonical
 JSON of every full-FSM built-in in insertion order. The hash goldens use

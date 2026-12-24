@@ -101,7 +101,7 @@ class TestMembers:
         ]
 
     def test_the_suspension_reasons_are_the_three_waits(self):
-        # The reasons a run may stop on without ending (plan 9ee64bbc step 2): a frozen set of
+        # The reasons a run may stop on without ending: a frozen set of
         # `Reason` members, so `in` works for a member and for its wire string alike.
         suspensions = codes.SUSPENSION_REASONS
         assert type(suspensions) is frozenset
@@ -166,7 +166,7 @@ class TestMembers:
             Purpose.from_string("embed")
 
     def test_llm_failure_code_members_and_values(self):
-        # `http_<status>` cannot sit in a closed enum: `http_error` plus `status_code` (D-010)
+        # `http_<status>` cannot sit in a closed enum: `http_error` plus `status_code`
         assert [m.value for m in LlmFailureCode] == [
             "timeout",
             "rate_limited",
@@ -303,7 +303,8 @@ class TestAgainstThePinnedVocabularies:
 
     def test_parallel_samples_use_status_and_reason_values(self):
         """The parallel samples live in the `kind_call` leaf too: every status and reason string
-        in them is a member of the enums (plan e2f26d0e step 9.1)."""
+        in them is a member of the enums.
+        """
         from fsm_llm.core.kind_call import PARALLEL_SAMPLES
 
         assert [label for label, _ in PARALLEL_SAMPLES] == [
@@ -319,9 +320,10 @@ class TestAgainstThePinnedVocabularies:
                     assert Reason.from_string(sample["reason"]) in Reason
 
     def test_wait_samples_use_status_and_reason_values(self):
-        """The wait samples live in the `kind_call` leaf too (plan 9ee64bbc step 8): every
+        """The wait samples live in the `kind_call` leaf too: every
         status and reason string is a member of the enums, the failed and aborted ones are the
-        failure statuses the loader's rule tests, and each is a record of the `wait` mode."""
+        failure statuses the loader's rule tests, and each is a record of the `wait` mode.
+        """
         from fsm_llm.core.kind_call import WAIT_SAMPLES
 
         assert [label for label, _ in WAIT_SAMPLES] == [

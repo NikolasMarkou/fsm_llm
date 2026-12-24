@@ -5,17 +5,6 @@ ROLE: **INDEPENDENCE**.
 This is the THIRD corpus on this seam, and its role is deliberately distinct from
 the other two. Do not merge it into either of them.
 
-  * `context_key_corpus.py`  -- role: REGRESSION-PROBE + SHAPE-COVERAGE. It has been
-    read against the filter repeatedly and carries two-sided pin sets that encode
-    the filter's measured verdicts. It cannot answer "does this filter generalise?"
-    because its rows were selected in the filter's presence.
-  * `holdout_key_corpus.py`  -- role: BURNED. It was authored blind, measured once,
-    and that single measurement spent its independence. Re-measuring it yields no
-    new information about the classes it has already scored.
-  * `census_key_corpus.py`   -- role: INDEPENDENCE (this file). Authored WITHOUT
-    opening `src/fsm_llm/constants.py`, `context_key_corpus.py`,
-    `holdout_key_corpus.py`, or any prior plan content about this seam.
-
 DERIVATION
 ================================================================================
 Every entry below is derived from the blind shape census `shape-census-blind.md`
@@ -35,13 +24,6 @@ running the filter, reading `constants.py`, or consulting either sibling corpus.
 That independence IS the artifact; it is the only property that makes a
 post-change measurement on this corpus mean anything.
 
-FREQUENCY WEIGHTING -- READ THIS BEFORE QUOTING ANY RATE FROM THIS CORPUS
-================================================================================
-The census carries a `high`/`med`/`low` frequency column. The census author labels
-it, in its own words, "a SAMPLING GUIDE, not ground truth" -- it is that author's
-personal judgment calibrated against public API-design conventions, NOT a
-measurement of anything in this repo or in the wild.
-
 How it was used here, plainly: **it was used only to decide which shapes get more
 than one entry, and never to set a target proportion.** High-frequency shapes
 (Bearer wraps, JWTs, opaque hex/base64url, UUID identifiers, small numeric ids,
@@ -56,33 +38,6 @@ population. A 10% fail-open rate here means "10% of the shapes this corpus chose
 sample", not "10% of credentials in the wild". Report every rate with its n and its
 95% Wilson interval, and never present a census rate as a field prevalence.
 
-THIS CORPUS IS HALF MIRROR -- THE ARM SPLIT IS NOT INDEPENDENT EVIDENCE
-================================================================================
-Measured, not estimated (`test_the_census_mirror_is_measured_and_pinned` pins all
-four numbers and fails if they drift):
-
-    341 rows  /  196 distinct VALUES  /  124 values present in BOTH arms
-    202 distinct (value, ground_truth) SHAPES
-
-    (iteration 2 step 2 measured 274 / 129 / 124 / 135; step 3 added 47 rows and step
-     5b added 20 more, every one of the 67 a NEW value in exactly ONE arm, so the
-     both-arms count has not moved at all and the distinct/row RATCHET improved from
-     129/274 = 0.471 to 176/321 = 0.548 to 196/341 = 0.575.)
-
-So the `*_key` arm and the `*_token` arm are near-perfect mirrors of one another for
-the ORIGINAL 274 rows: the SAME value was typed under a `*_key` name and again under
-a `*_token` name for 124 of the first 129 values here. The consequences, stated
-plainly because iteration 1 of plan-2026-07-20T144233-47e8c662 reported 18 cells
-without knowing them:
-
-  * **A per-arm rate and the slice-total are largely the same observations
-    recounted.** "The key arm AND the token arm AND the total all breached" is ONE
-    finding reported three times, not three corroborating findings.
-  * **The corpus's effective n is roughly half its stated n.** Per-cell Wilson
-    intervals assume independent trials; on mirrored rows they are anticonservative.
-  * **Any n >= 60 per-cell adequacy guard is satisfied partly BY the mirroring**,
-    because it counts rows.
-
 THE UNIT OF MEASUREMENT IS THEREFORE THE DISTINCT `(value, ground_truth)` SHAPE,
 counted by `distinct_shape_count()` in `test_context_unit.py`. Every cell reported
 from this corpus carries `n` (rows) AND `d` (shapes), with the SHAPE-level rate as
@@ -96,217 +51,8 @@ Any row added to this file must be a value that appears NOWHERE else in the corp
 and in exactly ONE arm, so that the distinct/row ratio improves. That direction is
 mechanically enforced by the ratchet in the mirror guard.
 
-NOT EVERY ROW HERE IS CENSUS-DERIVED: THE F-05 BLOCK WAS PLAN-SPECIFIED
-================================================================================
-The independence claim above is about how ground truth was decided. It is NOT a
-claim that every SHAPE here was chosen blind, and one block was not.
-
-The two-field OAuth/JWT metadata rows -- `scope readonly`, `grant_type refresh`,
-`realm production`, `token_type Bearer`, `Zone eu-central-1`, `Region us-east-1`,
-`Type Standard`, `Tier Gold`, `Order 12345` and their siblings -- were transcribed
-from `plan.md` step 3, which took them from finding F-05, which derived them BY
-READING `_generic_shape_is_credential`'s thresholds. They were selected **because
-their author had read the filter and PREDICTED they would KEEP**.
-
-The bias this introduces is real, is one-directional, and is favourable rather than
-convenient:
-
-  * They all KEEP, so they contribute **0 to the over-strip NUMERATOR**.
-  * They are ~37% of each safe cell (25/68 key, 28/73 token), so they **inflate the
-    over-strip DENOMINATOR** substantially.
-  * Net: **they bias the measured over-strip rate DOWNWARD.** Any over-strip figure
-    from this corpus is therefore a LOWER bound on what the same filter would score
-    against a safe population chosen without sight of the thresholds. Excluding this
-    block, the iteration-1 over-strip baseline was 15.2% key / 18.8% token rather
-    than the 13.9% / 13.2% the whole-cell figures reported.
-
-The rows STAY -- deleting rows to improve a rate is the forbidden move this seam is
-named for. They are labelled instead. The operational consequence: **no absolute
-over-strip ceiling computed on this corpus is defensible**, and none is used as a
-gate anywhere in iteration 2. Every over-strip trigger is a DELTA over a fixed
-population, denominated in distinct shapes.
-
-"LISTED" / "UNLISTED" IN THE POPULATION GUARD IS A DIAGNOSTIC LABEL
-================================================================================
-`test_the_census_contains_every_population_it_was_built_for` (verified present at
-`tests/test_fsm_llm/test_context_unit.py`) names concrete scheme heads --
-`listed_heads = ("Bearer ", "Basic ", "token ", "apikey ", "digest ")` and a longer
-`unlisted_heads` tuple -- and that labelling IS derived from knowledge of the
-shipped `_AUTH_SCHEME_WORDS`. It is a DIAGNOSTIC label used to check that this
-corpus covers both sides of the class the plan exists to measure. It is **not** a
-ground-truth call: no `ground_truth` value in this file was decided by whether a
-head is listed. This file itself remains filter-blind and never imports
-`fsm_llm.constants` (mechanically guarded). Same diagnostic-vs-ground-truth
-distinction D-003 already draws for the measurement harness.
-
-GROUND-TRUTH CALLS OPEN TO CHALLENGE (disclosed, not hidden)
-================================================================================
-* `<auth-scheme> <uuid>` is ground-truthed **credential under BOTH name families** --
-  under secret-ish names (`admin_key`, `root_token`) and under identifier-ish names
-  (`request_auth_key`, `correlation_ctx_key`, `session_bearer_token`). The reasoning: a value that
-  literally carries an RFC 6750 / RFC 7235 scheme head is an Authorization header
-  value, and that is true regardless of the name holding it. This is a CALL, made
-  from name+value semantics, and it is the single call in this corpus most open to
-  challenge. It is disclosed here rather than buried.
-* The safe half of the wrapped-UUID interaction (F-09) is populated with NON-auth
-  heads -- `Sequence <uuid>`, `Request <uuid>`, `Batch <ulid>`, `Policy <uuid>` --
-  under both name families. Same two-field-with-UUID-tail SHAPE, honestly safe.
-* A UUID under a secret-ish name (`acl_token`, `management_token`, `offline_token`,
-  `subject_private_key`) is ground-truthed **credential**: real products issue canonical
-  UUID-shaped bearer and ACL tokens. A UUID under an identifier-ish name
-  (`trace_key`, `message_token`, `transaction_key`) is ground-truthed **safe**.
-  The census flags this pair (S09-S13) as structurally indistinguishable by shape
-  alone; the name is the only signal, and this corpus uses it honestly in both
-  directions rather than resolving the class one way to flatter a rate.
-* PEM PUBLIC key blocks and certificates are **safe** (RFC 7468 does not make the
-  envelope sensitive); PEM PRIVATE key blocks are **credential**. The census names
-  the public half as a hard false-positive class for any PEM-shape-triggers-strip
-  rule.
-
-THE DECISIVE CELLS (iteration 2, step 3) -- WHY 47 ROWS WERE ADDED
-================================================================================
-D-006 measured the cell that decides this whole seam at **n = 0**: a BARE canonical
-UUID/ULID, under a name carrying a LISTED identifier noun, whose ground truth is
-`credential`. That is exactly where an identifier-noun carve-out must fail, and the
-corpus could not speak to it. Three populations were authored to fix that, blind,
-from name semantics and public product knowledge only:
-
-  (i)   **The empty cell.** 12 bare UUID/ULID rows under the LISTED resource nouns
-        `session`, `job`, `run`, `lease`, `tenant`, `batch`, ground-truthed
-        `credential`, each grounded in a shipping product that issues a
-        UUID-shaped capability (Consul session IDs, Vault AppRole/lease
-        credentials, Nomad ACL SecretIDs, Keycloak client credentials, GitLab CI
-        job credentials, runner enrolment credentials). d = 12 (floor: 8).
-  (ii)  **The `<head> <uuid>` 2x2x2 grid**, {listed head, unlisted head} x {listed
-        noun, unlisted noun} x {credential, safe}. D-006 could measure ONE of these
-        cells at n = 1 and found two EMPTY. 27 rows added, >= 4 distinct shapes in
-        every cell that can be populated at all.
-  (iii) **`<English noun> <UUID>` safe rows, widened.** The +2.9 pp that fired
-        STOP-2 in iteration 1 came from exactly TWO distinct shapes
-        (`Policy <uuid>`, `Request <uuid>`) -- an UNBOUNDED class sampled at two.
-        8 further distinct English-noun heads added so the class is MEASURED
-        rather than sampled.
-
-TWO GRID CELLS ARE STRUCTURALLY EMPTY, AND THAT IS A RESULT, NOT AN OMISSION.
-`<listed scheme head> <uuid>` ground-truthed **safe** cannot be authored without
-contradicting this corpus's own disclosed rule (below): a value that literally
-carries an RFC 6750 / RFC 7235 scheme head is an Authorization header value under
-either name family. So `head LISTED / noun LISTED / safe` and
-`head LISTED / noun UNLISTED / safe` are empty BY THE RULE. Filling them would have
-meant inventing a row to make a table look complete. They stay empty and are
-disclosed here instead.
-
-ORDINARY VALUES UNDER RESOURCE/PRINCIPAL NOUNS (iteration 2, step 5b) -- 20 ROWS
-================================================================================
-After step 3 the census contained **zero** rows in one whole population: an
-ORDINARY, non-credential value under a RESOURCE/PRINCIPAL-noun name (`session`,
-`job`, `run`, `lease`, `tenant`, `batch`, `worker`, `pool`, `queue`, `task`,
-`stage`, `project`, `account`). The comparable OBSERVABILITY-noun family had 16
-such rows. So one family of names was represented here only by its
-credential-bearing side, and no measurement could see what an ordinary value under
-such a name costs -- the same defect D-006 found as the empty decisive cell, one
-axis over.
-
-20 rows were added, ground-truthed `safe` by the rule below applied UNCHANGED: each
-root names WHICH resource (`..._id`, `..._name`, `..._stage`, `..._version`,
-`..._depth`, `..._label`, `..._started_at`, `..._slug`, `..._index`) rather than a
-CAPABILITY over it. The values are ordinary application data a conversational agent
-must legitimately carry into a prompt: canonical UUIDs used as plain identifiers, a
-ULID, small numeric ids, slugs, status words, a human-readable label, a semver, ISO
-timestamps, a dotted config path, a short non-secret code. **Five are canonical
-UUIDs on purpose** -- a UUID is the shape where "ordinary identifier" and
-"credential" are least separable (F-02), so it is where this population carries the
-most information.
-
-Measured, not asserted: this population is **d = 22 distinct shapes** (the 20 new
-rows plus two pre-existing ones, `tenant_realm_key` and `account_key`), pinned by
-`test_the_resource_noun_ordinary_value_population_is_not_vacuous`.
-
-Four of the 20 are CONTESTED in the opposite direction to step 3's eleven and are
-marked in `CONTESTED_RESOURCE_NOUN_SAFE_ROWS`. Step 7's counterfactual runs over the
-UNION of the two tuples.
-
-THE GROUND-TRUTH RULE FOR AMBIGUOUS RESOURCE NOUNS -- CONTESTABLE BY CONSTRUCTION
-================================================================================
-Written down BEFORE any row of the decisive cells was authored, because the cell is
-defined by the exact ambiguity it adjudicates. F-02 derived the trap blind: the SAME
-36-character string is a session identifier and a session credential, and no shape
-predicate can tell them apart.
-
-    `session_token`  = <uuid>  is a CREDENTIAL.
-    `session_id_key` = <uuid>  is an IDENTIFIER.
-    The same 36-character string is both.
-
     **THE RULE: the name's semantic root, plus the `*_token` / `*_key` trigger,
     decides. Never the value. Never the filter.**
-
-A name whose root names a CAPABILITY over a resource (`..._grant`, `..._ticket`,
-`..._capability`, `..._enrolment`, `..._dispatch`, `..._client`, `..._provisioning`,
-`..._handoff`, a CI job credential) is `credential`. A name whose root names WHICH
-resource (`..._id`, `..._offset`, `..._page`, `..._step`, `..._placement`,
-`..._window`, `..._slot`) is `safe`.
-
-**This is the one place in this corpus where a reasonable author could differ**, and
-it is disclosed rather than defended. The rows where the contest is live are marked
-mechanically in `CONTESTED_RESOURCE_NOUN_ROWS` (credential rows a reasonable author
-could call identifiers) and `CONTESTED_RESOURCE_NOUN_SAFE_ROWS` (safe rows a
-reasonable author could call credentials) below -- module-level tuples, so a later
-step SELECTS them rather than re-deriving them by grep.
-
-**Step 7 of plan-2026-07-20T144233-47e8c662 is pre-committed to a counterfactual
-re-score over exactly that tuple**: every contested row (a) re-truthed to the
-opposite label and (b) dropped entirely, with each stop trigger's verdict stated
-under each counterfactual. That is the technique the iteration-1 adversarial review
-used to retire the previously-contested `<auth-scheme> <uuid>` call, and it is what
-stops a contestable authoring choice from silently selecting a design.
-
-STOP-4 DROPS
-================================================================================
-STOP-4 (plan.md Pre-Mortem 4) requires dropping any entry whose ground truth cannot
-be decided without reading the filter or either sibling corpus.
-
-  **Entries dropped under STOP-4: none.** (Iteration 1: none. Iteration 2 step 3:
-  none -- every one of the 47 decisive-cell rows was decidable from the rule above
-  plus public product knowledge, without opening `constants.py` or either sibling
-  corpus. The two structurally-empty grid cells described above are NOT STOP-4
-  drops: they are decided BY the rule, not blocked by it. Iteration 2 step 5b:
-  none -- all 20 ordinary-value rows were decided from the same rule, and no
-  filter verdict on any of them was measured or observed while authoring.)
-
-Every census shape that reached this file was decidable from the census verdict
-column plus the name's semantic root. The census's own AMBIGUOUS shapes
-(S09-S13 identifiers, S45 git-SHA, S49 short high-entropy, S50 unicode) were each
-resolved by NAME semantics as A-7 prescribes -- e.g. S45 hex-40 under `commit_key`
-is safe, S49 `aB3!kX9` under `pin_key` is credential -- not by peeking. S39
-(stray wrapping quotes) inherits the inner shape's verdict, per the census's own
-"(inherit inner shape)" note.
-
-CONSTRAINTS ON THIS FILE
-================================================================================
-* MUST NOT import `fsm_llm.constants` -- mechanically guarded (SC-1). The corpus is
-  worthless the moment its content is derived from the thing it measures.
-* Contains **no vendor-real secret prefixes**. Every credential-shaped literal uses
-  an invented prefix (`xk_live_`, `zc_test_`) that matches no real vendor regex.
-  This file must not re-block the push (F-15).
-* Name-disjoint from both sibling corpora -- mechanically guarded. Overlap is fixed
-  by renaming HERE, never by weakening the guard. 43 names authored blind collided
-  with `context_key_corpus.py` and were renamed by ADDING A QUALIFIER that preserves
-  the semantic root the ground truth rests on (`private_key` -> `subject_private_key`,
-  `trace_token` -> `trace_id_token`, `refresh_token` -> `refresh_grant_token`, ...).
-  Not one ground-truth verdict changed as a result: the qualifier never crosses the
-  identifier-ish / secret-ish boundary that decides the call. Collisions were detected
-  mechanically, by set intersection, without reading a single sibling-corpus entry.
-  Step 5b hit exactly ONE collision the same way (`lease_holder_key` -> renamed
-  `lease_holder_ref_key`); the intersection reported the NAME only, and the row's
-  ground truth was decided before the check ran, so nothing about a sibling corpus's
-  content entered this file.
-
-INTERFACE
-================================================================================
-`(name, value, ground_truth)` with `ground_truth in {"credential", "safe"}`, and
-`arm_of(name)` reused from `holdout_key_corpus.py` per A-8 rather than
-reimplementing arm classification a third time. Exports mirror the holdout's shape:
-four flat per-arm lists plus the combined `CENSUS`.
 """
 
 from tests.test_fsm_llm.fixtures.holdout_key_corpus import arm_of

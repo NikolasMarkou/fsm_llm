@@ -1,4 +1,4 @@
-"""``check_fsm`` and the ``unused-role`` warning (plan 32019baf, step 6).
+"""``check_fsm`` and the ``unused-role`` warning.
 
 A ``roles`` entry that no state names changes nothing, so ``check_fsm`` says so: a warning, never
 an error (the loader accepts the table), repairable, only for a definition that declares roles.

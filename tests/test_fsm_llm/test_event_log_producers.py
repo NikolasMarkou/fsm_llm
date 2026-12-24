@@ -1,4 +1,4 @@
-"""The engine producers of the event log (plan 21e6f00d step 8): the seven model call sites, the
+"""The engine producers of the event log: the seven model call sites, the
 streamed reply, the executor and transition events, the stack events and the out-of-turn context
 record.
 
@@ -7,9 +7,6 @@ Two model paths: ``ScriptedLLM`` (an engine-path double that never reaches
 ``LiteLLMInterface`` with the patched ``fsm_llm.llm.providers.litellm.completion`` (the provider
 seam writes them). Bytes, counts and sequences, never timing. Unverified until the Windows run:
 nothing here opens a file itself (the files are ``stores.jsonl``'s and ``blobs``').
-
-``TestTheProductPathMatrix`` runs one product scenario per event type and bans a direct log write in this module. ``decision`` (the budget
-stop, plan 5a6a1f80 step 7) is produced; its tests are in ``test_turn_budgets.py``.
 """
 
 from __future__ import annotations
@@ -572,8 +569,7 @@ _RUN_DOCUMENT: dict[str, Any] = {
 
 
 def _scenario_resumable_run(log: EventLog) -> set[str]:
-    """An FSM-body executable run with the log in its context is resumable (plan 9ee64bbc step 7,
-    D-024): ``run/start`` after its start, ``run/end`` when it ends."""
+    """An FSM-body executable run with the log in its context is resumable: ``run/start`` after its start, ``run/end`` when it ends."""
     executable = ExecutableRegistry().add_document(copy.deepcopy(_RUN_DOCUMENT))
     result = executable.run(
         {},
@@ -634,7 +630,8 @@ def _scenario_approval(log: EventLog) -> set[str]:
 
 def _scenario_notice(log: EventLog) -> set[str]:
     """A notice sent before its wait (``API.notify``: ``notice/send``) and taken by the end settle of
-    the turn that arrives there (``notice/deliver``; plan 9ee64bbc step 10, D-032)."""
+    the turn that arrives there (``notice/deliver``).
+    """
     api = API.from_definition(
         _wait_fsm(returns={"receipt": "value.receipt"}),
         llm_interface=ScriptedLLM(default_response="r"),
@@ -702,7 +699,8 @@ def _direct_writes(source: str) -> list[int]:
 
 class TestTheProductPathMatrix:
     """Product code writes every ``EventType``: one scenario per type, none seeded by a
-    helper call of the test (plan 3f4530d3 step 2; roadmap row 1.1)."""
+    helper call of the test.
+    """
 
     def test_the_table_has_one_row_per_produced_type(self):
         assert set(_PRODUCT_SCENARIOS) == set(EventType)
@@ -764,7 +762,8 @@ class TestFailClosedAtTheSites:
         extraction events it is evidence: a refused write is one WARNING, the turn
         returns, the state stays moved and nothing is restored. (A silent state: a speaking one
         still refuses at its next checkpoint, the model call after the poisoned write.)
-        Kills: `record_transition` without `warn_on_failure` (the turn raises `LogWriteError`)."""
+        Kills: `record_transition` without `warn_on_failure` (the turn raises `LogWriteError`).
+        """
         definition = {
             "name": "Quiet",
             "description": "Two silent states",
@@ -813,9 +812,10 @@ class TestFailClosedAtTheSites:
     async def test_a_failing_stack_event_of_an_async_push_is_a_warning_on_a_lane(
         self, log: EventLog
     ):
-        """Plan 77e5fef9 step 6 (D-008): the deferred write fails on a lane thread, after the
+        """Plan 77e5fef9 step 6: the deferred write fails on a lane thread, after the
         push returned: the same WARNING, the push stands, nothing is raised into the caller.
-        Kills (M32): a failed deferred write that is swallowed with no WARNING (or raised)."""
+        Kills (M32): a failed deferred write that is swallowed with no WARNING (or raised).
+        """
         api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
         cid, _ = await api.astart_conversation()
         with (
@@ -1133,10 +1133,6 @@ class TestEverySiteIsWrapped:
     def _called(node: ast.AST) -> str | None:
         """The model method a call node calls: ``x.<name>(...)``, ``acall(x, "<name>", ...)`` or
         ``acall_stream(x, "<name>", ...)``.
-
-        Plan 51fde95b (D-007): a call that goes through the transport helper of ``fsm_llm.aio``
-        names the method as a string, and is still a model call site. Plan f150ec28 (step 3.2):
-        so is a stream opened through ``acall_stream``.
         """
         if not isinstance(node, ast.Call):
             return None
@@ -1153,7 +1149,8 @@ class TestEverySiteIsWrapped:
     @staticmethod
     def _inside_llm_call(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
         """True when *node* sits in the block that records it: ``async with allm_call`` inside an
-        ``async def`` (the lane hop, plan 3f4530d3 step 8b: a site cannot forget it)."""
+        ``async def`` (the lane hop, plan 3f4530d3 step 8b: a site cannot forget it).
+        """
         function = node
         while function in parents and not isinstance(
             function, (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -1180,9 +1177,10 @@ class TestEverySiteIsWrapped:
     def _opens_allm_call(node: ast.AsyncWith) -> bool:
         """True for ``async with AsyncExitStack() as s:`` whose body opens the recording block
         with ``s.enter_async_context(allm_call(...))``: the form of the stream site of
-        ``engine/turn/pass2.py`` (plan 32019baf step 10), which must set the role scope for the
+        ``engine/turn/pass2.py``, which must set the role scope for the
         one await that opens the block and never across its ``yield``, so it cannot be an
-        ``async with allm_call`` statement. The stack closes the block on every exit."""
+        ``async with allm_call`` statement. The stack closes the block on every exit.
+        """
         is_stack = any(
             isinstance(item.context_expr, ast.Call)
             and getattr(item.context_expr.func, "id", None) == "AsyncExitStack"
@@ -1335,11 +1333,12 @@ class TestWithNoScope:
 
 
 class TestTheRoleLabel:
-    """``llm/request`` carries ``role`` only when a role scope is set (plan 32019baf, step 19).
+    """``llm/request`` carries ``role`` only when a role scope is set.
 
     The label is read where the purpose is read, on the caller's side, before any lane job is
     built; it is on the request only (the usage fold joins a reply or an error to its request by
-    ``request_seq``); a request with no role keeps its line byte for byte (the key is absent)."""
+    ``request_seq``); a request with no role keeps its line byte for byte (the key is absent).
+    """
 
     @staticmethod
     def _logged_call(

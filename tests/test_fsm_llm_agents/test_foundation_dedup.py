@@ -1,11 +1,4 @@
-"""Agents foundation fixes (plan 5980fbb7 step 10): each class pins one finding.
-
-F-AB-01 (loguru has no ``exc_info``), F-AB-02/F-AR-02/F-AI-08 (one observation
-recorder), F-AB-03 (a failed ``reason`` call is an observation), F-AB-04 (timed
-approval runs like a timed tool), F-AB-07 (``from_functions`` without
-``__name__``), F-AB-06/F-AP-14 (one tool normaliser), F-AB-11/F-AI-05 (memory
-tools built by ``@tool``).
-"""
+"""Agents foundation fixes: each class pins one finding."""
 
 from __future__ import annotations
 

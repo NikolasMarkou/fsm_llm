@@ -1,11 +1,4 @@
-"""The ``pattern`` kind of the executable envelope: body, holes, options, variants, identity.
-
-Plan a555dcfe step 5 (D-011). The module under test is lazy on purpose. A pattern document is a
-template: options read by ``{"$": ...}`` expressions under a ``template`` header, a closed
-options-schema subset, named RFC 6902 variants and a run block. These rows hold the format: what
-is refused (one line each), the order of operations, the key order of the instance (the bytes of
-the E0.1 fixtures depend on it), the two identities and the replay of a record.
-"""
+"""The ``pattern`` kind of the executable envelope: body, holes, options, variants, identity."""
 
 from __future__ import annotations
 
@@ -886,7 +879,7 @@ _ENTRY = {"name": "search", "description": "Find things", "weight": 0.5}
 
 
 def _intents_body(default: Any = None, spec: Any = None) -> dict[str, Any]:
-    """A template whose one expression reads the list of flat objects (D-016)."""
+    """A template whose one expression reads the list of flat objects."""
     fsm = _fsm()
     fsm["states"]["start"]["conversation"]["required_context_keys"] = _opt("intents")
     fsm["states"]["start"]["transitions"][0]["priority"] = 1

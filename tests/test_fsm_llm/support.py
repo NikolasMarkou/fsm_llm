@@ -839,12 +839,7 @@ class _Prov:
 
 
 def _reentry_fsm() -> dict:
-    """repro1: one loopable state so a turn does Pass 2 only.
-
-    The two edges tie at priority 100 so every turn is AMBIGUOUS and the mocked
-    classifier fails soft to "stay". Under A2 (plan-2026-09-21T203800-8a03483a
-    D-003) the old 1-vs-100 spacing would be DETERMINISTIC to ``done``.
-    """
+    """repro1: one loopable state so a turn does Pass 2 only."""
     return {
         "name": "Reentry",
         "description": "d",

@@ -1,4 +1,4 @@
-"""The ``wait`` state form in core: what the loader takes and refuses (plan 9ee64bbc, step 8).
+"""The ``wait`` state form in core: what the loader takes and refuses.
 
 A wait state stops the run until a notice of its name arrives from outside, records it under its
 result key and routes on that record. Core only LOADS it: this file pins the shape, the loader's
@@ -169,10 +169,11 @@ class TestTheEdgeRuleIsTheCallKinds:
 
 
 class TestTheCorrelationIsHostOwned:
-    """Review R10 (D-043) and review P2 (D-050): the correlation key of a wait must be listed in
+    """Review R10 and review P2: the correlation key of a wait must be listed in
     `handler_only_keys`, which every plain extraction skips (the bulk reply of
     `extraction_instructions` included), and no state may classify it, or the user whose text the
-    model extracts into it would receive another run's notice."""
+    model extracts into it would receive another run's notice.
+    """
 
     _CHANNELS: ClassVar[dict[str, dict[str, Any]]] = {
         "required_context_keys": {"required_context_keys": ["order_id"]},
@@ -230,7 +231,8 @@ class TestTheCorrelationIsHostOwned:
 
     def test_a_classification_of_the_key_is_refused_even_when_it_is_listed(self):
         """A classification still writes a listed key (D-002 of plan 52ce5464). Kills: a rule
-        that lets the listing close the classification channel too."""
+        that lets the listing close the classification channel too.
+        """
         data = self._data("classification_extractions", handler_only=True)
         with pytest.raises(ValueError, match="is classified by 'done'"):
             FSMDefinition(**data)
@@ -238,7 +240,7 @@ class TestTheCorrelationIsHostOwned:
 
 class TestTheValidatorAgrees:
     def test_an_unlisted_correlation_key_is_an_error_as_at_the_loader(self):
-        """Review P2 (D-050): the validator is never stricter than the loader and never looser."""
+        """Review P2: the validator is never stricter than the loader and never looser."""
         result = FSMValidator(_definition(_wait(correlation_key="order_id"))).validate()
         assert result.is_valid is False
         assert "is not in handler_only_keys" in result.errors[0]

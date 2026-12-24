@@ -1,4 +1,4 @@
-"""Approvals: ``approval/request`` and ``approval/outcome`` (plan 3f4530d3 step 4, decision D-007).
+"""Approvals: ``approval/request`` and ``approval/outcome`` (decision D-007).
 
 Every row asks through PRODUCT code: a real ``react agent`` run whose engine asks after the turn
 that arrived at the flagged call, ``HumanInTheLoop.request_approval`` called inside ``API.event_scope`` or
@@ -259,7 +259,7 @@ class TestTheReasons:
 
 
 class TestALogFailureChangesNoVerdict:
-    """Best effort (D-007): the log is evidence of the ask, never part of the decision."""
+    """Best effort: the log is evidence of the ask, never part of the decision."""
 
     def test_a_failed_write_never_turns_an_approval_into_a_denial_or_an_error(
         self, log: EventLog
@@ -532,7 +532,7 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
     return _no_clock(
         {
             # the identity of a call is per run (a fresh conversation id, so a fresh digest): it
-            # is checked beside, never compared (review R8, D-041)
+            # is checked beside, never compared (review R8)
             "asks": [
                 r.model_dump(exclude={"call_digest", "conversation_id"}) for r in asks
             ],

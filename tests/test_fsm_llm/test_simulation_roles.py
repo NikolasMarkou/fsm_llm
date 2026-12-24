@@ -1,4 +1,4 @@
-"""The distinctness rule of ``fsm_llm.simulation.roles`` (plan c720601d, D-009).
+"""The distinctness rule of ``fsm_llm.simulation.roles``.
 
 A judge that is the executor or the compiler, or whose name cannot be told, is refused
 unless the caller says ``allow_same_model=True``. The rule compares names only.

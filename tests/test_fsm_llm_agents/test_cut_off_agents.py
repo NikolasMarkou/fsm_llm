@@ -1,13 +1,4 @@
-"""A final reply cut by ``max_tokens`` ends an agent run with ``truncated``.
-
-Plan 0068b055, step 12.28, D-025. Core records a provider cut-off of the turn in
-one internal context key (``definitions.CONTEXT_KEY_CUT_OFF``); the agents' one
-run (``Agent.arun``) reads it for the LAST turn and
-records ``StopReason.TRUNCATED``, so every pattern that runs on that loop reports
-``success=False, stop_reason="truncated"`` with the (cut) answer still shipped.
-REWOO also stops on a cut ``plan_blueprint`` instead of running an empty plan.
-Live evidence: findings/live-runs-2.md Defect 2, live-runs-3.md Defects 1 and 3.
-"""
+"""A final reply cut by ``max_tokens`` ends an agent run with ``truncated``."""
 
 from __future__ import annotations
 
@@ -93,12 +84,7 @@ class TestAnswerWasCutOffSeam:
 
 
 class TestLastTurnCutOffReader:
-    """``Agent._run_cut_off``: core's record of the run's last turn.
-
-    Step 87 of plan d454fd62 found no test of this reader: a mutant that dropped its first
-    guard (a conversation that is no longer active) survived the agents suites and a
-    3,000-program differential. The reader's interface contract is pinned here against a stub
-    ``API`` (no model, no FSM)."""
+    """``Agent._run_cut_off``: core's record of the run's last turn."""
 
     class _Manager:
         def __init__(self, raw: Any, calls: list[str]) -> None:

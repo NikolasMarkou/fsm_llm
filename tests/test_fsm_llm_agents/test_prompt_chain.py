@@ -139,7 +139,7 @@ class TestPromptChainAnswer:
     """Where a chain's answer comes from. The gate rules are the graph's own
     (``test_pattern_prompt_chain.py``, ``test_wave2_frozen.py``)."""
 
-    # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
+    # D-046: ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
         chain = _make_chain(2)
@@ -163,8 +163,9 @@ class TestPromptChainAnswer:
 
 
 class TestShortAnswer:
-    """F-AM-02 (D-010): the last chain result ships however short; only an
-    empty one falls through."""
+    """F-AM-02: the last chain result ships however short; only an
+    empty one falls through.
+    """
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
         agent = Agent("prompt_chain", chain=_make_chain(2))

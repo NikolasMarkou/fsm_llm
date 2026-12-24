@@ -1,10 +1,4 @@
-"""``fsm_llm.llm.similarity``: ``EmbedTextsFn`` and ``cosine_similarity`` (plan c720601d, step 1b).
-
-The two names moved from ``fsm_llm.agents.semantic_tools`` so the synthesis library and
-synthesizer read them below the pattern runtimes. These rows pin the values, the one-WARNING
-rule for vectors of different length, the single static ``__all__`` surface of ``fsm_llm.llm``
-and the clean break at the old path (no alias, no shim).
-"""
+"""``fsm_llm.llm.similarity``: ``EmbedTextsFn`` and ``cosine_similarity`` (step 1b)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The run context (plan ace7a8c8 step 21, roadmap 1.14, contract C12): ``RunContext``.
+"""The run context (contract C12): ``RunContext``.
 
 One frozen value given to a run: the interface or a factory, the log, the budgets, the cancel
 token, the host callables and the parent run reference. ``derive`` narrows and never widens.
@@ -65,9 +65,10 @@ class TestRunContextFields:
 
 
 class TestApiSettings:
-    """``RunContext.api_settings`` (plan f2de25c6 step 1.1, D-003, D-020): the allow-listed settings of the
+    """``RunContext.api_settings``: the allow-listed settings of the
     run's own ``API`` (``max_history_size``), frozen, carried
-    by ``derive``."""
+    by ``derive``.
+    """
 
     def test_a_bare_context_has_none(self) -> None:
         assert RunContext().api_settings is None
@@ -118,9 +119,10 @@ class TestApiSettings:
     def test_a_mapping_whose_iteration_and_keys_disagree_is_checked_by_what_is_stored(
         self,
     ) -> None:
-        """The allow-list reads the names of the COPY it stores (step 9.4, D-053): a Mapping whose
+        """The allow-list reads the names of the COPY it stores: a Mapping whose
         ``__iter__`` names one key and whose ``keys()`` another used to pass the check and store
-        ``handlers`` (``dict()`` copies by ``keys()``)."""
+        ``handlers`` (``dict()`` copies by ``keys()``).
+        """
         from collections.abc import Iterator, Mapping
 
         class Lying(Mapping[str, object]):
@@ -365,7 +367,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> SettableClock:
 
 
 class TestRunBudget:
-    """The run-level ledger (plan 7efd5cb4 D-004): exact counts, a leaf lock, a late clock."""
+    """The run-level ledger: exact counts, a leaf lock, a late clock."""
 
     def test_n_charges_are_allowed_and_the_next_raises_with_the_count_unchanged(
         self,
@@ -479,8 +481,8 @@ class TestTheBudgetField:
 
     def test_it_is_declared_before_the_role_text_and_defaults_to_none(self) -> None:
         fields = dataclasses.fields(RunContext)
-        # `instructions` (plan 32019baf step 15), `tools` (plan 31d45e86 step 6) and
-        # `api_settings` (plan f2de25c6 step 1.1) and the tree fields (plan b437dce8 step 5)
+        # `instructions`, `tools` and
+        # `api_settings` and the tree fields
         # are the fields declared after it
         assert [f.name for f in fields[-7:]] == [
             "budget",

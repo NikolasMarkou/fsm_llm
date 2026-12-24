@@ -1,14 +1,5 @@
-"""Spawned runs under the ``Runner`` (plan b437dce8 step 11, D-001): ``call.spawn``, ``inbox``, ``as``
+"""Spawned runs under the ``Runner``: ``call.spawn``, ``inbox``, ``as``
 and the notice ``call_done``.
-
-A ``call`` state with ``spawn: true`` starts its target as a ROOT run (its own conversation tree and
-event log, ``run/start`` naming the spawner) that the ``Runner`` hosts on its own thread (a sync
-caller) or task (an async caller); the parent moves on at once, and the child's end reaches it as the
-notice ``call_done`` (source ``run``, correlation the child's handle) that a ``wait`` state joins.
-Every row runs the real core with the ``Gated`` double of ``spawn_support`` (no network, no model):
-the child parks in ``w2`` until the row opens the gate, so the row controls when it ends. The form's
-own rows are in ``test_call_spawn.py``; the loader and model-origin rows are there and in
-``test_policy.py``. Each row names the mutant it kills.
 """
 
 from __future__ import annotations
@@ -351,11 +342,12 @@ class TestRunNoticesNeverAnswerAnApprovalOrTheUser:
         self, tmp_path: Path
     ) -> None:
         """The parent spawns, then asks a flagged tool whose approver answers PENDING: it waits for
-        its approver. The child ends meanwhile; its ``call_done`` is owed, NOT queued (D-016: a
+        its approver. The child ends meanwhile; its ``call_done`` is owed, NOT queued (a
         run's notice never answers an approval), the tool does not run; once the approver says yes
         the tool runs, the parent reaches its wait and the notice is delivered. Kills: a
         ``call_done`` that reaches a conversation that waits for an approval, a delivery that
-        grants it."""
+        grants it.
+        """
         from tests.test_fsm_llm import test_one_graph_hitl as h
         from tests.test_fsm_llm.test_approval_suspension import PENDING, _Answers
 

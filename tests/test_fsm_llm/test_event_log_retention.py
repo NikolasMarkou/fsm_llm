@@ -1,12 +1,4 @@
-"""Retention of the event log (plan 5a6a1f80 step 11, roadmap row 1.11b): ``EventLog.prune``.
-
-Bytes, counts and mtimes set with ``os.utime``: no sleeps for ordering, no ``ts``. Every walk of
-a tree skips ``.lock`` files (``tree_files``: Windows refuses to read a locked one). The model
-differential is the safety proof: random trees of logs, forks, blobs that name blobs, held
-writers and old and young files, judged against a plain model. Unverified until the Windows run:
-a real refused unlink (simulated through ``retention._unlink``) and the lock of a killed child
-(a bounded poll).
-"""
+"""Retention of the event log (roadmap row 1.11b): ``EventLog.prune``."""
 
 from __future__ import annotations
 

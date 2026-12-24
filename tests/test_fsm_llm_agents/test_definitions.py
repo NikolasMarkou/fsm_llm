@@ -153,7 +153,8 @@ _INT_FIELDS = ("max_iterations", "max_tokens", "max_history_size", "reflect_ever
 class TestAgentSettingsIntegerBound:
     """Review pass 3 note 7: ``max_iterations=10**5000`` was accepted and its ``repr()`` raised (4300-digit
     limit), the bug class of ``num_rounds`` in step 12.8. Every int field stops at
-    ``Defaults.MAX_INT_LIMIT``."""
+    ``Defaults.MAX_INT_LIMIT``.
+    """
 
     def test_the_limit_itself_is_accepted_and_the_settings_have_a_repr(self, subtests):
         for field in _INT_FIELDS:

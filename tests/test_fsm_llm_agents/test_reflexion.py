@@ -49,8 +49,9 @@ class TestReflexionAgentCreation:
 class TestReflexionFSM:
     """The reflexion graph the agent runs (``build_reflexion_fsm`` of the tests helper instantiates the
     shipped ``reflexion.json`` as a run does). The five-state handler FSM these tests used to pin is
-    gone (plan b6b24aef step 5); its edges are held for the graph by ``test_graph_templates.py`` and
-    ``test_graph_pattern_bytes.py``."""
+    gone; its edges are held for the graph by ``test_graph_templates.py`` and
+    ``test_graph_pattern_bytes.py``.
+    """
 
     def test_basic_fsm_structure(self):
         fsm = build_reflexion_fsm(_make_registry())

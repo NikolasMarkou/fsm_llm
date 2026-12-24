@@ -136,7 +136,8 @@ class TestExtraction:
         self, log: EventLog
     ):
         """plan 0bcc06f1 step 5 (claim 9): `executor/result.extracted_keys` is written before the
-        clean-up, so the bulk filter is where an internal name is kept out. A normal key stays."""
+        clean-up, so the bulk filter is where an internal name is kept out. A normal key stays.
+        """
         from tests.test_fsm_llm.support import _correction_fsm, _Prov
 
         class _Logged(_Prov):

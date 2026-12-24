@@ -1,22 +1,4 @@
-"""What a test reads of an ``Agent`` run beyond the fields of ``RunResult`` (plan f2de25c6 step 6, D-040).
-
-Interface contract (every function is test support, none is part of the package):
-
-- ``settings_of(**settings) -> Any``: ``Agent("react", ..., **settings).config``, the resolved settings; a row reads fields only.
-- ``trace_of(*tool_names, total_iterations=1)`` and ``run_outcome(final_context, trace, extra_answer_keys, ...)``: the
-  trace shape and the one outcome rule, asked of an ``Agent`` (the rule is a method of the agent, not of a base class).
-- ``tool_calls(result) -> list[ToolCall]``: the tool calls of a run, rebuilt from ``result.detail["trace"]``
-  (the dumped trace of ``Agent``); ``[]`` when the result carries no trace (a value stop, a foreign result).
-  A graph run records the key NAMES of a tool input only (D-001 of plan b6b24aef), so ``parameters`` of a
-  ``react`` call is the dumped mapping the engine kept.
-- ``fsm_for_run(agent, task, initial_context=None) -> dict``: the FSM an ``Agent`` instantiates for one run of
-  *task*, with no model call (the run is stopped where the definition is built). A fresh deep copy.
-- ``watch(agent, *, on_step=None, on_definition=None)``: arm *agent* so that each LATER run calls
-  ``on_definition(fsm_dict)`` where the run builds its definition and ``on_step(api, conversation_id, step)``
-  before each step (after the run's own upkeep) and ``on_api(api)`` once the run's API is set up. The hooks stay armed until the agent is dropped.
-- ``spied(on_step=None, on_definition=None, on_api=None)``: the context manager ``watch`` is built on, for a row
-  that drives the run itself; ``on_api(api)`` is called with the run's ``API`` once its lifecycle handlers are
-  registered and before the first step.
+"""What a test reads of an ``Agent`` run beyond the fields of ``RunResult``.
 
 Failure mode: ``fsm_for_run`` raises whatever ``Agent`` raises before the definition is built (a refusal of
 the keywords, a missing tool); it never reaches a model.

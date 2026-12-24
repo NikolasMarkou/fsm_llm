@@ -1,4 +1,4 @@
-"""A role on a ``parallel`` branch with the fields of a ``call`` state's role (gospel 2.10).
+"""A role on a ``parallel`` branch with the fields of a ``call`` state's role.
 
 A branch applied IN PLACE narrows the name it may apply by the role's ``tools`` and asks the role's
 ``approval`` in addition to the API's, exactly as a ``call`` state to a tool does

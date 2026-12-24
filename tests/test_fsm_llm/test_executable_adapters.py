@@ -1,4 +1,4 @@
-"""The FSM-body executable (plan ace7a8c8 step 22.1, roadmap E2.1, decision D-059).
+"""The FSM-body executable (decision D-059).
 
 One adapter serves the ``fsm``, ``strategy`` and ``procedure`` kinds: it owns its own ``API``,
 drives the body with the message-free step loop under a ``RunContext`` and reports a ``RunResult``
@@ -232,10 +232,11 @@ class TestEachKind:
 
     def test_the_answer_is_the_last_reply_else_the_greeting(self, subtests) -> None:
         """The ``answer`` of an ended run is the last reply a step spoke, the greeting when no
-        step spoke, ``None`` when neither did. Plan 9ee64bbc step 6 (D-022): every other row
+        step spoke, ``None`` when neither did. Plan 9ee64bbc step 6: every other row
         scripts one reply for the greeting and the steps, so a mutant that put the greeting
         first passed the whole suite. Kills: the greeting before the last reply, the first
-        reply instead of the last, the greeting fallback dropped."""
+        reply instead of the last, the greeting fallback dropped.
+        """
         silent_end = _fsm()
         silent_end["states"]["b"]["conversation"]["response_instructions"] = (
             ""  # "" says nothing
@@ -405,12 +406,13 @@ class _FakeClock:
 
 
 class TestASuspendedRun:
-    """Plan 9ee64bbc step 5 (D-013, D-020; the pinned known limit "no stall detection" of the
+    """Plan 9ee64bbc step 5 (the pinned known limit "no stall detection" of the
     adapter is gone): a body that needs a user message stands still, the run loop's dwell rule
     stops it after three steps, and the run is ``aborted/needs_user_input`` with
     ``detail["suspended"]``, no answer and no handle, its conversation ended once. Its token and
     ledger ride in ``before_step``, which the loop cannot read, so the adapter reads them after
-    the return (``RunContext.raise_if_stopped``): a cancel or a spent ledger still wins."""
+    the return (``RunContext.raise_if_stopped``): a cancel or a spent ledger still wins.
+    """
 
     def test_a_budget_of_n_steps_still_spends_first(self) -> None:
         """``max_steps`` equal to the dwell count: the budget is checked first in round N + 1
@@ -426,7 +428,8 @@ class TestASuspendedRun:
     ) -> None:
         """The host hook sets the token before step 3; step 3 runs and the loop stops at round
         4 before any hook. Green on the parent (its hook raises there). Kills: the suspension
-        mapped before ``raise_if_stopped``."""
+        mapped before ``raise_if_stopped``.
+        """
         context = _context(_llm(extraction_data={}), max_steps=10)
 
         def setup(api: Any) -> Any:
@@ -443,7 +446,8 @@ class TestASuspendedRun:
     def test_a_ledger_spent_by_the_last_step_still_says_budget_spent(self) -> None:
         """A shared ledger of three steps is spent by step 3; the loop stops at round 4 before
         the hook would refuse the charge. Green on the parent. Kills: the suspension mapped
-        before ``raise_if_stopped``."""
+        before ``raise_if_stopped``.
+        """
         context = _context(
             _llm(extraction_data={}), max_steps=10, budget=RunBudget(max_steps=3)
         )
@@ -457,8 +461,9 @@ class TestASuspendedRun:
 
 
 class TestSecondsExemptStates:
-    """``FsmInstance.arun(seconds_exempt_states=)`` (plan f2de25c6 D-050): a run-loop argument of the
-    one body, so a body whose first step spends the clock still finishes through its exempt states."""
+    """``FsmInstance.arun(seconds_exempt_states=)``: a run-loop argument of the
+    one body, so a body whose first step spends the clock still finishes through its exempt states.
+    """
 
     @staticmethod
     def _slow(clock: _FakeClock) -> ScriptedLLM:
@@ -654,7 +659,7 @@ class TestInstancePinsLog:
         assert not any(isinstance(v, FsmInstance) for v in vars(exe).values())
 
 
-# ---- the seams of an agent run (plan f2de25c6 step 1.1, D-003) ------------------------------------
+# ---- the seams of an agent run ------------------------------------
 
 
 class _Probe:

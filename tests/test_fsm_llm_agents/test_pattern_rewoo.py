@@ -1,15 +1,4 @@
-"""The file-backed ``rewoo`` (plan a555dcfe step 14, D-025; a graph since plan 86494fb1, step 2).
-
-``rewoo agent`` is thin on ``Agent``: the machine is the template ``patterns/rewoo.json`` (the tool
-section of the plan prompt is the text variable ``plan_instructions``), the whole plan runs in one ``call``
-state as the private primitive ``rewoo_execute`` (``pattern_primitives``) and a cut plan ends in the
-terminal ``plan_cut`` state, which says why (``test_rewoo_cut_plan.py``). What the handler agent did is
-data (``tests/rewoo_rows.py``) and every row but the shared step budget is held equal, the solve request
-included, except the cut-plan rows, which make no solve request. Census rows: D1 (no HITL path: a flagged
-tool is refused at construction, at run start and by the executor, ``hitl=`` is refused, the file binds
-no hook), D4
-(the result slot, the seed and the primitive's registry are per run), D5 (request bytes, in the goldens).
-"""
+"""The file-backed ``rewoo`` (a graph since plan 86494fb1, step 2)."""
 
 from __future__ import annotations
 
@@ -245,7 +234,7 @@ class TestTheRun:
 class TestAgainstTheHandlerAgent:
     """``tests/rewoo_rows.py``: what the handler agent did, frozen before it was deleted."""
 
-    # ``run_budget``, ``cancel`` and ``large`` end as engine values on ``Agent`` (D-004, D-022 of plan f2de25c6);
+    # ``run_budget``, ``cancel`` and ``large`` end as engine values on ``Agent`` (D-022 of plan f2de25c6);
     # their rows are held by ``test_agent.TestRewooRowsOnAgent``
     @pytest.mark.parametrize(
         "name", [n for n in rows.ROWS if n not in {"run_budget", "cancel", "large"}]
@@ -285,8 +274,9 @@ class TestAgainstTheHandlerAgent:
         assert holders == [ContextKeys.PLAN_BLUEPRINT]
 
     def test_a_shared_step_budget_is_charged_three_steps(self, subtests):
-        """The one difference (D-005): the handler agent took two core steps. A spent budget is the value
-        ``aborted`` (D-004 of plan f2de25c6), no longer a raised ``BudgetExhaustedError``."""
+        """The one difference: the handler agent took two core steps. A spent budget is the value
+        ``aborted`` (D-004 of plan f2de25c6), no longer a raised ``BudgetExhaustedError``.
+        """
         for budget, calls, status in [
             (1, 0, "aborted"),
             (2, 1, "aborted"),

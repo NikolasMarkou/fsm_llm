@@ -1,4 +1,4 @@
-"""The fix round of the phase review of plan 7efd5cb4 (step 17, D-015): one class per finding.
+"""The fix round of the phase review of plan 7efd5cb4: one class per finding.
 
 Every row runs on doubles only. A row names the mutant it kills; each mutant was run on a full copy
 of the tree with this file copied in, and every row of 17.1 to 17.4 was red on a ``git archive`` of
@@ -54,7 +54,8 @@ def full(max_steps: int) -> RunBudget:
 @pytest.mark.usefixtures("no_model")
 class TestALedgerStopIsDecidedByIdentity:
     """17.1: a run's OWN limit is never read as the shared ledger because the ledger happens to be
-    spent too; the stop is the ledger's only when the ledger itself refused (D-015)."""
+    spent too; the stop is the ledger's only when the ledger itself refused.
+    """
 
     def test_the_refusal_of_another_ledger_is_not_this_contexts(self) -> None:
         """Kills M43: any refusal of any ledger counts (a nested context with its own ledger)."""
@@ -79,14 +80,15 @@ class TestALedgerStopIsDecidedByIdentity:
     def test_an_agent_executable_reads_the_ledger_only_from_its_refusal(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Kills M41: a run's own clock is called shared. Plan f2de25c6 step 5.1 (D-029): the pattern
+        """Kills M41: a run's own clock is called shared. Plan f2de25c6 step 5.1: the pattern
         executable no longer maps an exception, the engine body returns the stop as a value and names the
         shared ledger only when the ledger itself refused (``RunContext.ledger_detail``).
 
         The run loop reads the clock bound as ``time`` in ``fsm_llm.engine.api.run``; ``EveryReadLater`` is a
         second later on every read, so the run's own seconds budget is spent on any platform (a real tiny
         ``max_seconds`` is never spent on a clock that ticks every 15.6 ms, as on Windows before 3.13;
-        ``tests/AGENTS.md`` "Working here")."""
+        ``tests/AGENTS.md`` "Working here").
+        """
         from fsm_llm.engine.executables import ExecutableRegistry
         from tests import pattern_runs as pr
         from tests.conftest import EveryReadLater, bind_api_clock

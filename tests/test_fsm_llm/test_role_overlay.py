@@ -1,20 +1,5 @@
 """The role overlay of a conversation state: model routing and the byte-identity proof (plan
 32019baf, step 10).
-
-A state that names a role whose ``model`` is a connection of the host's ``RoleCatalog`` has its
-EXTRACTION and REPLY calls (field extraction, bulk extraction, the Ollama memo gate, the reply,
-the stream and the greeting) served by that connection; the classifier and the tie-break keep the
-conversation's own interface (944e2692 D-006). A state with no role, or a role with no model,
-uses ``MessagePipeline.llm_interface`` ITSELF. A pushed child reads ITS OWN roles table. The role
-name is a label in a ContextVar (``role_scope``), set only around the calls of a state that has a
-role and never held across a ``yield``.
-
-``TestNoRoleBytesAreUnchanged`` is the guard of the whole step: every definition of
-``kind_corpus.py`` is replayed through ``role_overlay_corpus.py`` and the sha256 of every request
-is compared with ``fixtures/role_overlay_request_bytes.json``, which was written from a
-``git archive`` of the PARENT commit (the commit before the seams), with no ``roles=`` and with an
-empty ``RoleCatalog``. That class passes on the parent by design (it is the guard, not a RED
-row); the routing and scope rows fail there. The planted-mutant proofs are in the step log.
 """
 
 from __future__ import annotations

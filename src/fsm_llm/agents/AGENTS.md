@@ -74,6 +74,7 @@ Documents:
 
 Outcome and wire strings:
 - Success is computed in one place, `outcome.run_outcome` (plus the `pattern_judges.RULES` overrides). A forced stop ships its answer with a status that is not `ok`; `truncated` is never a success.
+- A document whose last state is silent ends each outcome in a terminal with its own `result`, so it says the same without `Agent` (`test_document_verdicts.py`). A pattern that ends in a speaking terminal declares none: only `Agent` tells its failed run.
 - A spent budget, a timeout and a cancel are values (`aborted/budget_spent`, `aborted/cancelled`), never exceptions out of `Agent.run`.
 - `StopReason` values, context-key values and state ids are wire strings: never rename one with an identifier. A new `StopReason` needs a row in `_STOP_REASON_CODES` of `core/codes.py`, and an entry in `FORCED_STOP_REASONS` when it is a forced stop. Write `.value` in messages.
 - `forced_stop_reason` stays a public key: `API.get_data` drops internal keys, and a forced pass would then read as success.

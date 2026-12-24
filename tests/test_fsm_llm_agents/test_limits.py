@@ -168,7 +168,7 @@ _IDS = [row[0] for row in _SIBLINGS]
 
 # ``None`` means unbounded for these two, so it is a valid value, not a bad one.
 _NONE_IS_VALID = {"caching_registry", "semantic_memory"}
-# ``None`` for an option of an ``Agent`` is "not given": the file's default applies (plan f2de25c6, the
+# ``None`` for an option of an ``Agent`` is "not given": the file's default applies (the
 # ``pattern_keywords`` rule), so it is no bad value for the rows an ``Agent`` serves.
 _NONE_IS_DEFAULT = {
     "reflexion",
@@ -276,7 +276,8 @@ class TestCheckTimeoutMessageIsBounded:
 
 class TestSelfConsistencyCeilings:
     """``num_samples`` and ``max_workers`` stop at the bounds of ``patterns/self_consistency.json``
-    (64 and 32, plan e2f26d0e D-041): refused at construction, never clamped."""
+    (64 and 32): refused at construction, never clamped.
+    """
 
     def test_a_huge_int_is_refused_at_once(self):
         with pytest.raises(AgentError):

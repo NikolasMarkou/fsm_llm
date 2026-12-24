@@ -1,10 +1,4 @@
-"""A role on an ``llm`` state (Tier A over the llm kind, plan 2026-12-18 D-006).
-
-An ``llm`` state may wear a role: its ``persona`` and ``instructions`` are a ``<role>`` section of
-its one call, and its ``model`` is the connection that serves it. The section is the one Pass 2
-renders, so a role reads the same to a model on either kind. A role-free definition sends the bytes
-``test_llm_state.py`` pins.
-"""
+"""A role on an ``llm`` state (Tier A over the llm kind)."""
 
 from __future__ import annotations
 

@@ -1,8 +1,4 @@
-"""The request observer of ``LiteLLMInterface._send`` (plan 21e6f00d, step 4, D-002).
-
-The provider is the patched ``fsm_llm.llm.providers.litellm.completion`` binding; the
-observer is a recording double. Nothing here reads a clock or reaches a network.
-"""
+"""The request observer of ``LiteLLMInterface._send``."""
 
 from __future__ import annotations
 

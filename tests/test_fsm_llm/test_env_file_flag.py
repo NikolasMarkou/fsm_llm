@@ -1,30 +1,4 @@
-"""``--env-file`` on every CLI that needs a model.
-
-Plan d454fd62 step 18 (D-005), reworked in step 18.1. ``fsm-llm`` got the flag
-in step 17; here ``fsm-llm-eval``, ``fsm-llm-meta`` and ``fsm-llm-monitor`` get the same one through
-``cli_support.add_env_file`` and ``apply_env_file``. The CLIs that call no model
-(``fsm-llm-okf``, ``fsm-llm-skills``, ``fsm-llm-validate``,
-``fsm-llm-visualize``) must not have it. Precedence: ``--model`` flag, process
-environment, file, then one stderr line and exit 1.
-
-Almost every check runs in process: the CLI's own ``main`` is called with
-``capsys`` and ``SystemExit`` is caught (argparse ``--help`` and usage errors,
-the monitor's ``sys.exit``). The "file supplies the model" checks replace the
-first step after model resolution (an engine class, a run directory, an agent
-class, the uvicorn server) with a probe, so the real argument parsing,
-``--env-file`` handling and model resolution run and no model is ever called.
-An autouse fixture gives each test an empty ``LLM_MODEL``, a temporary working
-directory and a restored ``os.environ``.
-
-Six child interpreters remain (``TestRealProcesses``), one real end to end per
-CLI family through the module entry point (the wiring an in-process call
-cannot see): eval, meta and monitor each refuse a bad ``--env-file``
-or a missing model as one line and exit 1, and two probes prove the file
-supplies the model and the process environment beats it. Every child runs in a
-temporary directory with a scrubbed environment whose model-server variables
-point at a closed port, with a generous timeout (a loaded full-suite run slows
-imports). No test prints the content of a ``.env`` file.
-"""
+"""``--env-file`` on every CLI that needs a model."""
 
 from __future__ import annotations
 
@@ -170,7 +144,8 @@ class TestMonitorEventLogPath:
     """``--event-log`` names a directory of logs: an existing path that is not
     one is refused at startup (plan 9283c1fd G4 gap 2), a missing path and a
     directory start as before. The server is the probe of ``_install_probe``:
-    reaching it prints ``MODEL=`` and exits 0."""
+    reaching it prints ``MODEL=`` and exits 0.
+    """
 
     def test_a_file_is_refused_before_the_server_starts(
         self, tmp_path, monkeypatch, capsys
@@ -236,7 +211,8 @@ class TestMonitorEventLogPath:
 @pytest.mark.parametrize("cli", _NEEDS_A_MODEL)
 class TestNoModelAnywhere:
     """The one resolver raises, whatever the CLI: one stderr line, exit 1
-    (plan ace7a8c8 D-048: ``fsm-llm-eval`` has no default model any more)."""
+    (``fsm-llm-eval`` has no default model any more).
+    """
 
     def test_unset_model_exits_1_with_one_line_and_no_traceback(
         self, cli, monkeypatch, capsys

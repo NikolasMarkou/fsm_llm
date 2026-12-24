@@ -1,9 +1,5 @@
 """Arrival effects, the visit counter, static ``say`` and the terminal result at run time (One Graph
-plan 31d45e86, step 4).
-
-Step 3 gave a state the fields ``set``, ``clear``, ``say`` and ``result``; here the engine honours
-them on a bare ``API``. A scripted double makes the model calls countable: a state that says its
-reply, or only moves, must make none.
+Step 4).
 """
 
 from __future__ import annotations

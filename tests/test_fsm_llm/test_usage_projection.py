@@ -1,4 +1,4 @@
-"""Usage as a projection (roadmap row 1.13, plan 5a6a1f80 step 9, D-014, D-015, D-027).
+"""Usage as a projection.
 
 The meter of an interface is a ledger with a marker: ``reset_usage()`` moves the marker and keeps
 the history, a mark survives it, and the ledger and the events of the log fold through ONE record

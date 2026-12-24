@@ -1,14 +1,5 @@
 """The README is the PyPI long description: it must stand alone, with no relative URL.
 
-`pyproject.toml` sets `readme = "README.md"`, so PyPI renders this one file with no repository
-around it: a relative image or link breaks there (plan d454fd62 D-020), and a mkdocs-only
-construct (`{% include %}`, an admonition, a tab) shows as raw text. Step 105 of plan d454fd62
-trimmed the README to a short page; step 9.2 of plan d7719b03 restored the showcase README (key
-features, why, installation, six Quick Starts, how it works, documentation, examples and
-commands, status, references) and refined it for 0.13.0, keeping only what CONTRIBUTING.md now
-holds (the contributor commands, the full tree, the open items) out of it. The README has no
-length rule on purpose (the maintainer deleted it).
-
 `_readme_problems(text, root)` is a pure function of the README text and a project root (the
 root is only read to check that a GitHub URL names a path that exists). The real README is one
 test; the permanent mutants below run the same function over edited copies of it, so each rule
@@ -153,7 +144,7 @@ class TestDefectsAreCaught:
 
 
 # ---------------------------------------------------------------------------
-# Install from PyPI (step 114 of plan d454fd62, roadmap row 0.1, D-020)
+# Install from PyPI (step 114 of plan d454fd62)
 # ---------------------------------------------------------------------------
 #
 # The distribution is `llm-fsm`; the import package is `fsm_llm`; `fsm-llm` on PyPI is another

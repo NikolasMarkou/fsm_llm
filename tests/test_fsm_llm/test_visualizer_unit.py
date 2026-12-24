@@ -238,11 +238,6 @@ class TestDanglingTransitionTargetIsDiagnosable:
     `KeyError('nowhere')` from `calculate_depths`, which
     `visualize_fsm_from_file`'s broad `except Exception` rendered as the useless
     `"Error: 'nowhere'"`.
-
-    The motivating framing ("the validator passes input the visualizer crashes on")
-    is a GHOST -- both `FSMValidator` and pydantic Stage 0 reject this shape as an
-    ERROR. The real gap is that the visualizer is a separate entry point that never
-    consults either. See decisions.md D-013.
     """
 
     def test_a_well_formed_fsm_is_unaffected(self):
@@ -425,7 +420,7 @@ def _assert_well_formed_dot(text: str) -> None:
 
 
 class TestFsmGraph:
-    """`build_fsm_graph`: the one graph of an FSM definition (D-018)."""
+    """`build_fsm_graph`: the one graph of an FSM definition."""
 
     def test_claude_md_example(self):
         graph = build_fsm_graph(_claude_md_example_fsm())

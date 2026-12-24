@@ -2,8 +2,7 @@
 
 Every refusal row asserts the code, a message that names no path, and a directory tree
 that is byte-identical afterwards (no temp file, no new folder). Every accepted save is
-followed by a ``load_bundle`` that lists the concept with no error issue in the bundle
-(plan f6945fe6, D-002, D-004, D-011, D-012). The bundles are copies of
+followed by a ``load_bundle`` that lists the concept with no error issue in the bundle. The bundles are copies of
 ``tests/fixtures/knowledge/okf/demo``; the fixture itself is never written.
 """
 

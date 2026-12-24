@@ -1,14 +1,4 @@
-"""The file-backed ``evaluator_optimizer`` (plan a555dcfe step 18, D-029; plan 791517ca step 6).
-
-``evaluator_optimizer agent`` is thin on ``Agent``: the machine is the graph template
-``patterns/evaluator_optimizer.json`` and it binds no handler. The host's evaluator is a
-tool of the agent's registry that the option ``evaluator`` names (``agents.host_tools``): a graph run
-offers it, alone, as ONE tool, applied by the ``call`` state ``evaluate`` and by nothing else. ``TestTheModelCannotReachTheEvaluator`` pins
-that (S1 of the plan), ``TestWhatTheEvaluatorIsHanded`` what leaves the run, and
-``TestTheRulesOfTheGraph`` the rules the removed handlers held, on real runs. Census rows: D1 (the
-pattern has no HITL path: ``tools=`` and ``hitl=`` are refused at construction), D4 (the seed is per
-run), D5 (the FSM and the request bytes are the file's: the graph golden holds the bytes).
-"""
+"""The file-backed ``evaluator_optimizer``."""
 
 from __future__ import annotations
 
@@ -573,7 +563,7 @@ class TestDuplicateExtraKeysGivenById:
 
 
 class TestTheRulesOfTheGraph:
-    """The rules the removed handlers held (plan 791517ca step 6), on real runs."""
+    """The rules the removed handlers held, on real runs."""
 
     def test_every_refinement_is_judged_once_and_counted(self):
         judge = _Judge("fail", "fail", "pass")

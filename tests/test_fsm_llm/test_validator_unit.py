@@ -657,9 +657,9 @@ def _maximal_fsm_data():
         "version": "4.1",
         "persona": "A neutral test persona.",
         "initial_state": "start",
-        # the correlation key of the wait state below is host-owned (plan 9ee64bbc D-050)
+        # the correlation key of the wait state below is host-owned
         "handler_only_keys": ["order_ref"],
-        # Roles (plan 32019baf step 4): anchors `Role`; `speaker` is worn by a
+        # Roles: anchors `Role`; `speaker` is worn by a
         # conversation state, `runner` by the call state.
         "roles": {
             "speaker": {
@@ -762,7 +762,7 @@ def _maximal_fsm_data():
                 },
                 "context_scope": {"read_keys": ["name"], "write_keys": ["name"]},
             },
-            # A completion state (plan 944e2692 step 6): anchors
+            # A completion state: anchors
             # LLMStateConfig; reached from `start` on a second edge.
             "tool_turn": {
                 "id": "tool_turn",
@@ -790,7 +790,7 @@ def _maximal_fsm_data():
                     {"target_state": "done", "description": "Always finish."}
                 ],
             },
-            # A call state (plan baa37f40 step 7): anchors CallStateConfig, CallChoose
+            # A call state: anchors CallStateConfig, CallChoose
             # and CallTargetsFrom; reached from `start` on a fourth edge.
             "call_turn": {
                 "id": "call_turn",
@@ -829,7 +829,7 @@ def _maximal_fsm_data():
                     }
                 ],
             },
-            # A parallel state (plan e2f26d0e step 9.1): anchors ParallelStateConfig and CallApplication
+            # A parallel state: anchors ParallelStateConfig and CallApplication
             # (its branches), and ParallelMap on a second state.
             "fan_turn": {
                 "id": "fan_turn",
@@ -883,7 +883,7 @@ def _maximal_fsm_data():
                     }
                 ],
             },
-            # A spawning call (plan b437dce8 step 11): anchors SpawnInboxEntry.
+            # A spawning call: anchors SpawnInboxEntry.
             "spawn_turn": {
                 "id": "spawn_turn",
                 "description": "A call that starts a run.",
@@ -915,7 +915,7 @@ def _maximal_fsm_data():
                     }
                 ],
             },
-            # A call of a graph value (plan b437dce8 step 21): anchors CallEval.
+            # A call of a graph value: anchors CallEval.
             "eval_turn": {
                 "id": "eval_turn",
                 "description": "A call of a graph that is a value.",
@@ -974,7 +974,7 @@ def _maximal_fsm_data():
                     }
                 ],
             },
-            # A wait state (plan 9ee64bbc step 8): anchors WaitStateConfig.
+            # A wait state: anchors WaitStateConfig.
             "wait_turn": {
                 "id": "wait_turn",
                 "description": "A wait state.",
@@ -1010,7 +1010,7 @@ def _maximal_fsm_data():
                 "conversation": {
                     "purpose": "Close the conversation.",
                     "extraction_instructions": "Nothing to extract.",
-                    # schema 5.0 (plan 31d45e86 step 3): anchors StateResult. `say` is the reply of
+                    # schema 5.0: anchors StateResult. `say` is the reply of
                     # this state, so it has no `response_instructions` (two sources are refused).
                     "say": "Goodbye.",
                 },
@@ -1168,7 +1168,7 @@ _VALIDATOR_VIOLATIONS = {
         ("states", "start", "retry"),
         {"max_attempts": 2},
     ),
-    # Plan baa37f40 step 7 (D-015): the call models refuse a non-public key name, a
+    # Plan baa37f40 step 7: the call models refuse a non-public key name, a
     # non-mapping `returns`, a non-number budget, a result key that is an input, a
     # non-public choose key, a closed list that is not a list and a fallback outside it.
     ("CallStateConfig", "_validate_inputs"): (
@@ -1719,7 +1719,8 @@ def _config(rules) -> FieldExtractionConfig:
 
 def _xstate_fsm(handler_only: list[str] | None = None) -> dict:
     """port of repros/xstate.py: `intake` never mentions `is_admin`, the
-    transition in `gate` reads it. ``handler_only`` is the D-033 opt-in list."""
+    transition in `gate` reads it. ``handler_only`` is the D-033 opt-in list.
+    """
 
     def _cond(key: str, logic: dict) -> dict:
         return {"description": key, "requires_context_keys": [key], "logic": logic}
@@ -2246,7 +2247,7 @@ class TestValidatorWarnsOnCompletionStates:
 
 
 def _recursive_string_literals(node: Any) -> set[str]:
-    """The recursive walk `_string_literals` replaced (plan 8525c797, step 9): the reference."""
+    """The recursive walk `_string_literals` replaced: the reference."""
     if isinstance(node, str):
         return {node}
     if isinstance(node, dict):
@@ -2272,7 +2273,7 @@ def _random_logic(rng: random.Random, depth: int) -> Any:
 
 
 class TestDeeplyNestedLogicNeverRaisesRecursionError:
-    """The string-literal walk of the validator is iterative (plan 8525c797, step 9)."""
+    """The string-literal walk of the validator is iterative."""
 
     _DEPTH = 2 * sys.getrecursionlimit()
 

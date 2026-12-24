@@ -1,17 +1,4 @@
-"""The root greeting is a logged model call (plan 3f4530d3 step 2; roadmap row 1.1).
-
-Before this step ``API.start_conversation`` made the greeting before any scope could name its
-conversation, so the first model call of every logged conversation was missing from the log
-(D-021 of plan 21e6f00d). The API now mints the id (``start_event_id``), passes it to the manager
-(the ``conversation_id=`` seam of ``API.resume``) and binds frame 0 around the manager call
-(``start_event_scope``). Rows: the pair and its place before the start record; the durability order
-(the request is written and fsynced BEFORE the model call, census D8); the bytes (the logged blob is
-the request the provider got, and a log that is off changes nothing, census D5); a silent state, a
-restore and a resume keep their paths; fork and resume read a greeted log;
-a failed, cancelled or refused greeting releases the writer and leaves no conversation; a log killed
-INSIDE the greeting is refused by ``API.resume`` with a message, never a crash. Counts and
-sequences, never timing.
-"""
+"""The root greeting is a logged model call."""
 
 from __future__ import annotations
 

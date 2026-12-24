@@ -1,4 +1,4 @@
-"""``call.eval``: a call state that runs a graph which is a VALUE (plan b437dce8 step 21, D-014).
+"""``call.eval``: a call state that runs a graph which is a VALUE.
 
 The value is read from the parent's own context, judged by the one gate
 (``core/verify/eval_gate.py``) and pushed as a frame bound to a closed allow-list. This file holds
@@ -481,7 +481,7 @@ class TestRestart:
 
 
 # --------------------------------------------------------------------------------------
-# a frame the HOST pushes on top of an evaluated frame (plan b437dce8 step 26)
+# a frame the HOST pushes on top of an evaluated frame
 # --------------------------------------------------------------------------------------
 def _waiting_graph() -> dict[str, Any]:
     """A graph that holds: the evaluated frame stays open under what the host pushes."""

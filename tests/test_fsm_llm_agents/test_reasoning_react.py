@@ -175,7 +175,7 @@ def _agent_observations(result):
 
 
 class TestReasoningReactOnAgent:
-    """``Agent("reasoning_react")`` (plan f2de25c6 step 4.3, D-028): the rows of the class above on the engine body."""
+    """``Agent("reasoning_react")``: the rows of the class above on the engine body."""
 
     def test_an_empty_registry_gets_only_the_reason_tool_and_runs_as_reasoning_react(
         self,

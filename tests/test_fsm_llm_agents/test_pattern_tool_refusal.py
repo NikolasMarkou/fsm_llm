@@ -1,12 +1,4 @@
-"""A flagged (``requires_approval``) tool never runs with no approval path (plan a555dcfe, step 28.1, D-035).
-
-The Phase P1 review found that ``Agent`` decided "this file runs tools" from the CLAIM
-``requires.tools == "some"`` or from the binding ``agents.tool_executor`` alone, so a file (or a
-model-origin preset on the allow-list) that lists tools by NAME and binds an ungated runner ran a flagged
-tool with no grant. Three layers hold it: the agent refuses from the tool claim of the file and from the
-private primitive a ``call`` state names (``runs_tools``), the ungated runners fail closed themselves, and
-V7 refuses a model preset that rewrites its base's tool claim to ``"none"``.
-"""
+"""A flagged (``requires_approval``) tool never runs with no approval path."""
 
 from __future__ import annotations
 

@@ -1,16 +1,5 @@
 """Detach, the run event pair, the resumable run and ``Executable.resume`` (One Graph plan
-9ee64bbc, step 7; D-024, D-026).
-
-``API.detach`` lets go of a conversation without ending it: no end record, nothing written (no
-``stack/pop``, no ``turn/end``), the writer released, so another ``EventLog`` on the directory (or
-another process) takes the lock and ``API.resume`` folds the same stack the live API showed. A
-RESUMABLE FSM-body run (``GraphExecutable.arun`` with an event log in its context) writes
-``run/start`` after its start and is HELD from then on: a suspension on a log that stores values
-is ``running`` with its handle and the conversation is detached; every other way out writes
-``run/end`` and ends it. ``Executable.resume`` takes an open run back from its log (another
-``EventLog`` object, another process) and drives it to its next suspension or its end; the kinds
-that hold no continuation refuse it. Every row runs the real core with scripted doubles (no
-network, no model).
+9ee64bbc).
 """
 
 from __future__ import annotations
@@ -339,7 +328,7 @@ class TestTheRunPair:
         assert end is not None and (end["status"], end["reason"]) == ("failed", None)
 
 
-# ---- Executable.resume (plan 9ee64bbc step 7, D-026) ----------------------------------------
+# ---- Executable.resume ----------------------------------------
 
 
 def _suspend(

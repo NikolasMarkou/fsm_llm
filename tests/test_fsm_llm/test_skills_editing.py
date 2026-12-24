@@ -3,7 +3,7 @@
 Every refusal row asserts the code, a message that names no path, and a directory tree
 that is byte-identical afterwards (no temp file, no new folder). Every accepted save is
 followed by a ``load_skills`` that lists the skill (and the resource) with no error
-issue (plan f6945fe6, D-001, D-002, D-004, D-016). The roots are copies of
+issue. The roots are copies of
 ``tests/fixtures/knowledge/skills``; the fixture itself is never written. Control and
 bidi characters are built with ``chr``: this file stays pure ASCII.
 """
@@ -611,10 +611,7 @@ class TestSaveRefusals:
     def test_two_saves_with_one_digest_one_wins(
         self, root: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The digest check and the replace share one lock hold (D-004).
-
-        The stored read is slowed, so without the lock both saves read the old
-        digest before either writes and both succeed (the lock mutant fails here)."""
+        """The digest check and the replace share one lock hold."""
         got = read_skill_file(root, "pdf-tools", "reference.md")
         real = fileio._read_stored
 

@@ -1,11 +1,4 @@
-"""The extraction retry is seeded with the same-turn first-pass field values.
-
-Plan 2026-12-01T194323-0bcc06f1 step 15 (audit claim 10): ``extracted_so_far``
-was local to each ``_aexecute_field_extractions`` call, so the retry of a
-still-missing dependent field lost the value of the field it depends on, which
-the first pass had extracted in the same turn and not yet committed. The retry
-now starts from the field values of the turn.
-"""
+"""The extraction retry is seeded with the same-turn first-pass field values."""
 
 from __future__ import annotations
 
@@ -152,7 +145,8 @@ class TestRetrySeededWithTheTurnsFieldValues:
 class TestWhatASeededRetryMaySee:
     """Plan 0bcc06f1 step 15.1: probes of the seed (completion fix). PINS of the behaviour of
     HEAD unless a row says otherwise: a retry shows a field the values the same field's first
-    prompt could have shown."""
+    prompt could have shown.
+    """
 
     def test_a_seeded_secret_looking_value_never_enters_a_retry_prompt(self):
         secret = "sk-live-0123456789abcdefghijklmnop"

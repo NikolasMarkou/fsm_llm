@@ -1,11 +1,4 @@
-"""One namespace: a tool is a primitive target of the ``call`` kind (plan 31d45e86, step 6, D-003).
-
-A ``ToolRegistry`` stays the store of primitives. ``ExecutableRegistry.mount_tools`` mounts it by
-id as a lazy overlay of ``ToolExecutable`` objects (kind ``primitive``), and ``API(tools=)``,
-``FSMManager(tools=)``, ``MessagePipeline(tools=)`` and ``RunContext(tools=)`` make the same tools
-resolvable by a ``call`` state (``resolve_primitive``; running a primitive comes with the call
-form, step 7). Offline: the real core and the public test doubles, no model, no network.
-"""
+"""One namespace: a tool is a primitive target of the ``call`` kind."""
 
 from __future__ import annotations
 
