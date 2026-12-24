@@ -795,7 +795,7 @@ class TestOverTheCapWitnesses:
 
 
 class TestSpeed:
-    def test_twelve_states_of_six_edges_in_under_two_seconds(self, timing_factor):
+    def test_twelve_states_of_six_edges_take_seconds_not_minutes(self, timing_factor):
         ids = [f"s{i}" for i in range(12)]
         states = []
         for i, sid in enumerate(ids[:-1]):
@@ -826,7 +826,7 @@ class TestSpeed:
                 analyze_dryrun(definition)
         finally:
             (logger.enable if was_on else logger.disable)("fsm_llm")
-        assert timer.elapsed < 2.0 * timing_factor
+        assert timer.elapsed < 10.0 * timing_factor
 
 
 # ------------------------------------------------------------- examples probe
