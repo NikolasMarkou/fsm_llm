@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from fsm_llm.core.definitions.executable import ENVELOPE_1X_REFUSAL, adapter_label
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.executable_library import list_executables, load_executable_doc
 from fsm_llm.core.fsm_library import (
     MAX_FSM_BYTES,
@@ -50,10 +50,6 @@ _REASON_CHARS = 300
 # the envelope labels a design session may edit, as the session's kind
 _EXECUTABLE_KINDS = {"fsm": "workflow", "pattern": "agent"}
 _NOT_FOUND = "not_found"
-_OLD_WORKFLOW = (
-    "that is a workflow of the removed form: convert it with "
-    "fsm-llm-validate --upgrade of llm-fsm 0.16"
-)
 
 
 def _executable_kind(document: dict[str, Any]) -> str | None:
@@ -168,9 +164,7 @@ def find_saved(root: str | Path, name: str, kind: str | None = None) -> SavedDoc
                 problems.append(
                     (
                         "invalid",
-                        _OLD_WORKFLOW
-                        if adapter_label(document) == "workflow"
-                        else "that executable is not a workflow or an agent; "
+                        "that executable is not a workflow or an agent; "
                         "a design session edits an FSM, a workflow or an agent",
                     )
                 )
@@ -289,14 +283,10 @@ class LibraryMixin(_SessionSurface):
     @staticmethod
     def _verdict(check: DraftCheck) -> str:
         state = "valid" if check.is_valid else "not valid"
-        lines = [
+        return (
             f"The check says it is {state}: {count(len(check.errors), 'error')}, "
             f"{count(len(check.warnings), 'warning')}."
-        ]
-        # a 1.x artifact: the line that names the command is said at once, not only by /check
-        old = plain(ENVELOPE_1X_REFUSAL)
-        lines += [old for f in check.errors if f.message == old]
-        return "\n".join(lines)
+        )
 
     # ------------------------------------------------------------------ the picker
 

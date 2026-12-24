@@ -99,15 +99,8 @@ def _task_reply(task: str) -> str:
 # --------------------------------------------------------------------------- (b) edit after load
 
 
-def _put_1x(root: Path, name: str, kind: str) -> None:
-    """The fixture *name* as a 1.x document: a ``kind`` and no ``schema_version``."""
-    old = {**_doc(name), "kind": kind}
-    del old["schema_version"]
-    _put(root, "executables", name, old)
-
-
-class TestA1xArtifact:
-    def test_a_workflow_of_the_removed_form_is_refused_with_the_command(self, tmp_path):
+class TestAnOlderDocument:
+    def test_a_workflow_of_the_removed_form_is_refused(self, tmp_path):
         old = {**_doc("wf"), "body": {"initial_step_id": "a", "steps": {}}}
         _put(tmp_path, "executables", "old", old)
         session, llm = _open(tmp_path)
@@ -115,24 +108,16 @@ class TestA1xArtifact:
         reply = session.load("old")
 
         assert reply.kind is ReplyKind.REFUSED
-        assert "fsm-llm-validate --upgrade of llm-fsm 0.16" in reply.text
+        assert "not a workflow or an agent" in reply.text
         assert _sent(llm) == 0
 
-    @pytest.mark.parametrize(("name", "kind"), [("agent", "pattern")])
-    def test_the_command_is_said_when_it_is_loaded_and_when_it_is_resumed(
-        self, tmp_path, name, kind
-    ):
-        _put_1x(tmp_path, name, kind)
+    def test_a_document_of_the_1x_form_opens_and_is_not_valid(self, tmp_path):
+        old = {**_doc("agent"), "kind": "pattern"}
+        del old["schema_version"]
+        _put(tmp_path, "executables", "agent", old)
         session, llm = _open(tmp_path)
 
-        loaded = session.load(name)
-        session.save_session("kept")
-        resumed = _open(tmp_path)[0].resume("kept")
-
-        for reply in (loaded, resumed):
-            assert "not valid: 1 error" in reply.text
-            assert "1.x executable document" in reply.text
-            assert "fsm-llm-validate --upgrade" in reply.text
+        assert "not valid: 1 error" in session.load("agent").text
         assert _sent(llm) == 0
 
 
