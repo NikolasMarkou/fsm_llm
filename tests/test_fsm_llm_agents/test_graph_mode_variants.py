@@ -372,7 +372,7 @@ class TestTheClassificationVariant:
 
 class TestWhatGraphModeRefuses:
     def test_evaluation_fn_is_refused_by_name(self):
-        with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
+        with pytest.raises(TypeError, match=r"unexpected keyword.*evaluation_fn"):
             Agent(
                 runs._document(runs.graph_doc("reflexion")),
                 runs._tools(),
@@ -393,7 +393,7 @@ class TestWhatGraphModeRefuses:
 
     def test_reflexion_agent_refuses_evaluation_fn_by_name(self):
         """D-002: ``reflexion agent(evaluation_fn=)`` is removed for good (a graph holds no callable)."""
-        with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
+        with pytest.raises(TypeError, match=r"unexpected keyword.*evaluation_fn"):
             Agent(
                 "reflexion",
                 runs._tools(),

@@ -20,11 +20,8 @@
   "capabilities": [],
   "lifecycle": "builtin",
   "variables": [
-    "make_instructions",
-    "revise_instructions",
-    "feedback_instructions",
-    "score_instructions",
-    "verdict_instructions"
+    "maker_instructions",
+    "checker_instructions"
   ],
   "body": {
     "fsm": {
@@ -46,7 +43,7 @@
               {
                 "field_name": "draft_output",
                 "field_type": "any",
-                "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations' values in the 'Already extracted:' context. {{make_instructions}}",
+                "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your complete draft for the task. Give the full deliverable itself, with no commentary before or after it. Maker instructions: {{maker_instructions}}",
                 "context_keys": [
                   "task",
                   "observations"
@@ -74,7 +71,7 @@
               {
                 "field_name": "checker_feedback",
                 "field_type": "str",
-                "extraction_instructions": "Extract the 'checker_feedback' field (str) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{feedback_instructions}}",
+                "extraction_instructions": "Extract the 'checker_feedback' field (str) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your review of the draft_output value as the checker: what is good and each specific issue to fix. Evaluation criteria: {{checker_instructions}}",
                 "context_keys": [
                   "task",
                   "observations",
@@ -86,7 +83,7 @@
               {
                 "field_name": "quality_score",
                 "field_type": "float",
-                "extraction_instructions": "Extract the 'quality_score' field (float) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{score_instructions}}",
+                "extraction_instructions": "Extract the 'quality_score' field (float) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. Your rating of the draft_output value against the criteria, a number from 0.0 (unusable) to 1.0 (meets every criterion). Evaluation criteria: {{checker_instructions}}",
                 "context_keys": [
                   "task",
                   "observations",
@@ -98,7 +95,7 @@
               {
                 "field_name": "checker_passed",
                 "field_type": "bool",
-                "extraction_instructions": "Extract the 'checker_passed' field (bool) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. {{verdict_instructions}}",
+                "extraction_instructions": "Extract the 'checker_passed' field (bool) from the task and the 'task', 'observations', 'draft_output', 'previous_draft' values in the 'Already extracted:' context. true if the draft_output value meets the criteria, false if it needs revision. Evaluation criteria: {{checker_instructions}}",
                 "context_keys": [
                   "task",
                   "observations",
@@ -260,7 +257,7 @@
               {
                 "field_name": "draft_output",
                 "field_type": "any",
-                "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations', 'previous_draft', 'checker_feedback' values in the 'Already extracted:' context. {{revise_instructions}}",
+                "extraction_instructions": "Extract the 'draft_output' field (any) from the task and the 'task', 'observations', 'previous_draft', 'checker_feedback' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your complete revised draft for the task: rewrite previous_draft so that it fixes every point of checker_feedback (the whole draft, not only the changes). Give the full deliverable itself, with no commentary before or after it. Maker instructions: {{maker_instructions}}",
                 "context_keys": [
                   "task",
                   "observations",

@@ -62,9 +62,6 @@ MISPLACED_AGENT_KWARGS: frozenset[str] = frozenset(
 )
 
 
-CONFIG_OWNED_KWARGS: frozenset[str] = frozenset({"model", "temperature", "max_tokens"})
-
-
 class ReasoningIntegrationKeys:
     """The names of the reasoning-agent integration."""
 

@@ -8,19 +8,19 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 - Here: the pattern and team documents, the `Agent` facade and `create_agent`, the private primitives a `call` or `parallel` state of a pattern applies, tool and memory adapters (MCP, A2A over HTTP, semantic and working memory, a Python tool loader), and the patterns served as executables of kind `pattern`.
 - Not here: the engine and its run loop (`fsm_llm.engine`), `ToolRegistry` and `@tool` (`fsm_llm.tools`), `HumanInTheLoop` and the approval vocabulary (`fsm_llm.policy`), the approval gate and the grant (`engine/api/primitive_approval.py`), the OKF and Agent Skills formats and their agent tools (the distributions `llm-fsm-okf` and `llm-fsm-skills`, which import this package), the meta-builder (`fsm_llm.meta`).
 - Imported by name (`from fsm_llm.agents import create_agent`); `import fsm_llm` never loads it. It adds no dependency of its own: `mcp.py` needs the extra `mcp`, `RemoteAgentTool` needs `a2a` (httpx), `AgentServer` needs fastapi and uvicorn.
-- No console script. `python -m fsm_llm.agents` only prints information (`--info`, `--version`).
+- No console script.
 
 ## Layout
 
 | Path | Holds |
 | --- | --- |
 | `__init__.py`, `agent.py` | The facade. `create_agent(pattern, tools, *, registry, **settings)` and `Agent` (`run`, `arun`, `parsed`, `as_executable`). `Agent._prepare_run` is the one builder of a run and of a frame. `__init__.py` registers the lazy `agents` executable source and the `pattern` executable kind and loads no pattern file |
-| `agent_context.py`, `agent_hitl.py`, `agent_verdict.py`, `outcome.py` | The mixins of `Agent`: interface, run context and seed; the HITL predicate and the two refusals; the finish seam (answer, status, outputs, detail); the one success rule `OutcomeMixin._run_outcome` |
-| `settings.py`, `definitions.py`, `exceptions.py`, `run_guards.py`, `recording.py`, `prompts.py` | `AgentSettings` (behind `Agent.config`, not exported); `ChainStep`, `EvaluationResult` and the setting rules shared with `fsm_llm.meta`; `BudgetExhaustedError`, `AgentTimeoutError`; `RunScope` and the holder that carries a stop out of a sub-run; how a tool step is written down; instruction builders |
+| `agent_context.py`, `agent_hitl.py`, `agent_verdict.py`, `outcome.py` | The mixins of `Agent`: interface, run context and seed; the HITL predicate and the two refusals; the finish seam (answer, status, outputs, detail); the one success rule `outcome.run_outcome` |
+| `settings.py`, `definitions.py`, `exceptions.py`, `run_guards.py`, `recording.py`, `prompts.py` | `AgentSettings` (behind `Agent.config`, not exported); `ChainStep`, `EvaluationResult` and the setting rules shared with `fsm_llm.meta`; `BudgetExhaustedError`, `AgentTimeoutError`; `RunScope` and the holder that carries a stop out of a sub-run; how a tool step is written down; the tool texts a document's variables take |
 | `patterns/*.json` | Pattern documents (data only): graph templates `react`, `parallel_react`, `rewoo`, `plan_execute`, `orchestrator`, `adapt`, `self_consistency`, `debate`, `maker_checker`, `evaluator_optimizer`, `prompt_chain`, `native_fc`, `swarm`, and presets that extend `react` (`reflexion`, `verified_react`, `auto_memory`, `code-review`, `summarize`, `data-extraction`) |
 | `pattern_files.py` | The loader of `patterns/`: `PATTERN_ORDER` (the only id list), `load_document`, `load_envelope` (checked, presets flattened, cached and shared: do not mutate) |
 | `pattern_specs.py`, `pattern_inputs.py`, `pattern_graph.py`, `pattern_tools.py`, `pattern_judges.py`, `pattern_chain.py`, `swarm_steps.py` | From a document to one run: the Python-side facts of a pattern (`spec_of`: keywords, `run_outputs`); options, variants and text variables (`pattern_fsm`); the `API` keywords, step ceiling and upkeep of a graph run; the `tools` option of a template; non-standard answer rules (`RULES`); chain step texts; the members of a swarm |
-| `fsm_definitions/` | Code beside three documents: text variables of `debate` and `maker_checker`, the system message, seed and step ceiling of `native_fc`, the typed-field helper `loop_field_context_keys`. The rules of those JSON files are comments here, because JSON holds none |
+| `fsm_definitions/` | Code beside two documents: text variables of `debate`, the system message, seed and step ceiling of `native_fc`, the typed-field helper `loop_field_context_keys`. The rules of those JSON files are comments here, because JSON holds none |
 | `pattern_primitives.py`, `pattern_primitive_records.py` | The table of private primitives and `primitive_registry`: a new registry of one run's own `API`, which no model picks from. `applied_primitives`, `step_primitives`, `runs_tools`, `with_private_steps_unasked` |
 | `rewoo_plan.py`, `plan_execute_steps.py`, `parallel_react_steps.py`, `orchestrator_workers.py`, `adapt_subtasks.py`, `self_consistency_steps.py`, `native_fc_turns.py`, `auto_memory_steps.py`, `verify_steps.py`, `debate_position.py` | The bodies of the primitives a `call` or `parallel` state applies, one module per pattern or variant |
 | `host_tools.py`, `aggregation.py`, `reasoning_tool.py` | Tools a document applies by name: the evaluator of `evaluator_optimizer` and the gates of `prompt_chain` (a registry of their own); `agents_vote` and `agents_rank` for the `aggregate` of a `parallel` state; the `reason` tool of `reasoning_react`, which runs the executable `reasoning.solve` by name |
@@ -49,7 +49,7 @@ Caller input and untrusted text:
 - Never fold a pattern's keys into `RUN_OUTPUT_KEYS`, and never add the whole internal-prefix family to it. `final_answer` stays in it and is never an answer source.
 - A remote peer's reply is data: `RemoteAgentTool` keeps a peer's `stop_reason` as text and never parses it into `StopReason`. `AgentServer` compares its API key only through `security.api_key_matches`.
 - `PythonToolLoader` executes the files it loads. Load from trusted folders only.
-- `prompts.py` interpolates personas and maker and checker instructions unsanitized: that text is the developer's, never live end-user input.
+- The personas of `debate`, the instructions of `maker_checker` and the texts of a chain step go into prompts unsanitized: that text is the developer's, never live end-user input.
 - Tool input shown in a trace, an observation or a log is the `redact_secret_entries` copy; the tool gets the real value.
 
 Structure:
@@ -63,6 +63,7 @@ Structure:
 - The locks of the registries and the memory store are non-reentrant: do not switch one to `RLock`. File writes go through `fileio.atomic_write`.
 
 Documents:
+- The prompt text of a pattern is in its file, never in Python: a variable carries only what a run knows (its tools, its task, a persona).
 - A pattern file is canonical bytes: `json.dumps(doc, indent=2, ensure_ascii=True)` plus one final newline. `PATTERN_ORDER` equals the file stems on disk.
 - Variant patches address array items by index. Reordering the fields or the transitions of a state retargets them silently: check every variant of the file after a reorder.
 - `react.json` writes its loop edges once through a one-item `$each`. Do not read `body.fsm["states"]` of the file or move the edges into options.
@@ -72,11 +73,11 @@ Documents:
 - Flags are compared with `===`; a loop state keeps an unconditional lowest-priority fallback edge; a state that extracts and says nothing keeps empty `response_instructions` in its `conversation`, and one that only binds and routes has no form.
 
 Outcome and wire strings:
-- Success is computed in one place, `OutcomeMixin._run_outcome` (plus the `pattern_judges.RULES` overrides). A forced stop ships its answer with a status that is not `ok`; `truncated` is never a success.
+- Success is computed in one place, `outcome.run_outcome` (plus the `pattern_judges.RULES` overrides). A forced stop ships its answer with a status that is not `ok`; `truncated` is never a success.
 - A spent budget, a timeout and a cancel are values (`aborted/budget_spent`, `aborted/cancelled`), never exceptions out of `Agent.run`.
 - `StopReason` values, context-key values and state ids are wire strings: never rename one with an identifier. A new `StopReason` needs a row in `_STOP_REASON_CODES` of `core/codes.py`, and an entry in `FORCED_STOP_REASONS` when it is a forced stop. Write `.value` in messages.
 - `forced_stop_reason` stays a public key: `API.get_data` drops internal keys, and a forced pass would then read as success.
-- A value shared with `fsm_llm.tools.constants` or `fsm_llm.policy.constants` is assigned from the lower class (`MirroredConstants`), never typed again.
+- A value shared with `fsm_llm.tools.constants` is inherited from the class there, never typed again.
 - Text variables, prompts and options change the request bytes that the goldens pin. Do not regenerate a golden to make a failure go away: a difference means the pattern now sends something else.
 
 ## Failure modes
@@ -94,5 +95,5 @@ Outcome and wire strings:
 - `.venv/bin/python -m pytest tests/test_fsm_llm_agents/`, then `make lint-imports` after an import change and `make api-snapshot` after a change of `__all__`.
 - Request bytes: `test_pattern_request_bytes.py` (`tests/fixtures/executables/pattern_request_bytes.json`), `test_graph_pattern_bytes.py` (`pattern_graph_request_bytes.json`, `graph_mode_expected.json`), `test_native_fc_golden.py` (`tests/test_fsm_llm_agents/fixtures/native_fc_golden_requests.json`).
 - Documents: `test_pattern_files.py`, `test_pattern_shapes.py` (the shape rules, each proven able to fail), `test_shipped_pattern_findings.py` (`tests/test_fsm_llm_agents/fixtures/shipped_pattern_findings.json`), `test_builtin_pin.py` (`tests/fixtures/executables/builtin_pin.json`), `test_agent_preview_golden.py` (`tests/fixtures/agent_preview_golden.json`).
-- Trust boundary: `test_hitl_security.py`, `test_trust_boundary.py`, `test_secret_hygiene.py`. Wire strings: `test_stop_reason.py`, `test_constants.py`, `test_constants_mirror.py`, `test_public_api.py`.
+- Trust boundary: `test_hitl_security.py`, `test_trust_boundary.py`, `test_secret_hygiene.py`. Wire strings: `test_stop_reason.py`, `test_constants.py`, `test_public_api.py`.
 - A test patch aims at the module that performs the lookup (`fsm_llm.agents.agent_context.API`), never at the package.

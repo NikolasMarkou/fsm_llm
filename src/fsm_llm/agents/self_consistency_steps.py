@@ -18,7 +18,6 @@ from fsm_llm.agents.constants import (
     SelfConsistencyStates,
 )
 from fsm_llm.agents.exceptions import AgentTimeoutError
-from fsm_llm.agents.prompts import build_generate_response_instructions
 from fsm_llm.agents.run_guards import RunEndingErrorHolder
 from fsm_llm.constants import CONTEXT_KEY_RESPONSE_TEMPERATURE
 from fsm_llm.core.definitions import AgentError
@@ -44,7 +43,12 @@ SAMPLE_FSM: dict[str, Any] = {
             "conversation": {
                 "purpose": "Produce a direct, complete answer to the task",
                 "extraction_instructions": "",
-                "response_instructions": build_generate_response_instructions(),
+                # the closing line is what `vote_key` reads
+                "response_instructions": (
+                    "Reply in two parts: first your reasoning in one or two sentences, "
+                    "then a last line that is exactly 'Answer: <your answer>', stating "
+                    "only the answer. Always include that last line."
+                ),
             },
             "transitions": [],
         }

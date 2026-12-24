@@ -8,13 +8,6 @@ from __future__ import annotations
 # Each class names every state of its pattern's FSM; never write a state id as a string literal in a builder (a rename leaves a reader of the old id).
 
 
-class MakerCheckerStates:
-    """States in the Maker-Checker agent FSM."""
-
-    MAKE = "make"
-    REVISE = "revise"
-
-
 class PromptChainStates:
     """States in the Prompt Chaining agent FSM (dynamic)."""
 

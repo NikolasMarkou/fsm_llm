@@ -431,15 +431,15 @@ class TestHybridLoopBound:
 
 # The keys the five looped hybrid states extract (required_context_keys).
 _HYBRID_BODY_KEYS = (
-    ContextKeys.PROBLEM_ASPECTS,
-    ContextKeys.REASONING_MAP,
-    ContextKeys.ANALYTICAL_BREAKDOWN,
-    ContextKeys.COMPONENT_RELATIONSHIPS,
-    ContextKeys.LOGICAL_CONCLUSIONS,
-    ContextKeys.REASONING_CHAIN,
-    ContextKeys.CREATIVE_INSIGHTS,
-    ContextKeys.NOVEL_APPROACHES,
-    ContextKeys.EVALUATION_RESULTS,
+    "problem_aspects",
+    "reasoning_map",
+    "analytical_breakdown",
+    "component_relationships",
+    "logical_conclusions",
+    "reasoning_chain",
+    "creative_insights",
+    "novel_approaches",
+    "evaluation_results",
 )
 
 
@@ -447,7 +447,7 @@ class TestHybridRefinementReExtracts:
     """The hybrid back edge re-runs the body extractions (F-RS-01)."""
 
     def _solve(self):
-        llm = _ClaimingLLM(_HYBRID_SCRIPT, claims={ContextKeys.NEEDS_REFINEMENT: True})
+        llm = _ClaimingLLM(_HYBRID_SCRIPT, claims={"needs_refinement": True})
         _solution, trace_info = _engine(llm).solve_problem(
             _PROBLEM,
             {ContextKeys.PREFERRED_REASONING_TYPE: ReasoningType.HYBRID.value},
@@ -651,8 +651,8 @@ class TestAMissingStrategy:
         assert record["target"] == "reasoning.deductive"
         assert solution == _VALID_SCRIPT["final_solution"]
         # the analytical strategy (the fallback id) did not stand in
-        assert ContextKeys.INTEGRATED_ANALYSIS not in context
-        assert ContextKeys.DEDUCTIVE_CONCLUSION not in context
+        assert "integrated_analysis" not in context
+        assert "deductive_conclusion" not in context
         assert engine.idle()
 
     def test_a_strategy_the_registry_never_held_is_no_target_and_the_fallback_runs(

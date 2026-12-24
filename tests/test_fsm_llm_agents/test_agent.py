@@ -220,7 +220,7 @@ class TestReflexionAndRewooConstruction:
             Agent("rewoo", _registry([]), llm_interface=ScriptedModel(), num_rounds=2)  # type: ignore[call-arg]
 
     def test_the_removed_evaluation_fn_of_reflexion_is_refused_by_name(self) -> None:
-        with pytest.raises(AgentError, match="evaluation_fn"):
+        with pytest.raises(TypeError, match="evaluation_fn"):
             Agent(
                 "reflexion",
                 _registry([]),

@@ -1,6 +1,6 @@
 """The answer and verdict rules some patterns add to the standard outcome.
 
-The standard rule is ``agents.outcome.OutcomeMixin``. A pattern whose answer is not
+The standard rules are the functions of ``agents.outcome``. A pattern whose answer is not
 "the first answer key with text, else the last reply" says so here, once, in
 ``RULES``, and ``AgentVerdict`` reads it by the ``judge`` of the pattern's spec.
 """
@@ -18,7 +18,12 @@ from fsm_llm.agents.constants import (
     NativeFCContextKeys,
     StopReason,
 )
-from fsm_llm.agents.outcome import OutcomeMixin, RunTrace
+from fsm_llm.agents.outcome import (
+    RunTrace,
+    forced_stop_reason,
+    run_outcome,
+    standard_answer,
+)
 from fsm_llm.agents.recording import artifact_text
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
 from fsm_llm.core.definitions.results import llm_reply
@@ -43,17 +48,13 @@ __all__ = [
 #: result's context never shows it.
 COMBINE_SHIPPED = "_adapt_combine_shipped"
 
-_Base = Callable[..., str]
 
-
-def chain_answer(
-    base: _Base, final_context: dict[str, Any], responses: list[str]
-) -> str:
-    """The last chain step result, else the standard rule *base*."""
+def chain_answer(final_context: dict[str, Any], responses: list[str]) -> str:
+    """The last chain step result, else the standard rule."""
     # Any non-empty last result or reply is the answer: never re-add a minimum length (it dropped "Paris"/"42" and shipped the failure sentence as success).
     chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
     last = artifact_text(chain_results[-1]).strip() if chain_results else ""
-    return last or base(final_context, responses)
+    return last or standard_answer(final_context, responses)
 
 
 def chain_source_keys(final_context: dict[str, Any]) -> list[str] | None:
@@ -114,7 +115,7 @@ def adapt_answer(final_context: dict[str, Any], responses: list[str]) -> str:
     entries = subtask_entries(final_context)
     if entries:
         # A decomposed run ships the non-empty COMBINE reply, not the joined parts; when COMBINE never ran the joined parts ship, never an envelope or an earlier reply.
-        if OutcomeMixin._forced_stop_reason(final_context) is not StopReason.ENDED:
+        if forced_stop_reason(final_context) is not StopReason.ENDED:
             if reply := last_reply(responses):
                 final_context[COMBINE_SHIPPED] = True
                 return reply
@@ -145,7 +146,7 @@ def adapt_cut_off_applies(final_context: dict[str, Any]) -> bool:
 
 
 def adapt_source_keys(final_context: dict[str, Any]) -> list[str] | None:
-    """Where ``adapt_answer`` reads the run's answer (``_answer_source_keys``)."""
+    """Where ``adapt_answer`` reads the run's answer ."""
     if subtask_entries(final_context):
         # A decomposed run's answer is the COMBINE reply; the sub-runs flag their own cut-offs.
         return None
@@ -165,7 +166,7 @@ def adapt_outcome(
     as the answer only when it was judged a success.
     """
     entries = subtask_entries(final_context)
-    if entries and OutcomeMixin._forced_stop_reason(final_context) is None:
+    if entries and forced_stop_reason(final_context) is None:
         oks = [bool(entry.get("success")) for entry in entries]
         operator = normalize_operator(final_context.get(ContextKeys.OPERATOR))
         success = any(oks) if operator == "OR" else all(oks)
@@ -185,7 +186,7 @@ def adapt_outcome(
         if final_context.get(ContextKeys.ATTEMPT_SUCCEEDED)
         else None
     )
-    return OutcomeMixin._run_outcome(
+    return run_outcome(
         final_context, trace, attempt_keys, answer_cut_off=answer_cut_off
     )
 
@@ -225,9 +226,10 @@ _Context = dict[str, Any]
 
 
 class Rules(NamedTuple):
-    """The answer and success rules of one pattern; ``None`` is the rule of ``OutcomeMixin``."""
+    """The answer and success rules of one pattern; ``None`` is the standard rule."""
 
-    answer: Callable[[Callable[..., str], _Context, list[str]], str] | None = None
+    answer: Callable[[_Context, list[str]], str] | None = None
+    #: called on the final context before the trace is read from it
     clean: Callable[[_Context], None] | None = None
     source_keys: Callable[[_Context], list[str] | None] | None = None
     cut_off_applies: Callable[[_Context], bool] | None = None
@@ -239,12 +241,12 @@ RULES: Mapping[str, Rules] = {
     "": Rules(),
     "prompt_chain": Rules(answer=chain_answer, source_keys=chain_source_keys),
     "adapt": Rules(
-        answer=lambda _, context, replies: adapt_answer(context, replies),
+        answer=adapt_answer,
         source_keys=adapt_source_keys,
         cut_off_applies=adapt_cut_off_applies,
         outcome=adapt_outcome,
     ),
     "native_fc": Rules(
-        answer=lambda _, context, replies: native_answer(context), clean=native_clean
+        answer=lambda context, replies: native_answer(context), clean=native_clean
     ),
 }

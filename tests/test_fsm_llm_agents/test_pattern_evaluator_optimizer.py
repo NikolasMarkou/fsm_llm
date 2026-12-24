@@ -147,9 +147,7 @@ class TestTheEvaluatorIsANamedTool:
     """Plan 156336e1 step 5: the evaluator is a tool of the agent's registry that an option names."""
 
     def test_the_removed_evaluation_fn_keyword_is_refused_by_name(self):
-        with pytest.raises(
-            AgentError, match=r"takes no evaluation_fn.*evaluator='NAME'"
-        ):
+        with pytest.raises(TypeError, match=r"unexpected keyword.*evaluation_fn"):
             Agent(
                 "evaluator_optimizer",
                 evaluation_fn=_pass,

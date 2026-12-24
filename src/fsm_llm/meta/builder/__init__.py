@@ -6,7 +6,7 @@ Python keeps only what a document cannot express: the keyword hint written befor
 two primitives that write the build request and judge each build reply, the send counter and the
 canned texts.
 
-A patch aims at the module that performs the lookup (``fsm_llm.meta.builder.primitives.API``),
+A patch aims at the module that performs the lookup (``fsm_llm.meta.builder.agent.API``),
 never at this package.
 """
 

@@ -4,8 +4,7 @@ Step 85 of plan d454fd62 moved `ToolRegistry`, the tool models, the tool errors,
 `require_int_limit` and the helpers around them from `fsm_llm.agents` down into
 the layer package `fsm_llm.tools`. These tests pin what that move promised:
 
-- the agents constants classes keep every attribute they had, and each tool-layer
-  attribute is the SAME object (one source of value, `vars()` still lists it);
+- the agents constants classes extend the tool-layer ones and redefine nothing;
 - `fsm_llm.agents` re-exports the tool-layer objects, and the old module paths no
   longer define them (no shim);
 - an `except AgentError` still catches a tool error, `AgentError` lives in core;
@@ -28,20 +27,20 @@ from fsm_llm.core.definitions import AgentError
 from tests.test_fsm_llm_agents.support import _layer_probe_output
 
 SRC = Path(tools.__file__).resolve().parents[1]
-_ATTR_CLASSES = ("ContextKeys", "Defaults", "ErrorMessages", "LogMessages")
-
-
-def _public_attributes(cls: type) -> dict[str, object]:
-    return {k: v for k, v in vars(cls).items() if not k.startswith("__")}
 
 
 class TestConstantsKeepOneSource:
-    def test_the_agents_class_is_its_own_class_not_a_subclass(self, subtests) -> None:
-        for name in _ATTR_CLASSES:
+    def test_the_agents_class_redefines_no_tool_constant(self, subtests) -> None:
+        for name in ("ContextKeys", "Defaults"):
             with subtests.test(name=name):
-                agents_cls = getattr(agents_constants, name)
-                assert agents_cls is not getattr(tool_constants, name)
-                assert agents_cls.__bases__ == (object,)
+                lower, own = (
+                    {k for k in vars(cls) if k.isupper()}
+                    for cls in (
+                        getattr(tool_constants, name),
+                        getattr(agents_constants, name),
+                    )
+                )
+                assert lower and not lower & own
 
 
 class TestTheAgentsFacadeReexports:

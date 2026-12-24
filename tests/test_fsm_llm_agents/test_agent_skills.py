@@ -216,8 +216,7 @@ class TestReplyBudget:
         registry = _registry(tmp_path)
         label = SKILL_UNTRUSTED_LABEL
         head = "\n".join([label, "skill: s", "files under 'd' (2)", "", ""])
-        monkeypatch.setattr(Defaults, "MAX_OBSERVATION_LENGTH", 0)
-        assert ToolDefaults.MAX_OBSERVATION_LENGTH == 0  # one configuration (D-045)
+        monkeypatch.setattr(ToolDefaults, "MAX_OBSERVATION_LENGTH", 0)
         monkeypatch.setattr(untrusted_reply, "_MIN_BUDGET", len(head) + 10)
         # One character of the listing and the whole footer, never a negative slice.
         reply = _run(registry, "skill_read", name="s", path="d")

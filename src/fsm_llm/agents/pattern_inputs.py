@@ -8,7 +8,6 @@ which are the agent's own and which a caller may not give.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from functools import partial
 from typing import Any, cast
 
 from fsm_llm.agents.auto_memory_steps import (
@@ -36,11 +35,10 @@ from fsm_llm.agents.pattern_specs import (
 )
 from fsm_llm.agents.pattern_tools import tool_options, tool_targets
 from fsm_llm.agents.prompts import (
-    build_execute_step_instructions,
-    build_parallel_think_instructions,
-    build_plan_steps_instructions,
-    build_rewoo_plan_field_instructions,
     build_think_extraction_instructions,
+    no_tool_rule,
+    tool_list,
+    tool_section,
 )
 from fsm_llm.agents.self_consistency_steps import sample_temperatures
 from fsm_llm.agents.tools import has_tools
@@ -110,18 +108,15 @@ REFLECT_VARIANT = "reflect"
 #: The variant a run with no tools (``None`` or an empty registry) selects when the file declares it.
 TOOLLESS_VARIANT = "without_tools"
 
-#: The text variables built from the run's tools (the tool section of a prompt), by variable name,
-#: in the order the builders called them.
+#: The text variables built from the run's tools and task, by variable name.
 _TOOL_TEXTS: dict[str, Callable[..., str]] = {
     "think_instructions": build_think_extraction_instructions,
-    "batch_instructions": build_parallel_think_instructions,
-    "plan_instructions": build_rewoo_plan_field_instructions,
-    "step_instructions": build_execute_step_instructions,
-    "step_result_instructions": partial(
-        build_execute_step_instructions, step_result=True
-    ),
-    "plan_steps_instructions": build_plan_steps_instructions,
-    "replan_steps_instructions": partial(build_plan_steps_instructions, replan=True),
+    "tool_list": tool_list,
+    "tool_section": tool_section,
+    "no_tool_rule": no_tool_rule,
+    # the whole registry, also of a semantic one
+    "tool_catalogue": lambda tools, task_description: tools.to_prompt_description(),
+    "task_description": lambda tools, task_description: task_description,
 }
 _KEYS_TEXT = "context_names"
 #: The variables of a pattern file that an ``Agent`` fills for any pattern. The others are built by
@@ -218,7 +213,7 @@ def pattern_keywords(
     properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
     allowed = (*spec.keywords, *file_callables(envelope), *memory_keywords(envelope))
-    # a removed keyword that a plain `**` could swallow is refused by name, never dropped; so is an option of the base the pattern does not take, also when a preset turns it on
+    # an option of the base the pattern does not take is refused by name, also when a preset turns it on
     for name, refusal in spec.refused.items():
         if name in keywords or name in given or envelope.body.options.get(name):
             raise AgentError(refusal)

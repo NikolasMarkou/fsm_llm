@@ -17,7 +17,7 @@ from fsm_llm.agents.constants import (
     ToolRunStatus,
 )
 from fsm_llm.agents.outcome import forced_stop_skip
-from fsm_llm.agents.recording import call_label, record_tool_step, with_feedback
+from fsm_llm.agents.recording import call_label, record_tool_step
 from fsm_llm.agents.tools import (
     normalize_tool_input,
     refuse_flagged_tools,
@@ -182,7 +182,7 @@ class StepTools:
         unknown = bool(tool_name) and tool_name != ContextKeys.NO_TOOL
         unknown = unknown and str(tool_name) not in self.registry
         if not tool_name or tool_name == ContextKeys.NO_TOOL or unknown:
-            return self._no_tool(context, tool_name if unknown else None)
+            return self._no_tool(tool_name if unknown else None)
 
         # The input is recovered ONCE and the log, the trace and the run use this call.
         tool_input = tool_call_from_context(context, self.registry).parameters
@@ -225,24 +225,10 @@ class StepTools:
             ContextKeys.SHOULD_TERMINATE: None,
         }
 
-    def _no_tool(self, context: dict[str, Any], unknown: Any) -> dict[str, Any]:
+    def _no_tool(self, unknown: Any) -> dict[str, Any]:
         """The updates of a step that selected no tool, or the unknown tool *unknown*."""
-        # Clear the selection as the real-tool path does: core re-extracts a
-        # key only while it is unset, so a kept name blocks every later tool.
-        clear = {ContextKeys.TOOL_NAME: None, ContextKeys.TOOL_INPUT: None}
         miss = f"Unknown tool '{unknown}'. " if unknown else ""
         names = ", ".join(t.name for t in self.registry.list_tools())
-        # Block premature termination: a step must use a tool
-        if context.get(ContextKeys.SHOULD_TERMINATE):
-            return with_feedback(
-                f"{miss}You must use at least one tool before concluding. "
-                f"Available: {names}",
-                {
-                    ContextKeys.TOOL_STATUS: ToolRunStatus.REJECTED,
-                    **clear,
-                    ContextKeys.SHOULD_TERMINATE: False,
-                },
-            )
         self._consecutive_no_tool += 1
         # Stall detection: force terminate after 3 consecutive no-tool cycles
         if self._consecutive_no_tool >= 3:
@@ -261,16 +247,19 @@ class StepTools:
                 ContextKeys.MAX_ITERATIONS_REACHED: True,
                 ContextKeys.FORCED_STOP_REASON: StopReason.STALLED.value,
             }
-        return with_feedback(
-            f"{miss}WARNING: No tool was called but the task is not complete. "
-            f"You must select a tool from: {names}. "
-            "Do not answer from memory \u2014 use a tool to gather information.",
-            {
-                ContextKeys.TOOL_STATUS: ToolRunStatus.SKIPPED,
-                **clear,
-                ContextKeys.SHOULD_TERMINATE: None,
-            },
-        )
+        # Clear the selection as the real-tool path does: core re-extracts a
+        # key only while it is unset, so a kept name blocks every later tool.
+        return {
+            ContextKeys.AGENT_FEEDBACK: (
+                f"{miss}WARNING: No tool was called but the task is not complete. "
+                f"You must select a tool from: {names}. "
+                "Do not answer from memory \u2014 use a tool to gather information."
+            ),
+            ContextKeys.TOOL_STATUS: ToolRunStatus.SKIPPED,
+            ContextKeys.TOOL_NAME: None,
+            ContextKeys.TOOL_INPUT: None,
+            ContextKeys.SHOULD_TERMINATE: None,
+        }
 
 
 def _applied(context: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:

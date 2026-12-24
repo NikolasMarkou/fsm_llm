@@ -203,10 +203,11 @@ class TestMCPRegisterNameCollision:
     def test_no_collision_emits_no_warning_and_empty_skipped(self):
         import warnings
 
-        from fsm_llm.agents.mcp import MCPToolProvider
-        from fsm_llm.tools import ToolRegistry
+        from fsm_llm.tools import ToolDefinition, ToolRegistry
 
-        provider = self._provider(MCPToolProvider.create_mock_tool("a", "A"))
+        provider = self._provider(
+            ToolDefinition(name="a", description="A", execute_fn=lambda: "")
+        )
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             assert provider.register_tools(ToolRegistry()) == 1

@@ -22,7 +22,7 @@ Purpose: the meta-builder of FSM-LLM. A model writes a compact spec and code com
 | `prompts.py` | The one home of build-request text: the per-type schemas, `build_response_format`, `build_artifact_prompt`, `repair_turn`, `repair_message`, `WHEN_RULES`, `ROLE_RULES`, the review text |
 | `output.py` | `format_artifact_json`, `format_summary`, `save_artifact`, `build_report` (the `--json` object), `strict_failed` (the one rule behind `--strict`) |
 | `executable.py` | `MetaBuilderExecutable` (id `meta_builder`, code-backed) and `meta_build_tool`, a tool a `call` state can apply; it saves nothing |
-| `builder/` | `MetaBuilderAgent`: the shell `agent.py` over the mixins `session.py` (`start`, `send`), `runs.py` (`run`, `arun`, the engine run of one build and the record of a failed one), `results.py`, `primitives.py` (the `API` and the tools `meta_build_request` and `meta_build_judge`), `hints.py` (the build trigger and the driver-written turn context); `judge.py` (`judge_reply`, `repair_text`, `Verdict`), `assembly.py` (`assemble_reply`), `conditions.py` (`compile_when`), `roles.py` (`compile_role`), `specs.py` (reply models), `surface.py` (declarations for mypy only) |
+| `builder/` | `MetaBuilderAgent`: `agent.py` (`run`, `arun`, `start`, `send`, the results, the engine run of one build, the `API` and the tools `meta_build_request` and `meta_build_judge`), `hints.py` (`is_build_trigger`); `judge.py` (`judge_reply`, `repair_text`, `Verdict`), `assembly.py` (`assemble_reply`), `conditions.py` (`compile_when`), `roles.py` (`compile_role`), `specs.py` (reply models) |
 | `builders/` | Deterministic document writers, no model call and no file write. `fsm.py`: the private `_FsmDocument` a reply is assembled into, `check_context_key`, `check_role_name`. `executables.py`: `workflow_targets`, `agent_bases`, `compile_workflow`, `compile_agent`, `assemble_workflow`, `assemble_agent`, `check_document`, `answer_key`, `save_policy`, `Target`, `Draft` |
 
 ## Rules
@@ -46,7 +46,7 @@ The agent (`builder/`):
 - A build call that did not answer (an outage, spent seconds) is recorded by the driver as the `build` state's own record with `kind` `call_failed`; the document routes it. A reply already made is always judged.
 - Model output must never make the judge primitive raise, and a return of it is never `None`. Every refused item of a reply becomes an error line for the repair turn, never a silent drop.
 - `check_fsm` is the one verdict of an assembled FSM, and `judge_reply` and `repair_text` get the same `roles`. A warning never invalidates a build.
-- `builder/` imports neither `cli` nor `cli_support`; its mixins do not import `agent.py`; the two modules of `builders/` do not import each other (`.importlinter`).
+- `builder/` imports neither `cli` nor `cli_support`; its other modules do not import `agent.py`; the two modules of `builders/` do not import each other (`.importlinter`).
 
 Saving:
 - Nothing is written unasked. A build saves only with `--library DIR --name NAME` or `--output FILE`.
@@ -71,4 +71,4 @@ Saving:
 - Request bytes: `tests/fixtures/builder_prompt_bytes.json` holds a digest of every prompt, schema, response format, build request, assembled document and verdict of a fixed corpus (`builder_bytes_corpus.py`, `test_builder_prompt_bytes.py`) with roles off. Any change of `prompts.py`, of a primitive or of generated document text can move it: a difference means the builder now sends something else.
 - Recorded documents: `tests/fixtures/meta_builds/` holds built artifacts that the checker tests read.
 - `test_live_build.py` calls a real model and is skipped by default.
-- A test patch aims at the module that performs the lookup (`fsm_llm.meta.builder.primitives.API`), never at a package.
+- A test patch aims at the module that performs the lookup (`fsm_llm.meta.builder.agent.API`), never at a package.

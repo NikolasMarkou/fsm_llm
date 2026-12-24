@@ -221,7 +221,7 @@ class TestTheFsmOfARun:
         with pytest.raises(AgentError, match="without_tools"):
             Agent(pf.load_envelope("plan_execute"), options={"without_tools": False})
 
-    def test_a_semantic_registry_is_asked_once_per_prompt_with_the_task(self):
+    def test_a_semantic_registry_is_asked_once_with_the_task(self):
         class Sem(ToolRegistry):
             def __init__(self) -> None:
                 super().__init__()
@@ -242,8 +242,9 @@ class TestTheFsmOfARun:
             pf.load_envelope("plan_execute"), tools=sem, task_description="the task"
         )
 
-        assert sem.asked == [("describe", "the task"), ("retrieve", "the task")] * 4
-        assert "Relevant for the task" in str(fsm)
+        # one variable holds the tool list of the five prompts
+        assert sem.asked == [("describe", "the task"), ("retrieve", "the task")]
+        assert str(fsm).count("Relevant for the task") == 5
 
 
 class TestTheRunsOfTheHandlerAgent:

@@ -7,8 +7,11 @@ answer and success rules a pattern's ``PatternSpec`` names in
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
+
+from pydantic import BaseModel
 
 from fsm_llm import API
 from fsm_llm.agents.constants import (
@@ -17,24 +20,35 @@ from fsm_llm.agents.constants import (
     ErrorMessages,
     StopReason,
 )
-from fsm_llm.agents.outcome import OutcomeMixin, RunTrace
+from fsm_llm.agents.outcome import (
+    RunTrace,
+    build_trace,
+    run_outcome,
+    standard_answer,
+)
 from fsm_llm.agents.pattern_chain import chain_cut_off, is_chain, raw_context
 from fsm_llm.agents.pattern_graph import answer_marked_cut, carried_cut_off
-from fsm_llm.agents.pattern_judges import RULES
+from fsm_llm.agents.pattern_judges import RULES, Rules
 from fsm_llm.agents.pattern_specs import spec_of
+from fsm_llm.agents.recording import artifact_text
+from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.swarm_steps import swarm_end
-from fsm_llm.constants import is_forbidden_context_entry
+from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.kinds.frames import FrameView
+from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
 
 __all__ = ["AgentVerdict"]
 
 
-class AgentVerdict(OutcomeMixin):
+class AgentVerdict:
     """The verdict methods of ``Agent``."""
+
+    config: AgentSettings
+    envelope: Any
 
     def _verdict(
         self,
@@ -105,12 +119,13 @@ class AgentVerdict(OutcomeMixin):
         The verifier of the verify variant gets the same view while the run is still
         open.
         """
-        # The redo stash is dropped from the result here, never in `_filter_context` (shared with adapt) and never by an internal prefix (prompts need it).
+        # The redo stash is dropped from the result here, never by an internal prefix (prompts need it).
         # `outputs` is the public context: internal-prefixed and secret-looking entries never leave the run (`fsm-llm-run` prints them); never re-inline a name test or drop this filter.
         return {
             k: v
-            for k, v in self._filter_context(dict(context)).items()
-            if k not in RESULT_DROPPED_CONTEXT_KEYS
+            for k, v in context.items()
+            if not has_internal_prefix(k)
+            and k not in RESULT_DROPPED_CONTEXT_KEYS
             and not is_forbidden_context_entry(k, v)
         }
 
@@ -135,7 +150,9 @@ class AgentVerdict(OutcomeMixin):
             return {"fields": list(self.envelope.body.agent_block.answer_keys)}
         return carried
 
-    envelope: Any
+    @property
+    def _rules(self) -> Rules:
+        return RULES[spec_of(self.envelope).judge]
 
     def _extract_answer(
         self,
@@ -143,46 +160,121 @@ class AgentVerdict(OutcomeMixin):
         responses: list[str],
         extra_keys: list[str] | None = None,
     ) -> str:
-        rule = RULES[spec_of(self.envelope).judge].answer
-        if rule is None:
-            return super()._extract_answer(final_context, responses, extra_keys)
-        return rule(super()._extract_answer, final_context, responses)
+        """The answer by the pattern's rule, else ``standard_answer``."""
+        if (rule := self._rules.answer) is not None:
+            return rule(final_context, responses)
+        return standard_answer(final_context, responses, extra_keys)
 
     def _build_trace(self, final_context: dict[str, Any], iteration: int) -> RunTrace:
-        """The base trace, taken after the pattern cleaned the run's final context."""
-        if (clean := RULES[spec_of(self.envelope).judge].clean) is not None:
+        """The trace, taken after the pattern cleaned the run's final context."""
+        if (clean := self._rules.clean) is not None:
             clean(final_context)
-        return super()._build_trace(final_context, iteration)
-
-    def _answer_source_keys(
-        self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
-    ) -> list[str] | None:
-        if (rule := RULES[spec_of(self.envelope).judge].source_keys) is not None:
-            return rule(final_context)
-        return super()._answer_source_keys(final_context, extra_answer_keys)
+        return build_trace(final_context, iteration)
 
     def _answer_was_cut_off(
         self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
     ) -> bool:
-        applies = RULES[spec_of(self.envelope).judge].cut_off_applies
-        if applies is not None and not applies(final_context):
+        """True when the text that ships as the answer was cut off at ``max_tokens``.
+
+        For an answer drawn from context keys only a cut of one of those fields counts.
+        """
+        # Decide truncation where the answer source is known; never flag "the last reply was cut" for a pattern whose answer is a context key.
+        rules = self._rules
+        if rules.cut_off_applies is not None and not rules.cut_off_applies(
+            final_context
+        ):
             return False
-        return super()._answer_was_cut_off(final_context, extra_answer_keys)
+        record = final_context.get(CONTEXT_KEY_CUT_OFF)
+        if not isinstance(record, dict) or not record:
+            return False
+        fields = record.get("fields") or []
+        # `[]` from a rule means that nothing in this run's own turns is the answer
+        if rules.source_keys is not None:
+            source = rules.source_keys(final_context)
+        else:
+            source = next(
+                (
+                    [key]
+                    for key in extra_answer_keys or []
+                    if artifact_text(final_context.get(key)).strip()
+                ),
+                None,
+            )
+        if source is None:
+            return bool(record.get("reply") or fields)
+        return any(key in fields for key in source)
 
     def _try_parse_structured_output(
         self, answer: str, context: dict[str, Any] | None = None
     ) -> Any:
-        """The base parse, limited to the run's own answer.
+        """The answer as a ``config.output_schema`` instance, ``None`` if none fits.
 
-        A ``native_fc`` run takes the answer alone: a context key named like a schema
-        field must never stand in for what the model answered.
+        Sources, in order: the JSON in *answer*, context keys named like schema fields,
+        JSON in the last tool observations. A ``native_fc`` run takes the answer alone: a
+        context key must never stand in for what the model answered.
         """
         spec = spec_of(self.envelope)
         if spec.unparsed and getattr(self, "_options", {}).get(spec.unparsed):
             return None
-        return super()._try_parse_structured_output(
-            answer, None if spec.native else context
-        )
+        if spec.native:
+            context = None
+        # `AgentSettings.validate_output_schema` guarantees a non-None value is a
+        # pydantic BaseModel subclass; the cast only narrows the type for mypy.
+        schema = cast("type[BaseModel] | None", self.config.output_schema)
+        if schema is None:
+            return None
+
+        # 1. The answer's own JSON, read BEFORE the context keys: a key named like a
+        # schema field would otherwise build a valid object and hide the model's JSON.
+        failure: str | None = None
+        try:
+            data = extract_json_from_text(answer)
+            if data is None:
+                data = json.loads(answer)
+            if isinstance(data, dict):
+                return schema(**data)
+            failure = f"expected dict, got {type(data).__name__}"
+        except Exception as e:
+            failure = str(e)
+
+        # 2. Context keys named like schema fields.
+        # Log a diagnostic instead of swallowing the validation error: a structured_output of None otherwise gives no clue which fields failed.
+        if context:
+            fields = {
+                k: context[k]
+                for k in schema.model_fields
+                if k in context and context[k] is not None
+            }
+            if fields:
+                try:
+                    return schema(**fields)
+                except Exception as e:
+                    logger.debug(
+                        f"Structured output: context-key construction of "
+                        f"{schema.__name__} failed ({e}); "
+                        f"present keys={sorted(fields)}, "
+                        f"schema keys={sorted(schema.model_fields)}. "
+                        f"Falling back to the observations."
+                    )
+
+            # 3. Scan tool observations for JSON matching the schema
+            observations = context.get("observations", [])
+            if isinstance(observations, list):
+                for obs in reversed(observations):
+                    if not isinstance(obs, str):
+                        continue
+                    # Entries are formatted as "[Step n] Tool: ... | Result: ...";
+                    # scan only the trailing result segment so embedded JSON is found.
+                    segment = obs.rsplit("Result:", 1)[-1] if "Result:" in obs else obs
+                    data = extract_json_from_text(segment)
+                    if isinstance(data, dict):
+                        try:
+                            return schema(**data)
+                        except Exception:
+                            continue
+
+        logger.warning(f"Structured output validation failed: {failure}")
+        return None
 
     def _run_outcome_of(
         self,
@@ -196,12 +288,9 @@ class AgentVerdict(OutcomeMixin):
         answered: bool,
     ) -> tuple[bool, StopReason]:
         """``(success, stop_reason)`` by the pattern's rule, else by the one rule."""
-        if (rule := RULES[spec_of(self.envelope).judge].outcome) is not None:
-            outcome: tuple[bool, StopReason] = rule(
-                final_context, trace, answer_cut_off
-            )
-            return outcome
-        return OutcomeMixin._run_outcome(
+        if (rule := self._rules.outcome) is not None:
+            return rule(final_context, trace, answer_cut_off)
+        return run_outcome(
             final_context,
             trace,
             extra_answer_keys,

@@ -9,7 +9,6 @@ import pytest
 
 from fsm_llm.core.definitions import AgentError, LLMResponseError
 from fsm_llm.meta.builder import MetaBuilderAgent, assembly
-from fsm_llm.meta.builder.hints import _normalize_message
 from fsm_llm.meta.constants import META_BUILD_PROMPT
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
 from fsm_llm.meta.exceptions import BuilderError, MetaBuilderError, MetaValidationError
@@ -237,16 +236,12 @@ class TestMetaBuilderConstruction:
         agent.send("a chatbot")
 
 
-def _trigger(message: str) -> bool:
-    return MetaBuilderAgent._is_build_trigger(_normalize_message(message))
-
-
 class TestTriggersTolerateTrailingPunctuation:
     """F-AM-01: "Done." builds as "done" does."""
 
 
 class TestMetaBuilderAgentPackageLayout:
-    """``meta/builder`` is a package: ``MetaBuilderAgent`` is a shell over five mixins."""
+    """``meta/builder`` is a package: ``MetaBuilderAgent`` beside the assembly and the judge."""
 
     def test_a_log_record_is_named_after_its_module(self):
         from loguru import logger
@@ -261,7 +256,7 @@ class TestMetaBuilderAgentPackageLayout:
             logger.remove(sink)
             logger.disable("fsm_llm")
         assert [n for n in names if n.startswith("fsm_llm.meta.")] == [
-            "fsm_llm.meta.builder.primitives",
+            "fsm_llm.meta.builder.agent",
             "fsm_llm.meta.builder.assembly",
         ]
 

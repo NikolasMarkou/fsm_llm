@@ -1,8 +1,8 @@
 """Which strategies a reasoning solve may choose.
 
 One function decides it for every consumer: the closed ``choose.targets`` list of the orchestrator's
-``execute_reasoning`` call, the classifier's closed intents, the ``--type`` choices of the CLI, the
-spelling table of ``map_reasoning_type`` and the solution keys of the final answer. A second filter
+``execute_reasoning`` call, the classifier's closed intents, the spellings of a preferred
+strategy and the solution keys of the final answer. A second filter
 on any of those paths is a defect: the lists would drift apart and a model could be shown a strategy
 the call refuses.
 """
@@ -34,9 +34,9 @@ __all__ = [
     "PROBLEM_KEYS",
     "StrategyChoice",
     "builtin_choices",
-    "choices_for",
     "classification_intents",
     "find_choice",
+    "get_available_reasoning_types",
     "strategy_choices",
 ]
 
@@ -232,6 +232,12 @@ def builtin_choices() -> list[StrategyChoice]:
     return list(_builtin())
 
 
-def choices_for(registry: ExecutableRegistry | None) -> list[StrategyChoice]:
-    """``builtin_choices()`` for ``None``, else the eligible strategies of *registry*."""
-    return builtin_choices() if registry is None else strategy_choices(registry)
+def get_available_reasoning_types(
+    *, registry: ExecutableRegistry | None = None
+) -> dict[str, str]:
+    """The strategies a solve may choose: name -> one-line description (a new dict).
+
+    The built-ins, or the eligible strategies of *registry* (the built-ins first).
+    """
+    choices = builtin_choices() if registry is None else strategy_choices(registry)
+    return {choice.name: choice.description for choice in choices}

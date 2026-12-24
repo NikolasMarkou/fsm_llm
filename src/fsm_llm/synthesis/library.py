@@ -57,15 +57,13 @@ _PROVENANCE_KEYS = frozenset(
     {
         "synthesizing_model",
         "goal",
-        "parent_run",
         "gates_passed",
         "approved_by",
-        "parent",
         "created_at",
-        "repair",
-        "replay",
     }
 )
+# Keys a record on disk may still hold; nothing writes them.
+_OLD_PROVENANCE_KEYS = frozenset({"parent", "parent_run", "repair", "replay"})
 _SIGNATURE_KEYS = frozenset({"inputs_required", "return_keys", "tools_used"})
 # The explicit lifecycle edge table: nothing leaves deprecated, and a draft
 # never skips verification.
@@ -83,7 +81,7 @@ class LibraryRecord(BaseModel):
 
     ``signature`` is ``{inputs_required, return_keys, tools_used}`` (lists of
     names); ``stats`` is ``{runs, successes}``; ``provenance`` holds exactly the
-    keys in ``_PROVENANCE_KEYS`` (a reader indexes them, so none may be missing); ``version`` is ``major.minor`` per lineage.
+    keys in ``_PROVENANCE_KEYS`` (a reader indexes them, so none may be missing) and may hold ``_OLD_PROVENANCE_KEYS``; ``version`` is ``major.minor``.
     A file with any other shape fails validation (``extra="forbid"``).
     """
 
@@ -104,7 +102,9 @@ class LibraryRecord(BaseModel):
             "version" if not _VERSION_RE.fullmatch(self.version) else "",
             "lifecycle" if self.lifecycle not in LIFECYCLES else "",
             "signature" if set(self.signature) != _SIGNATURE_KEYS else "",
-            "provenance" if set(self.provenance) != _PROVENANCE_KEYS else "",
+            "provenance"
+            if set(self.provenance) - _OLD_PROVENANCE_KEYS != _PROVENANCE_KEYS
+            else "",
             "stats"
             if set(self.stats) != {"runs", "successes"} or min(self.stats.values()) < 0
             else "",
@@ -294,20 +294,13 @@ class FSMLibrary:
         gates_passed: Sequence[str] = (),
         approved_by: str | None = None,
         lifecycle: str = LIFECYCLE_DRAFT,
-        parent: str | None = None,
-        parent_run: str | None = None,
-        repair: str | None = None,
-        replay: str | None = None,
     ) -> LibraryRecord:
         """Store *definition* and return its record.
 
         Idempotent: the same digest returns the existing record (``approved_by`` is
         added only when it has none, ``gates_passed`` only gains gates it lacks, a
-        ``deprecated`` record is returned as stored). A new digest is a new entry:
-        with ``parent`` (the digest it repairs, which must exist) the minor version
-        is the parent's plus one, else ``1.0``. ``repair`` and ``replay`` are
-        provenance strings of a repaired child. ``lifecycle`` is ``draft`` or
-        ``verified``. ``tools_used`` is read from the definition, not the caller.
+        ``deprecated`` record is returned as stored). A new digest is a new entry at
+        version ``1.0``. ``lifecycle`` is ``draft`` or ``verified``. ``tools_used`` is read from the definition, not the caller.
         """
         if lifecycle not in (LIFECYCLE_DRAFT, LIFECYCLE_VERIFIED):
             raise SynthesisError(f"a new entry is draft or verified, not {lifecycle!r}")
@@ -336,17 +329,11 @@ class FSMLibrary:
                         )
                     )
                 return old
-            version = "1.0"
-            if parent is not None:
-                major, minor = _VERSION_RE.fullmatch(
-                    self.get_record(parent).version
-                ).groups()  # type: ignore[union-attr]  # validated on read
-                version = f"{major}.{int(minor) + 1}"
             return self._save(
                 LibraryRecord(
                     digest=digest,
                     name=definition.name,
-                    version=version,
+                    version="1.0",
                     lifecycle=lifecycle,
                     signature={
                         "inputs_required": sorted(set(inputs_required)),
@@ -358,13 +345,8 @@ class FSMLibrary:
                             synthesizing_model, _LABEL_CHARS
                         ),
                         "goal": stored_goal(goal),
-                        "parent_run": parent_run
-                        and capped_line(parent_run, _LABEL_CHARS),
                         "gates_passed": list(gates_passed),
                         "approved_by": who or None,
-                        "parent": parent,
-                        "repair": repair,
-                        "replay": replay,
                         "created_at": iso_utc(datetime.now(UTC)),
                     },
                     stats={"runs": 0, "successes": 0},
@@ -410,19 +392,9 @@ class FSMLibrary:
             digest, lambda r: self._moved(r, LIFECYCLE_TRUSTED, approved_by=who)
         )
 
-    def deprecate(self, digest: str, *, keep_trusted: bool = False) -> LibraryRecord:
-        """Any non-deprecated lifecycle to ``deprecated``; nothing leaves it.
-        With ``keep_trusted`` a ``trusted`` or already ``deprecated`` record is
-        returned unchanged, checked inside the lock."""
-        keep = (LIFECYCLE_TRUSTED, LIFECYCLE_DEPRECATED)
-        return self._update(
-            digest,
-            lambda r: (
-                r
-                if keep_trusted and r.lifecycle in keep
-                else self._moved(r, LIFECYCLE_DEPRECATED)
-            ),
-        )
+    def deprecate(self, digest: str) -> LibraryRecord:
+        """Any non-deprecated lifecycle to ``deprecated``; nothing leaves it."""
+        return self._update(digest, lambda r: self._moved(r, LIFECYCLE_DEPRECATED))
 
     def record_run(
         self,
@@ -449,7 +421,7 @@ class FSMLibrary:
                 "successes": record.stats["successes"] + success,
             }
             record = record.model_copy(update={"stats": stats})
-            # A repaired child is never trusted by a run count, only by `approve` (a human); never test the parent field or the lifecycle.
+            # A repaired child of an old library is never trusted by a run count, only by `approve` (a human).
             if (
                 trust_after_successes is not None
                 and record.lifecycle == LIFECYCLE_VERIFIED

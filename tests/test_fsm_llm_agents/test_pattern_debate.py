@@ -25,7 +25,6 @@ from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.pattern_inputs import pattern_fsm
-from fsm_llm.agents.prompts import build_debate_field_instructions
 from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
 from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.core.state_kinds import raw_conversation
@@ -172,19 +171,20 @@ class TestDebateIsAPatternAgent:
         assert fsm["persona"] == "PROPTEXT"
 
     def test_each_prompt_is_the_one_of_its_state_and_field(self):
-        texts = build_debate_field_instructions("P", "C", "J", 3)
-        fsm = build_debate_fsm("P", "C", "J", 3)
+        prompts = _prompts(build_debate_fsm("P", "C", "J", 3))
 
-        for key, value in texts.items():
-            assert _prompts(fsm)[key].endswith(value), key
-        assert set(debate_texts("P", "C", "J", 3)) == {
-            "debate_persona",
-            "proposition_instructions",
-            "critique_instructions",
-            "counter_instructions",
-            "verdict_instructions",
-            "consensus_instructions",
-        }
+        for key, opening, role in (
+            ("proposition", "Your proposition: a clear position", "P"),
+            ("critique", "Your critique of the proposition value", "C"),
+            ("counter_argument", "Your counter-arguments to the critique value", "P"),
+            ("judge_verdict", "Your verdict on this round", "J"),
+            ("consensus_reached", "round (at most 3 in total;", "J"),
+        ):
+            assert opening in prompts[key], key
+            assert prompts[key].endswith(f" Role: {role}"), key
+        assert set(debate_texts("P", "C", "J", 3)) == set(
+            pf.load_envelope("debate").variables
+        )
 
     def test_a_bad_round_option_is_refused_at_instantiation(self):
         texts = debate_texts("", "", "", 3)

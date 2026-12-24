@@ -1,8 +1,6 @@
-"""Smoke tests for the fsm_llm.agents CLI entry points.
+"""Smoke tests of ``fsm_llm.meta.cli.main_cli`` (the ``fsm-llm-meta`` script).
 
-Covers ``fsm_llm.meta.cli.main_cli`` (the ``fsm-llm-meta`` script)
-with ``MetaBuilderAgent`` replaced by a fake, so no LLM is ever called, and
-``python -m fsm_llm.agents`` (``fsm_llm.agents.__main__.main``).
+``MetaBuilderAgent`` is replaced by a fake, so no LLM is ever called.
 """
 
 from __future__ import annotations
@@ -11,7 +9,6 @@ import json
 
 import pytest
 
-from fsm_llm.agents import __main__ as agents_main
 from fsm_llm.meta import cli as meta_cli
 from fsm_llm.meta.definitions import MetaBuilderResult
 from fsm_llm.meta.exceptions import MetaBuilderError
@@ -73,14 +70,3 @@ class TestMetaCli:
 
         assert _run_meta_cli(monkeypatch, "--output", str(out)) == 1
         assert not out.exists()
-
-
-class TestAgentsMain:
-    def test_list_tools_is_rejected(self, monkeypatch, capsys):
-        monkeypatch.setattr("sys.argv", ["fsm_llm.agents", "--list-tools"])
-
-        with pytest.raises(SystemExit) as exc:
-            agents_main.main()
-
-        assert exc.value.code == 2
-        assert "unrecognized arguments: --list-tools" in capsys.readouterr().err

@@ -187,12 +187,9 @@ class TestTheOldAgentStackIsGone:
     row below passed the other way round there."""
 
     def test_the_refusals_name_no_removed_class(self):
-        from fsm_llm.agents.outcome import adopt_context, reject_misplaced_kwargs
+        from fsm_llm.agents.outcome import adopt_context
         from fsm_llm.engine.context import RunContext
 
-        with pytest.raises(TypeError, match="MetaBuilderConfig") as raised:
-            reject_misplaced_kwargs("MetaBuilderAgent", {"model": "m"})
-        assert "AgentConfig" not in str(raised.value)
         with pytest.raises(ValueError, match="set max_iterations") as raised:
             adopt_context(
                 Agent("react", _registry(), model="mock/model"),
