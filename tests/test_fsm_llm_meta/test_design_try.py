@@ -165,7 +165,7 @@ class TestTryRefusals:
         session.adopt_document(broken)
         reply = session.try_run(["a"])
         assert reply.kind is ReplyKind.REFUSED
-        assert reply.text.startswith("The draft has 2 errors, so it is not run:")
+        assert reply.text.startswith("The draft has 1 error, so it is not run:")
         assert "/fix all" in reply.text
         assert fake.calls == []
 
