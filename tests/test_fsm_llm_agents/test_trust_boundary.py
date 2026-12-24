@@ -425,7 +425,7 @@ class TestConstructorKwargRejection:
             built = create_agent(pattern, tools=[self._tool])
             assert "_tool" in built.tools.tool_names, pattern
         for pattern in ("debate", "self_consistency", "adapt", "orchestrator"):
-            with pytest.raises(TypeError, match="does not take tools"):
+            with pytest.raises(TypeError, match="does not accept tools="):
                 create_agent(pattern, tools=[self._tool])
 
     def test_a_refused_flagged_tool_names_the_patterns_that_can_ask(self):

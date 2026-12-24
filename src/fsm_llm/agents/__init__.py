@@ -134,15 +134,10 @@ def create_agent(
     elif tools is not None:
         tool_registry = registry_from(tools)
 
-    # Route tools by what the pattern takes; never inject `tools` into a tool-less pattern (it forwarded them to litellm).
+    # `Agent` refuses tools a pattern does not take, by name; an empty list is no tools given.
     if tool_registry is not None and "tools" not in settings:
-        if _takes_tools(pattern, envelope):
+        if len(tool_registry) or _takes_tools(pattern, envelope):
             settings["tools"] = tool_registry
-        elif len(tool_registry):  # an empty list is no tools given
-            raise TypeError(
-                f"Pattern '{pattern}' (Agent) does not take tools; "
-                f"remove the tools argument"
-            )
 
     return build(**settings)
 

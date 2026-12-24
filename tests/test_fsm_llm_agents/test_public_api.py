@@ -35,7 +35,7 @@ class TestCreateAgentPatternFirst:
                         create_agent(name)
 
     def test_a_pattern_without_tools_refuses_them(self):
-        with pytest.raises(TypeError, match="does not take tools"):
+        with pytest.raises(TypeError, match="does not accept tools="):
             create_agent("debate", [_search])
 
     def test_an_empty_tool_list_is_no_tools_for_a_pattern_without_tools(self):

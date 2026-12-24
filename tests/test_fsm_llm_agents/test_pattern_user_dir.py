@@ -178,7 +178,7 @@ class TestFailClosedThroughTheEntry:
         doc["id"] = "user.debate"
         registry = _registry(doc)
 
-        with pytest.raises(TypeError, match="does not take tools"):
+        with pytest.raises(TypeError, match="does not accept tools="):
             _make("user.debate", registry, tools=[_lookup])
         agent = _make("user.debate", registry, tools=[])
         assert type(agent) is Agent and agent.tools is None
