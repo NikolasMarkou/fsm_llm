@@ -7,10 +7,10 @@ serve((url, opts) => {
     if (opts?.method === 'DELETE') { calls.push(url); return { deleted: true }; }
     if (url === '/api/builder/send') {
         signal = opts.signal;
-        if (mode === 'ok') return { response: 'ok', internal_state: {}, is_complete: false };
+        if (mode === 'ok') return { reply: 'ok', internal_state: {}, is_complete: false };
         return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
     }
-    return { session_id: `s${++n}`, response: 'hi', internal_state: {}, is_complete: false };
+    return { session_id: `s${++n}`, reply: 'hi', internal_state: {}, is_complete: false };
 });
 builder.setDeps({ showPage() {}, refreshInstances() {} });
 const status = () => el('builder-status').innerHTML, cancelBtn = el('builder-cancel-btn');

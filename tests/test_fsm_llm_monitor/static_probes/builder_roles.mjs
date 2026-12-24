@@ -46,7 +46,7 @@ const mk = () => ({ active: true, kind: 'fsm', loaded_name: null, editable: true
 serve(url => {
     if (url === '/api/fsm/launch') return launchFail !== null ? { fail: launchFail } : { instance_id: 'i1' };
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
-    if (url.startsWith('/api/builder/start')) return { session_id: 's1', response: 'built', internal_state: {}, is_complete: true, artifact: current, artifact_json: JSON.stringify(current, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true, design: mk() };
+    if (url.startsWith('/api/builder/start')) return { session_id: 's1', reply: 'built', internal_state: {}, is_complete: true, artifact: current, artifact_json: JSON.stringify(current, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true, design: mk() };
     return {};
 });
 builder.setDeps({ showPage() {}, refreshInstances() {} });

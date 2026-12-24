@@ -54,18 +54,18 @@ async function begin(design0 = mk({ versions: [], suggestions: [], check: null, 
     log.commands.length = 0; log.starts.length = 0;
     builder.resetBuilder();
     el('builder-chat').html.length = 0;
-    startReply = { session_id: 's1', response: 'hi', internal_state: { builder_progress: { percentage: 40, missing: ['a thing <i>x</i>'] } }, is_complete: false, design: design0 };
-    sendReply = reply || { session_id: 's1', response: 'built', internal_state: {}, ...fields(), design: mk() };
+    startReply = { session_id: 's1', reply: 'hi', internal_state: { builder_progress: { percentage: 40, missing: ['a thing <i>x</i>'] } }, is_complete: false, design: design0 };
+    sendReply = reply || { session_id: 's1', reply: 'built', internal_state: {}, ...fields(), design: mk() };
     builder.startBuilderSession(); await sleep(30);
 }
 async function say(text, ms = 30) { el('builder-message-input').value = text; builder.sendBuilderMessage(); await sleep(ms); }
 const result = {};
 
-// --- 1. a start reply with a design turns the workspace on; the collect phase shows the empty Draft state
+// --- 1. a start reply with a design turns the workspace on
 await begin();
 result.collect = {
     on: page.classList.contains('builder-design-on'), workspace: shown('builder-workspace'), header: shown('builder-design-header'), chips: shown('builder-chips'),
-    statePanelHidden: el('builder-state-panel').attrs.hidden === '', empty: html('design-draft-empty'), emptyShown: shown('design-draft-empty'),
+    statePanelHidden: el('builder-state-panel').attrs.hidden === '',
     chipsDisabled: (html('builder-chips').match(/disabled/g) || []).length,
     placeholder: el('builder-message-input').placeholder,
     selected: ['draft', 'diagram', 'diff', 'checks', 'try', 'versions'].map(t => el(`dtab-${t}`).attrs['aria-selected']),
@@ -75,7 +75,7 @@ result.collect = {
 // --- 2. a build reply: versions, checks, suggestion cards in the chat, the legacy result moved into the Draft pane
 await say('build it', 60);
 result.built = {
-    emptyShown: shown('design-draft-empty'), draftSlot: (el('builder-draft-slot').children || []).map(c => c.id), diagramSlot: (el('builder-diagram-slot').children || []).map(c => c.id),
+    draftSlot: (el('builder-draft-slot').children || []).map(c => c.id), diagramSlot: (el('builder-diagram-slot').children || []).map(c => c.id),
     statusSlot: (el('builder-status-slot').children || []).map(c => c.id),
     cards: html('builder-design-cards').includes('dcard-title'), resultPanel: el('builder-result-panel').style.display,
     chat: bubbles(), versions: html('design-versions'), checksBadge: el('dtab-checks-count').textContent, headerChips: html('design-header-chips'),
@@ -213,7 +213,7 @@ result.progress = { polls: log.progress, line: html('builder-progress-live'), ti
 let releasePoll; progressGate = new Promise(r => { releasePoll = r; });
 await sleep(1300);                                           // a poll is now pending
 progressReply = { stage: 'judge', detail: 'late poll' };
-finish({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
+finish({ session_id: 's1', reply: 'done', internal_state: {}, ...fields(), design: mk() });
 await sleep(40);
 const after = log.progress;
 result.progress.ended = { shown: shown('builder-progress'), showOn: !chipOff('show') };
@@ -232,7 +232,7 @@ for (const [stage, detail] of [['edit', ''], ['run', ''], ['build', ''], ['repai
     await sleep(1300);
     words[stage] = html('builder-progress-live');
 }
-finish2({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
+finish2({ session_id: 's1', reply: 'done', internal_state: {}, ...fields(), design: mk() });
 await sleep(40);
 result.stages = words;
 progressFail = { fail: 'Builder session not found', status: 404 };
@@ -243,7 +243,7 @@ await sleep(1450);
 const pollsDuring404 = log.progress;
 await sleep(1450);
 result.pollOff = { stoppedAfterFirst404: log.progress === pollsDuring404 };
-finish3({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
+finish3({ session_id: 's1', reply: 'done', internal_state: {}, ...fields(), design: mk() });
 await sleep(40);
 progressFail = null;
 await begin(); await say('build it', 60);
@@ -254,12 +254,12 @@ log.progress = 0;
 await say('change it', 10);
 await sleep(1450);
 result.pollOff.afterResetPolls = log.progress;
-finish4({ session_id: 's1', response: 'done', internal_state: {}, ...fields(), design: mk() });
+finish4({ session_id: 's1', reply: 'done', internal_state: {}, ...fields(), design: mk() });
 await sleep(40);
 
 // --- 12. a read-only artifact: notice with the reason, no refine, no write command, read commands allowed
 await begin(mk({ editable: false, editable_reason: `hand logic ${HOSTILE}`, loaded_name: 'ro', versions: [versions[0]], can_undo: false, suggestions: [], check: null }), null);
-startReply = { session_id: 's1', response: 'opened', internal_state: {}, ...fields(), design: mk({ editable: false, editable_reason: `hand logic ${HOSTILE}`, loaded_name: 'ro', versions: [{ ...versions[0], current: true }], can_undo: false, suggestions: [], check: null }) };
+startReply = { session_id: 's1', reply: 'opened', internal_state: {}, ...fields(), design: mk({ editable: false, editable_reason: `hand logic ${HOSTILE}`, loaded_name: 'ro', versions: [{ ...versions[0], current: true }], can_undo: false, suggestions: [], check: null }) };
 builder.startBuilderSession(); await sleep(30);
 commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ editable: false, versions: [{ ...versions[0], current: true }], can_undo: false, suggestions: [], check: null }) });
 log.commands.length = 0;
@@ -274,37 +274,18 @@ log.commands.length = 0;
 await say('/show', 25); await say('/check', 25); await say('/diff', 25); await say('/try x', 25);
 result.readonly = {
     freeText, writes, history, reads: log.commands.map(c => c.command), notice: html('design-readonly'), noticeShown: shown('design-readonly'), placeholder: el('builder-message-input').placeholder,
-    hint: el('builder-hint').textContent, editBtn: el('builder-edit-btn').style.display, chipsRow: html('builder-chips'), adopt: design.canAdopt(), chipHeader: html('design-header-chips'),
+    hint: el('builder-hint').textContent, editBtn: el('builder-edit-btn').style.display, chipsRow: html('builder-chips'), chipHeader: html('design-header-chips'),
     status: el('builder-status-slot') && el('builder-status').innerHTML,
 };
-
-// --- 13. a reply with no design leaves today's layout; the result panel goes back
-await begin();
-result.beforeDegrade = page.classList.contains('builder-design-on');
-sendReply = { session_id: 's1', response: 'plain', internal_state: {}, ...fields() };
-await say('build it', 40);
-result.degrade = { on: page.classList.contains('builder-design-on'), workspace: ws.attrs.hidden, statePanelHidden: el('builder-state-panel').attrs.hidden, chips: el('builder-chips').attrs.hidden, header: el('builder-design-header').attrs.hidden, resultShown: el('builder-result-panel').style.display, active: design.isActive() };
-// a server with no design at all: start without it
-startReply = { session_id: 's1', response: 'hi', internal_state: {}, is_complete: false };
-builder.resetBuilder(); builder.startBuilderSession(); await sleep(30);
-result.noDesignAtStart = { on: page.classList.contains('builder-design-on'), workspace: ws.attrs.hidden, active: design.isActive(), placeholder: el('builder-message-input').placeholder };
-// ... and a free message goes to /send exactly as before
-let sendBody = null;
-const innerFetch = globalThis.fetch;
-globalThis.fetch = (u, o) => { if (u === '/api/builder/send') sendBody = JSON.parse(o.body); return innerFetch(u, o); };
-sendReply = { session_id: 's1', response: 'ok', internal_state: {}, is_complete: false };
-await say('hello', 30);
-result.noDesignSend = sendBody;
-globalThis.fetch = innerFetch;
 
 // --- 14. the banner can be dismissed; the same text stays dismissed, a new text shows
 await begin(); await say('build it', 60);
 design.onAction({ dataset: { design: 'dismiss-banner' } });
 result.banner = { shown: shown('design-banner'), html: html('design-banner') };
-sendReply = { session_id: 's1', response: 'again', internal_state: {}, ...fields(), design: mk() };
+sendReply = { session_id: 's1', reply: 'again', internal_state: {}, ...fields(), design: mk() };
 await say('x', 40);
 result.banner.sameStays = shown('design-banner');
-sendReply = { session_id: 's1', response: 'again', internal_state: {}, ...fields(), design: mk({ banner: 'a different limit' }) };
+sendReply = { session_id: 's1', reply: 'again', internal_state: {}, ...fields(), design: mk({ banner: 'a different limit' }) };
 await say('y', 40);
 result.banner.newShows = shown('design-banner') && html('design-banner').includes('a different limit');
 
@@ -320,12 +301,12 @@ result.starts = log.starts.map(b => ({ ...b }));
 // opening a saved artifact on a server that answers with no design says so
 
 // --- 16. save prefill: a loaded artifact saves back over its own name with Overwrite on
-startReply = { session_id: 's1', response: 'opened', internal_state: {}, ...fields(), design: mk({ loaded_name: 'my-saved' }) };
+startReply = { session_id: 's1', reply: 'opened', internal_state: {}, ...fields(), design: mk({ loaded_name: 'my-saved' }) };
 builder.resetBuilder(); builder.startBuilderSession(); await sleep(40);
-result.savePrefill = { name: el('builder-save-name').value, overwrite: el('builder-save-overwrite').checked, boxHidden: el('builder-save-overwrite-wrap').attrs.hidden === '' };
-startReply = { session_id: 's1', response: 'new', internal_state: {}, ...fields(), design: mk() };
+result.savePrefill = { name: el('builder-save-name').value};
+startReply = { session_id: 's1', reply: 'new', internal_state: {}, ...fields(), design: mk() };
 builder.resetBuilder(); builder.startBuilderSession(); await sleep(40);
-result.savePrefillNew = { name: el('builder-save-name').value, overwrite: el('builder-save-overwrite').checked, boxHidden: el('builder-save-overwrite-wrap').attrs.hidden === '' };
+result.savePrefillNew = { name: el('builder-save-name').value};
 
 // --- 17. hostile summary text in cards stays text
 const hostileArt = { name: HOSTILE, initial_state: 'a', states: { a: { id: 'a', purpose: HOSTILE, transitions: [{ target_state: HOSTILE }] } } };
@@ -352,7 +333,7 @@ const hostile = {
 await begin();
 sendReply = { session_id: 's1', response: H, internal_state: { builder_progress: { percentage: 'x', missing: [H] } }, ...fields({ artifact: hostileArt, artifact_json: JSON.stringify(hostileArt) }), design: hostile };
 await say(H, 60);
-const ids = ['design-header-chips', 'design-readonly', 'design-banner', 'design-checks', 'design-diff-controls', 'design-diff-body', 'design-try-composer', 'design-try-report', 'design-versions', 'builder-chips', 'builder-design-cards', 'design-draft-empty', 'design-diagram-empty'];
+const ids = ['design-header-chips', 'design-readonly', 'design-banner', 'design-checks', 'design-diff-controls', 'design-diff-body', 'design-try-composer', 'design-try-report', 'design-versions', 'builder-chips', 'builder-design-cards', 'design-diagram-empty'];
 result.hostileAll = { bad: ids.filter(id => /<img/i.test(html(id))), chat: /<img/i.test(bubbles()), escapedSomewhere: ids.some(id => html(id).includes('&lt;img')) && bubbles().includes('&lt;img'), shown: shown('builder-workspace') };
 // --- 22. durable sessions (step 22): the name field, Save session with a name, the Kept as chip, the typed forms, Resume
 await begin(); await say('build it', 60);
@@ -366,7 +347,7 @@ result.sessSaved = { sent: sent(), echo: bubbles().includes('/save-session my &l
 result.sessSavedChipRaw = /<b>draft/.test(html('design-header-chips') + html('design-versions'));
 // the field shows the loaded name when nothing was typed, and the kept name once there is one
 await begin(mk({ loaded_name: 'loaded-one' }));
-sendReply = { session_id: 's1', response: 'built', internal_state: {}, ...fields(), design: mk({ loaded_name: 'loaded-one' }) };
+sendReply = { session_id: 's1', reply: 'built', internal_state: {}, ...fields(), design: mk({ loaded_name: 'loaded-one' }) };
 await say('x', 40);
 result.sessLoadedDefault = html('design-versions').includes('value="loaded-one"');
 log.commands.length = 0;
@@ -392,7 +373,7 @@ await act({ dataset: { design: 'cmd', cmd: 'save_session' } });
 result.sessRefused = { shown: bubbles().includes('refused &lt;img'), raw: /<img/i.test(bubbles()) };
 // Resume: a start with resume_name opens the session and its design shows the Kept as chip; a server refusal is an error line
 builder.resetBuilder();
-startReply = { session_id: 's9', response: 'Resumed the design session.', internal_state: {}, ...fields(), design: mk({ session_name: 'draft-a', loaded_name: null }) };
+startReply = { session_id: 's9', reply: 'Resumed the design session.', internal_state: {}, ...fields(), design: mk({ session_name: 'draft-a', loaded_name: null }) };
 log.starts.length = 0;
 design.onAction({ dataset: { design: 'resume', name: 'draft-a' } }); await sleep(40);
 result.sessResumed = { start: log.starts.map(b => ({ ...b })), chip: html('design-header-chips').includes('Kept as draft-a'), field: html('design-versions').includes('value="draft-a"') };

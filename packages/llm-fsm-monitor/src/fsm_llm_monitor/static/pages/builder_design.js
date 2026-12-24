@@ -2,7 +2,7 @@
 //
 // A reply that carries a `design` object (findings/design-contract.md) turns the Builder into a two-pane
 // workspace: the chat stays on the left, and the right pane has the tabs Draft, Diagram, Diff, Checks, Try
-// and Versions. A reply with no `design` leaves, or restores, today's layout: nothing here runs then.
+// and Versions. Before the first draft the design object is not active: nothing here runs then.
 //
 // builder.js owns the session (id, token, the request in flight, the artifact); this module owns the
 // design state and every design request. It talks to builder.js through the host object of `setHost`
@@ -19,7 +19,7 @@ import { $, esc, showError, showStatus, showToast, asArray as _list, asObject as
 export const TABS = ['draft', 'diagram', 'diff', 'checks', 'try', 'versions'];
 const KINDS = ['fsm', 'workflow', 'agent'];
 const SEVERITIES = ['error', 'warning', 'info'];
-const SOURCES = ['build', 'refine', 'fix', 'idea', 'undo', 'redo', 'load', 'adopt'];
+const SOURCES = ['build', 'refine', 'fix', 'idea', 'load', 'adopt'];
 const RUN_STATUS = { ok: 'ok', failed: 'bad', error: 'bad', refused: 'bad', timeout: 'warn' };
 const OPS = ['added', 'removed', 'changed'];
 const STAGES = {
@@ -84,7 +84,6 @@ let _tab = 'draft';
 let _busy = false;
 let _bannerShown = '';       // the banner text the user dismissed
 let _suggestKey = null;      // the version the chat suggestion cards were drawn for
-let _internal = null;        // the last internal_state of a collect reply (the Draft empty state reads it)
 let _progress = null;        // {stage, detail}
 let _began = 0;
 let _progressGen = 0;
@@ -180,7 +179,6 @@ export function reset() {
     _busy = false;
     _tab = 'draft';
     _suggestKey = null;
-    _internal = null;
     _bannerShown = '';
     _sessName = null;
     _keptName = null;
@@ -199,30 +197,19 @@ export function onSessionEnded() {
     if (_mounted) { _renderChips(); }
 }
 
-export function setInternalState(state) {
-    _internal = state && typeof state === 'object' ? state : null;
-    if (_mounted) _renderDraftEmpty();
-}
-
 // --- Entry from builder.js ---------------------------------------------------------------------------
 
-/** Take the `design` of a reply. Returns true when the workspace is on (the page shows it), false when the reply has none. */
+/** Take the `design` of a reply: the workspace is on once the session has a draft. */
 export function applyReply(data) {
     const d = data?.design;
     _known = !!d && typeof d === 'object' && !Array.isArray(d);
-    if (!d || typeof d !== 'object' || Array.isArray(d) || d.active === false) {
-        if (_mounted) unmount();
-        _design = null;
-        return false;
-    }
+    if (!_known || d.active === false) return;
     const kept = typeof d.session_name === 'string' ? d.session_name : null;
     if (kept !== _keptName) { _keptName = kept; _sessName = null; }   // the field follows the name the server says, not a stale typed one
     _design = d;
     if (d.diff && typeof d.diff === 'object') _diffSel = { a: _num(d.diff.from), b: _num(d.diff.to) };
     if (!_mounted) mount();
-    if (data.internal_state) _internal = data.internal_state;
     _render();
-    return true;
 }
 
 /** Called by builder.js after it painted a result: the pieces of the result panel the workspace overrides. */
@@ -235,7 +222,6 @@ export function afterPaint() {
 /** `{name}` the save panel starts with: the name an artifact was opened under, else the artifact's own. Never an overwrite flag (D-051). */
 export function savePrefill(artifact) {
     const base = { name: typeof artifact?.name === 'string' ? artifact.name.slice(0, 64) : '' };
-    if (!isActive()) return base;
     const loaded = _design.loaded_name;
     if (typeof loaded !== 'string' || !loaded) return base;
     return { name: loaded.slice(0, 64) };
@@ -243,7 +229,6 @@ export function savePrefill(artifact) {
 
 /** The status line after a result was painted: a read-only artifact does not say it can be refined. */
 export function completeStatus(fallback) {
-    if (!isActive()) return fallback;
     if (isReadOnly()) return 'The builder cannot change this draft. Edit the JSON by hand, or use the commands below to look at it.';
     return typeof _design.loaded_name === 'string' && _design.loaded_name
         ? 'Opened for editing. Describe a change below, then save it under its name or another one.'
@@ -267,7 +252,6 @@ function _currentVersion() {
 function _render() {
     _renderHeader();
     _renderTabs();
-    _renderDraftEmpty();
     _renderDiagramEmpty();
     _renderCards();
     _renderChecks();
@@ -364,21 +348,6 @@ function _renderDiagramEmpty() {
     _paint('design-diagram-empty', fsm ? '' : '<h3>No diagram for this kind</h3><p>Diagrams are drawn for FSM drafts.</p>');
 }
 
-function _renderDraftEmpty() {
-    const has = _list(_design?.versions).length > 0;
-    _show('design-draft-empty', !has);
-    if (has) return;
-    const prog = _obj(_internal?.builder_progress);
-    const pct = Math.max(0, Math.min(100, _num(prog.percentage)));
-    const missing = _list(prog.missing).map(m => `<li>${esc(_text(m, 80))}</li>`).join('');
-    _paint('design-draft-empty', `
-        <div class="ws-empty-art" aria-hidden="true">${_svg('<path d="M3 2.5h7l3 3v8H3z"/><path d="M10 2.5v3h3M5.5 8.5h5M5.5 11h3"/>')}</div>
-        <h3>No draft yet</h3>
-        <p>Describe what you want in the chat. When the requirements are clear, say <strong>build it</strong> and the first version appears here.</p>
-        ${_internal?.builder_progress ? `<div class="ws-progress" role="img" aria-label="Requirements collected: ${pct.toFixed(0)} percent"><div class="ws-progress-bar" style="width:${pct}%"></div></div>
-        <p class="ws-hint">${pct.toFixed(0)}% of the requirements collected.</p>${missing ? `<p class="ws-hint">Still needed:</p><ul class="ws-missing">${missing}</ul>` : ''}` : ''}`);
-}
-
 // Draft: the readable summary, as cards. The JSON view, Edit JSON, Save and Launch are the result panel builder.js owns.
 
 function _firstText(obj, keys) {
@@ -411,12 +380,11 @@ export function summaryCardsHtml(artifact, kind) {
             return _card(id, badges, _firstText({ ..._obj(st.conversation), description: st.description }, ['purpose', 'description']), targets.length ? `to ${targets.join(', ')}` : 'ends here');
         });
     } else if (kind === 'agent') {
-        const body = _obj(a.body || a);
+        const body = _obj(a.body);
         title = 'Options';
         const rows = [];
         if (body.extends) rows.push(['base pattern', String(body.extends)]);
         for (const [k, v] of Object.entries(_obj(body.options || body.variables))) rows.push([k, typeof v === 'string' ? v : JSON.stringify(v)]);
-        for (const k of ['task', 'prompt', 'agent_type']) if (typeof a[k] === 'string') rows.push([k, a[k]]);
         total = rows.length;
         cards = rows.slice(0, MAX_CARDS).map(([k, v]) => _card(k, '', v, ''));
     }
@@ -905,10 +873,6 @@ export async function runCommand(command, args = {}, opts = {}) {
 }
 
 /** The Edit JSON apply of builder.js: the hand edit becomes a new version on the server (never only on the page). */
-export function canAdopt() {
-    return isActive() && !!_host?.sessionId?.();
-}
-
 export async function adoptEdit(doc) {
     const data = await runCommand('adopt', { document: doc }, { echo: 'Edited the JSON by hand' });
     // A refused edit is a 200 with reply_kind `refused`: keep the editor open with the user's text and show the reason; close it only when the server took the edit.
@@ -920,16 +884,6 @@ export async function adoptEdit(doc) {
 // --- Save to the library through the session (D-051) --------------------------------------------------------------
 
 const ANYWAY_NOTE = 'A draft that does not even load cannot be saved whatever this button says: the library still refuses it.';
-
-/** A design session with a draft saves through its `save` command, not through POST /api/library. */
-export function canSave() {
-    return isActive() && _list(_design.versions).length > 0 && !!_host?.sessionId?.();
-}
-
-/** The panel also stands for an FSM with check errors in a design session (its Save is refused with the reason and a "Save anyway"). */
-export function canSaveInvalid(kind) {
-    return canSave() && kind === 'fsm';
-}
 
 function _anywayHtml(name) {
     const ver = _num(_currentVersion()?.number);

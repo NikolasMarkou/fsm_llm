@@ -70,22 +70,6 @@ def probe(tmp_path_factory):
     return run
 
 
-class TestBuilderAgentLaunchFields:
-    """Plan 51fde95b step 13.1: the model of a launched built agent is the
-    Builder field, then the launch form value, never ``artifact.config.model``
-    (a template value of every built agent); the label and the two limits are
-    editable fields pre-filled from the artifact."""
-
-
-class TestBuilderAgentLaunchGate:
-    """Plan 51fde95b step 13.2: Launch is disabled, with a note, for an agent
-    type ``/api/capabilities`` does not list; unknown capabilities leave it on."""
-
-
-class TestBuilderRefusalNamesEditJson:
-    """Plan 9283c1fd step 8 (G3b): the refusal of a tool-less artifact names the control that adds a tool."""
-
-
 class TestKeyPromptLateClose:
     """Plan 9283c1fd step 8 (G7): a 4401 close after the user dismissed the prompt does not open it again."""
 
@@ -121,10 +105,6 @@ class TestBuilderStartSendsMaxTokens:
 class TestBuilderCancel:
     """Plan 51fde95b step 13.5: Cancel aborts the send and drops the session with
     ``?force=true``; the elapsed timer runs only while a send is in flight."""
-
-
-class TestBuilderEditJson:
-    """Plan 51fde95b step 13.6: Edit JSON, Apply, then Launch sends the edited artifact."""
 
 
 class TestBuilderEditAdopts:

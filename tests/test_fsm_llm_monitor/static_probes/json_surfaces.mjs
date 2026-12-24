@@ -42,7 +42,7 @@ const conversationRow = { views: view(convSeen), raw: rawTags(el('conv-detail').
 const fsm = { name: 'Built', initial_state: 'a', states: { a: { id: 'a', description: '<b>d</b>', purpose: 'p' } } };
 serve(url => {
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
-    return { session_id: 's', response: 'hi', internal_state: { artifact_preview: { x: 1 }, builder_summary: 'plain summary' }, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm, null, 2), artifact_type: 'fsm', is_valid: true };
+    return { session_id: 's', response: 'hi', internal_state: { artifact_preview: { x: 1 }, builder_summary: 'plain summary' }, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm, null, 2), artifact_type: 'fsm', is_valid: true, design: { active: true, kind: 'fsm', versions: [{ number: 1, current: true }] } };
 });
 builder.setDeps({ showPage() {}, refreshInstances() {} });
 const stateSeen = wire(el('builder-state-content'));
@@ -53,19 +53,10 @@ const builderRow = {
     state: view(stateSeen), stateRaw: rawTags(el('builder-state-content').innerHTML),
 };
 
-// Builder again: the raw state fallback, the edited result after Apply, and a failed build's `{}`
+// Builder again: the raw state fallback
 serve(url => url.startsWith('/api/fsm/visualize') ? { nodes: [], edges: [] } : ({ session_id: 's', response: 'hi', internal_state: { note: { k: [1] } }, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm), artifact_type: 'fsm', is_valid: true }));
 builder.startBuilderSession(); await sleep(30);
 const rawState = view(stateSeen);
-builder.editBuilderResult();
-const edited = { ...fsm, name: 'Edited' };
-el('builder-result-edit').value = JSON.stringify(edited);
-builder.editBuilderResult();
-const nodeText = pre => (pre.children ?? []).map(c => c.textContent).join('');
-const applied = [resultPre.textContent === JSON.stringify(edited, null, 2), nodeText(resultPre) === JSON.stringify(edited, null, 2)];
-serve(() => ({ session_id: 's', response: 'hi', internal_state: {}, is_complete: true, error: 'no', artifact_json: '{}' }));
-builder.startBuilderSession(); await sleep(30);
-const failedBuild = [resultPre.textContent, (resultPre.children ?? []).map(c => c.className)];
 
 // Builder: a key the server never sends (`requirements`) is shown by the Raw block, as JSON (plan c9d908d4 step 2, C3)
 serve(url => url.startsWith('/api/fsm/visualize') ? { nodes: [], edges: [] } : ({ session_id: 's', response: 'hi', internal_state: { phase: 'x', requirements: { n: { a: 1 } } }, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm), artifact_type: 'fsm', is_valid: true }));
@@ -97,8 +88,6 @@ out({
     builderResult: builderRow.result.every(Boolean),
     builderRawState: same(texts({ views: rawState }), ['{\n  "note": {\n    "k": [\n      1\n    ]\n  }\n}']) && coloured({ views: rawState }),
     builderUnknownKeyIsRaw: same(texts({ views: requirementsState }), ['{\n  "phase": "x",\n  "requirements": {\n    "n": {\n      "a": 1\n    }\n  }\n}']) && coloured({ views: requirementsState }) && !requirementsHtml.includes('[object Object]') && requirementsHtml.includes('<h4>Raw</h4>') && !requirementsHtml.includes('<h4>Requirements</h4>'),
-    builderApplied: applied.every(Boolean),
-    builderFailed: same(failedBuild, ['{}', ['json-punct']]),
     builderState: same(texts({ views: builderRow.state }), ['{\n  "x": 1\n}']) && coloured({ views: builderRow.state }) && !builderRow.stateRaw,
     agentDrawer: same(texts(a), ['{\n  "a": 1\n}', '{\n  "a": 1\n}', '{\n "q": "<script>x</script>"\n}']) && coloured(a) && !a.raw,
 });

@@ -50,7 +50,7 @@ const chipOff = cmd => html('builder-chips').includes(`data-cmd="${cmd}" data-fk
 const drawn = () => ['a', 'b', 'c'].filter(id => html('builder-result-svg').includes(`>${id}<`));
 async function open(designObj, artifact) {
     builder.resetBuilder(); log.commands.length = 0; log.visualize = 0; el('builder-chat').html.length = 0;
-    startReply = { response: 'opened', internal_state: {}, ...fields(artifact), design: designObj };
+    startReply = { reply: 'opened', internal_state: {}, ...fields(artifact), design: designObj };
     builder.startBuilderSession(); await sleep(40);
 }
 async function say(text, ms = 40) { el('builder-message-input').value = text; builder.sendBuilderMessage(); await sleep(ms); }
@@ -76,7 +76,6 @@ result.handEdit = {
     drawn: drawn(),
     readOnly: design.isReadOnly(),
     editButton: el('builder-edit-btn').style.display,
-    canAdopt: design.canAdopt(),
     undoChipOff: chipOff('undo'),
     redoChipOff: chipOff('redo'),
     versionButtons: (html('design-versions').match(/data-design="goto"[^>]*>/g) ?? []).map(b => b.includes(' disabled')),
