@@ -29,7 +29,6 @@ from fsm_llm.core.definitions import (
     RunBudgetExceededError,
 )
 from fsm_llm.core.definitions.call_chain import edge, silent_state, status_in
-from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api.suspension import run_suspension
@@ -679,15 +678,10 @@ class Workflow:
                         results[-1].result.reason,
                     )
             outputs = visible_outputs(api.get_data(conversation_id))
-            if status in (Status.FAILED, Status.ABORTED) and reason is None:
-                last = results[-1].state_before if results else None
-                reason = last_failure_reason(
-                    outputs, entered_from=(last,) if last else ()
-                )
-                record = outputs.get(f"{last}_result")
+            if status in (Status.FAILED, Status.ABORTED) and reason is None and results:
+                record = outputs.get(f"{results[-1].state_before}_result")
                 if (
-                    reason is None
-                    and isinstance(record, Mapping)
+                    isinstance(record, Mapping)
                     and record.get("mode") == "parallel"
                     and record.get("status") == Status.OK.value
                 ):  # the parts ran and one gave no key it declared

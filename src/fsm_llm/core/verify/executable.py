@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from fsm_llm.core.codes import Status
-from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.definitions import FSMDefinition, StateResult
 from fsm_llm.core.definitions.executable import (
     PROBLEM_LINE_CHARS,
     ExecutableDocumentError,
@@ -274,11 +274,12 @@ def _check_contract(
         ),
         *analyze_liveness(definition, inputs=contract.inputs),
     )
-    # a state that declares a failed or aborted result returns nothing to the caller
+    # a state that always fails or aborts returns nothing to the caller (a computed status may be ok)
     unsuccessful = {
         sid
         for sid, state in definition.states.items()
-        if state.result is not None and state.result.status is not Status.OK
+        if isinstance(state.result, StateResult)
+        and state.result.status is not Status.OK
     }
     for f in findings:
         if f.code.startswith("return-key-") and f.state in unsuccessful:

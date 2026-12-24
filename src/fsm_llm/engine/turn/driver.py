@@ -11,13 +11,13 @@ from contextlib import aclosing
 from fsm_llm.aio import asteps
 from fsm_llm.constants import METADATA_KEY_TRANSITION_CLASSIFICATION
 from fsm_llm.core.definitions import (
-    CONTEXT_KEY_CUT_OFF,
     AdvanceResult,
     FSMError,
     FSMInstance,
 )
 from fsm_llm.logging import logger
 
+from .arrival import ended_result
 from .records import _TurnRecord, _TurnSnapshot
 from .surface import _PipelineSurface
 
@@ -39,13 +39,11 @@ def _logged_as(
 def _clear_turn_records(instance: FSMInstance) -> None:
     """Drop what belongs to the previous turn alone, in both turn bodies.
 
-    The cut-off record and the introspection records: without the clear an earlier reply
-    or tie decision would show as this turn's (a silent state runs no Pass 2, a BLOCKED or
+    The introspection records: without the clear an earlier reply or tie decision would show as this turn's (a silent state runs no Pass 2, a BLOCKED or
     DETERMINISTIC turn runs no classifier).
     """
     # A transition classification record belongs to its turn: clear it AFTER the snapshot so a rolled-back turn restores the prior records.
     instance.context.metadata.pop(METADATA_KEY_TRANSITION_CLASSIFICATION, None)
-    instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)
     instance.last_transition_decision = None
     instance.last_response_generation = None
 
@@ -93,7 +91,9 @@ class DriverMixin(_PipelineSurface):
             transition_outcome=turn.transition_outcome,
             response=turn.response,
             ended=ended,
-            result=state_after.result if ended else None,
+            result=ended_result(state_after, instance, (turn.state_before,))
+            if ended
+            else None,
         )
 
     def _require_non_terminal(

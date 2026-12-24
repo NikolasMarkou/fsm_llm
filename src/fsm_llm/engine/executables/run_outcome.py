@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -18,7 +18,6 @@ from fsm_llm.core.definitions.executable import (
     ExecutableError,
     InstantiationError,
 )
-from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import close_run, record_run_end
@@ -165,7 +164,6 @@ class RunOutcomeMixin:
             identity=identity,
             terminal=results[-1].result if results else None,
             strict=finish is None,
-            entered_from=(results[-1].state_before,) if results else (),
         )
         if finish is None:
             return finished
@@ -211,11 +209,9 @@ class RunOutcomeMixin:
         identity: Identity,
         terminal: StateResult | None = None,
         strict: bool = True,
-        entered_from: Collection[str] = (),
     ) -> RunResult:
         """The result of a run that ended. A terminal that declares a failure is the
-        status of the run, ahead of an absent declared output; with no reason of its own
-        it takes that of the last failed call record."""
+        status of the run, ahead of an absent declared output."""
         owner = self.executable
         envelope = owner.envelope
         detail = {"kind": owner.kind, "steps": steps, "final_state": final_state}
@@ -233,8 +229,7 @@ class RunOutcomeMixin:
             source = dict(data)
         declared = owner.contract.outputs
         absent = [key for key in declared if key not in source]
-        # a terminal that declares a failure is the status of the run (its reason is static, so
-        # the step that failed gives it: a chain has one failed state for every step)
+        # a terminal that declares a failure is the status of the run
         failed = terminal is not None and terminal.status in (
             Status.FAILED,
             Status.ABORTED,
@@ -263,9 +258,7 @@ class RunOutcomeMixin:
         )
         return RunResult(
             status=status,
-            reason=(reason or last_failure_reason(data, entered_from=entered_from))
-            if failed
-            else reason,
+            reason=reason,
             outputs=outputs,
             answer=answer,
             detail=detail,

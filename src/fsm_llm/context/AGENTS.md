@@ -17,7 +17,7 @@ Purpose: The context layer: filters for context data, the cut-off record, histor
 | `__init__.py` | Static `__all__`: re-exports of `commit` and `compactor`. `filtering` and `layout` are imported by module name |
 | `filtering.py` | `filter_context_tree` (the one recursive walker; the caller's `should_drop`, `on_drop` and `leaf` closures hold the policy), `redact_non_json_leaf`, `redacting_json_default` (a `json.dumps` `default=` hook), `ContextFilterError` |
 | `compactor.py` | `clean_context_keys` (cleans data that will be stored) and `ContextCompactor` (`summarize`) |
-| `commit.py` | `was_cut_off`, `record_cut_off` |
+| `commit.py` | `record_cut_off` |
 | `layout/__init__.py` | Static `__all__` of the prompt layout: the builders and the classification functions |
 | `layout/base.py` | `BasePromptBuilder(max_history_messages)`: the tag sanitizer (`_SAFE_TAGS`, `_TAG_PATTERN`), the prompt-side security filter (`_filter_context_for_security`), the key-count cap, the history limits, `_history_messages` (the one role rule), the shared sections |
 | `layout/extraction.py` | `FieldExtractionPromptBuilder` (the prompt of one field) and `DataExtractionPromptBuilder.build_extraction_source_sections` (context and history sections of the bulk prompt) |
@@ -45,7 +45,7 @@ Filters:
 - The id of a spawned run is hidden from prompts by value (`is_spawned_handle`, `without_spawned_handles`), never by key name, and it stays in the records that settle reads.
 
 Writes:
-- One cut-off key (`CONTEXT_KEY_CUT_OFF`) for every kind of reply, set only from the `truncated` flag of the response. Never derive a cut from text and never add a second key. The record is a new dict on each call.
+- One cut-off key (`CONTEXT_KEY_CUT_OFF`) for every kind of reply, set only from the `truncated` flag of the response. An entry stays until the next reply, or the next extraction of that field. Never derive a cut from text and never add a second key. The record is a new dict on each call.
 
 Prompts (`layout/`):
 - Text from a user, a model or context data enters a prompt only through `_sanitize_text_for_prompt`, or as JSON through `_json_cdata_block` (which escapes with `_escape_cdata`) after `_filter_context_for_security`. Never a bare `json.dumps` of context data.

@@ -7,7 +7,7 @@ modules (``expand``, ``executable*``) are never re-exported here.
 
 from __future__ import annotations
 
-from .arrival import StateResult
+from .arrival import ComputedResult, StateResult
 from .call_eval import CallEval
 from .classification import (
     ClassificationExtractionConfig,
@@ -204,6 +204,7 @@ __all__ = [
     "State",
     "StateNotFoundError",
     "StateResult",
+    "ComputedResult",
     "SynthesizeConfig",
     "Transition",
     "TransitionCondition",

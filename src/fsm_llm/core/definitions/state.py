@@ -12,7 +12,7 @@ from fsm_llm.constants import (
 )
 from fsm_llm.core.state_kinds import kind_of, state_problem
 
-from .arrival import StateResult, arrival_state_problem
+from .arrival import ComputedResult, StateResult, arrival_state_problem
 from .conversation import ConversationStateConfig
 from .kinds import (
     CallStateConfig,
@@ -159,11 +159,12 @@ class State(BaseModel):
         max_length=ARRIVAL_MAX_KEYS,
     )
 
-    result: StateResult | None = Field(
+    result: StateResult | ComputedResult | None = Field(
         default=None,
         description=(
             "The outcome a terminal state reports: a status (a core Status value) and "
-            "an optional reason. Valid only on a state with no transitions."
+            "an optional reason, each a literal or a JsonLogic expression over the "
+            "context, visits and last_reply. Valid only on a state with no transitions."
         ),
     )
 

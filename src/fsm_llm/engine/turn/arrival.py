@@ -5,15 +5,18 @@ A state may carry ``clear`` (keys dropped on entry) and ``set`` (keys written fr
 expressions), and the engine keeps a per-state visit counter that a gate or a ``set``
 expression reads as ``visits.<state_id>``. The effects run on a transition (inside its
 rollback) and for the initial state at the start of a conversation, never at a restore,
-``fork`` or ``resume``.
+``fork`` or ``resume``. ``ended_result`` is the other end: what the ``result`` of a terminal
+state says of the finished run.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Collection
 from typing import Any
 
 from fsm_llm.constants import (
+    CONTEXT_KEY_LAST_REPLY,
     CONTEXT_KEY_VISITS,
     CONTEXT_KEY_VISITS_INTERNAL,
     PROVENANCE_METADATA_KEY,
@@ -22,15 +25,26 @@ from fsm_llm.constants import (
     has_internal_prefix,
     is_forbidden_context_entry,
 )
-from fsm_llm.core.definitions import FSMInstance, State, TransitionEvaluationError
+from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions import (
+    CONTEXT_KEY_CUT_OFF,
+    ComputedResult,
+    FSMInstance,
+    State,
+    StateResult,
+    TransitionEvaluationError,
+)
 from fsm_llm.core.definitions.arrival import definition_counts_visits, visit_overlay
+from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.state_kinds import CALL, LLM, PARALLEL, WAIT, kind_of
 from fsm_llm.engine.kinds.call_records import is_own_record
+from fsm_llm.logging import logger
 
 from .surface import _PipelineSurface
 
 _NOTHING = object()
+_FAILURES = (Status.FAILED, Status.ABORTED)
 
 
 def _refuse_unsafe(state: State, key: str, value: Any = _NOTHING) -> None:
@@ -52,6 +66,68 @@ def _refuse_unsafe(state: State, key: str, value: Any = _NOTHING) -> None:
             "(an internal, reserved or secret-looking entry)",
             state_id=state.id,
         )
+
+
+def _last_reply(instance: FSMInstance) -> dict[str, Any]:
+    """The ``last_reply`` overlay: whether the last reply has ``text``, whether it was ``cut``
+    at ``max_tokens``, and the extracted ``fields`` whose last extraction was cut."""
+    record = instance.context.data.get(CONTEXT_KEY_CUT_OFF) or {}
+    said = instance.last_response_generation
+    if said is not None:
+        text = said.message
+    else:
+        history = instance.context.conversation.exchanges
+        text = next((e["system"] for e in reversed(history) if "system" in e), "")
+    return {
+        "text": bool(text.strip()),
+        "cut": record.get("reply") is True,
+        "fields": list(record.get("fields", [])),
+    }
+
+
+# The one reader of `State.result`: a computed verdict that cannot be read is a failure, never `ok` and never an exception.
+def ended_result(
+    state: State, instance: FSMInstance, entered_from: Collection[str]
+) -> StateResult | None:
+    """The outcome the terminal *state* gives the run of *instance*, in literals.
+
+    A computed ``status`` or ``reason`` is evaluated over the context, ``visits`` and
+    ``last_reply``, so call it after the reply of the state. An expression that raises or
+    yields no end status (``ok``, ``failed``, ``aborted``) or no ``Reason`` (null is none)
+    gives ``failed/unexpected_error`` and one WARNING. A failure with no reason takes that of
+    the failed form record, the one of a state of *entered_from* first. Never raises.
+    """
+    declared = state.result
+    if isinstance(declared, ComputedResult):
+        declared = _computed(state, declared, instance)
+    if declared is None or declared.reason or declared.status not in _FAILURES:
+        return declared
+    reason = last_failure_reason(instance.context.data, entered_from=entered_from)
+    return StateResult(status=declared.status, reason=reason)
+
+
+def _computed(
+    state: State, declared: ComputedResult, instance: FSMInstance
+) -> StateResult:
+    """The literals the expressions of *declared* give now."""
+    found: dict[str, Any] = {"status": declared.status, "reason": declared.reason}
+    try:
+        data = instance.context.get_merged_data()
+        data[CONTEXT_KEY_VISITS] = visit_overlay(data)
+        data[CONTEXT_KEY_LAST_REPLY] = _last_reply(instance)
+        for name, expression in declared.expressions.items():
+            found[name] = evaluate_logic(expression, data)
+        status = Status(found["status"])
+        if status not in (Status.OK, *_FAILURES):
+            raise ValueError("not an end status")
+        reason = None if found["reason"] is None else Reason(found["reason"])
+    except Exception as error:
+        logger.warning(
+            f"State '{state.id}': its result cannot be read ({type(error).__name__}); "
+            "the run counts as failed"
+        )
+        return StateResult(status=Status.FAILED, reason=Reason.UNEXPECTED_ERROR)
+    return StateResult(status=status, reason=reason)
 
 
 class ArrivalMixin(_PipelineSurface):

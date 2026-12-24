@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from fsm_llm.constants import CONTEXT_KEY_VISITS
+from fsm_llm.constants import CONTEXT_KEY_LAST_REPLY, CONTEXT_KEY_VISITS
 from fsm_llm.core.definitions import (
     FSMDefinition,
     State,
@@ -158,6 +158,21 @@ def _set_findings(state: State, arrival_keys: frozenset[str]) -> list[tuple[str,
     return found
 
 
+def _result_findings(state: State, declared: frozenset[str]) -> list[tuple[str, str]]:
+    """`(code, message)` for the keys the computed `result` of `state` reads and nothing
+    declares. A key only some path writes is fine: a verdict asks which path ran."""
+    overlays = {CONTEXT_KEY_VISITS, CONTEXT_KEY_LAST_REPLY}
+    computed = getattr(state.result, "expressions", {})
+    reads = set().union(*map(logic_referenced_keys, computed.values()))
+    return [
+        (
+            "undeclared-read",
+            f"the result of state '{state.id}' reads '{key}', which nothing declares",
+        )
+        for key in sorted(reads - declared - overlays)
+    ]
+
+
 def _proven(transition: Transition) -> set[str]:
     """Keys a taken edge proves present: every condition must pass, and a
     `requires_context_keys` entry passes only when the key is not missing."""
@@ -299,7 +314,8 @@ def analyze_data_flow(
 
     Codes, one finding per state and key:
 
-    - `undeclared-read`: a gate reads a key not declared on every path to it.
+    - `undeclared-read`: a gate reads a key not declared on every path to it, or a
+      computed `result` reads one that no reachable state, input or handler declares.
     - `undeclared-input`: a key the state's kind reads on arrival (`read_keys`) or
       a `set` expression reads is not declared on every path to ARRIVAL (after
       `clear` and the earlier `set` keys). `visits` is always declared.
@@ -320,6 +336,9 @@ def analyze_data_flow(
     results = result_key_names(definition)
     arrival = _arrival(definition, given)
     available = _with_own_production(definition, arrival)
+    ever = given.union(
+        *(_produced(states[sid], handler_only, results) for sid in available)
+    )
     findings: list[FlowFinding] = []
 
     def add(code: str, sid: str, message: str) -> None:
@@ -339,7 +358,10 @@ def analyze_data_flow(
                 sid,
                 f"state '{sid}' has extraction_instructions but no declared extraction",
             )
-        for code, message in _set_findings(state, arrival[sid]):
+        for code, message in (
+            *_set_findings(state, arrival[sid]),
+            *_result_findings(state, ever | handler_only),
+        ):
             add(code, sid, message)
         for key in sorted(
             set(kind_of(state).read_keys(state)) - _on_entry(state, arrival[sid])
@@ -371,9 +393,6 @@ def analyze_data_flow(
     wanted = tuple(dict.fromkeys(return_keys))
     terminals = [sid for sid in available if not states[sid].transitions]
     if wanted and terminals:
-        ever = given.union(
-            *(_produced(states[sid], handler_only, results) for sid in available)
-        )
         proven = _guaranteed(definition, given)
         for sid in terminals:
             for key in wanted:

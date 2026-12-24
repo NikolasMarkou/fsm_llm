@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from fsm_llm.aio import acall
 from fsm_llm.constants import COMPLETION_TOOL_CHOICE_KEYWORDS
-from fsm_llm.context import record_cut_off, was_cut_off
+from fsm_llm.context import record_cut_off
 from fsm_llm.context.layout import sanitize_text_for_prompt
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
@@ -240,8 +240,7 @@ class LLMExecutor(StateExecutor):
         log.debug(
             f"Completion turn: kind={reply.kind}, calls={[c.name for c in reply.calls]}"
         )
-        if was_cut_off(reply):
-            record_cut_off(instance, field=config.result_key)
+        record_cut_off(instance, reply, field=config.result_key)
         # `finish_reason` stays out of the committed result: its value is {text, calls}.
         extracted: dict[str, Any] = {
             config.result_key: _result_record(instance.current_state, reply)

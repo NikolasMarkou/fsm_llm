@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.aio import acall
-from fsm_llm.context import record_cut_off, was_cut_off
+from fsm_llm.context import record_cut_off
 from fsm_llm.core.coerce import coerce_float, coerce_int, parse_bool_word
 from fsm_llm.core.definitions import (
     FieldExtractionConfig,
@@ -225,8 +225,7 @@ class ConversationFieldsMixin(_ConversationSurface):
                 )
 
             response = self._validate_field_extraction(response, field_config)
-            if was_cut_off(response):
-                record_cut_off(instance, field=field_config.field_name)
+            record_cut_off(instance, response, field=field_config.field_name)
 
             # Never log `response.value` or `validation_error` raw (a reason quotes the value): `redact_context` judges it, and a hidden value withholds the reason too.
             name = field_config.field_name

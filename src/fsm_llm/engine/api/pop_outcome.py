@@ -19,7 +19,6 @@ from fsm_llm.core.definitions import (
     fsm_id_of,
     handler_only_names,
 )
-from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.core.state_kinds import classified
 from fsm_llm.engine.kinds.call_records import chosen_target, final_record
 from fsm_llm.engine.kinds.frames import ANSWER_OUTPUT
@@ -69,7 +68,7 @@ def _outcome(
 
     Merged: ``config.returns`` when the call declares it (every entry required), else the
     output map of the pushed target (``_mapped_returns``; none for a graph value, *evaluated*,
-    or a target that cannot be proven). A child whose terminal ``result`` declares ``failed``
+    or a target that cannot be proven). A child whose terminal ``result`` gives ``failed``
     or ``aborted`` gives the call that status; one that did not end is
     ``aborted/budget_spent``."""
     target = chosen_target(config, parent_data)
@@ -87,23 +86,10 @@ def _outcome(
         return settled(Status.ABORTED, Reason.BUDGET_SPENT)
     # a child that ended in a state whose declared result is a failure is no success: its
     # status is the call's and nothing is merged
-    peek = api.fsm_manager.peek_turn(child.conversation_id)
-    state = None if peek is None else child.fsm_definition.states.get(peek[0])
-    terminal = None if state is None else state.result
+    terminal = api.fsm_manager.ended_result(child.conversation_id)
     child_data = api.fsm_manager.copy_raw_context_data(child.conversation_id) or {}
     if terminal is not None and terminal.status in (Status.FAILED, Status.ABORTED):
-        # a terminal result is static: the step of the child that failed gives the reason
-        ended_in = "" if peek is None else peek[0]
-        entered_from = [
-            sid
-            for sid, source in child.fsm_definition.states.items()
-            if any(edge.target_state == ended_in for edge in source.transitions)
-        ]
-        return settled(
-            terminal.status,
-            terminal.reason
-            or last_failure_reason(child_data, entered_from=entered_from),
-        )
+        return settled(terminal.status, terminal.reason)
     merged: dict[str, Any] = {}
     if config.returns:
         found = declared_returns(

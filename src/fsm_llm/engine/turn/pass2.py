@@ -13,9 +13,8 @@ from fsm_llm.constants import (
     CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT,
     METADATA_KEY_NESTED_FRAME,
 )
-from fsm_llm.context import record_cut_off, was_cut_off
+from fsm_llm.context import record_cut_off
 from fsm_llm.core.definitions import (
-    CONTEXT_KEY_CUT_OFF,
     DataExtractionResponse,
     FSMInstance,
     ResponseGenerationRequest,
@@ -43,8 +42,10 @@ class Pass2Mixin(_PipelineSurface):
         history exactly like a generated reply; writes no ``llm/request`` and no
         ``llm/response``. It wins over the silent-state rule.
         """
-        instance.last_response_generation = ResponseGenerationResponse(message=text)
+        said = ResponseGenerationResponse(message=text)
+        instance.last_response_generation = said
         instance.context.conversation.add_system_message(text)
+        record_cut_off(instance, said)
         return text
 
     async def _stream_response_generation_pass(
@@ -139,6 +140,7 @@ class Pass2Mixin(_PipelineSurface):
                 call.stream_done(full_message)
                 if full_message and persist:
                     instance.context.conversation.add_system_message(full_message)
+                    record_cut_off(instance, None)  # a streamed reply is never flagged
                     log.debug("Streaming response generation completed")
 
     # ----------------------------------------------------------
@@ -155,7 +157,6 @@ class Pass2Mixin(_PipelineSurface):
         """
         log = logger.bind(conversation_id=conversation_id)
 
-        instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)
         current_state = self.get_state(instance, conversation_id)
 
         say_text = kind_of(current_state).say_text(current_state, instance.context.data)
@@ -184,8 +185,7 @@ class Pass2Mixin(_PipelineSurface):
                 await call.aresponse(response)
         instance.last_response_generation = response
         instance.context.conversation.add_system_message(response.message)
-        if was_cut_off(response):
-            record_cut_off(instance, reply=True)
+        record_cut_off(instance, response)
 
         log.info("Generated initial response")
         return response.message
@@ -242,8 +242,7 @@ class Pass2Mixin(_PipelineSurface):
                 await call.aresponse(response)
         instance.last_response_generation = response
         instance.context.conversation.add_system_message(response.message)
-        if was_cut_off(response):
-            record_cut_off(instance, reply=True)
+        record_cut_off(instance, response)
 
         log.debug("Response generation pass completed")
         return response.message
