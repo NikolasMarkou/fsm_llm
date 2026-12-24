@@ -105,9 +105,12 @@ const parked = log.gets.length;
 await sleep(100);
 const quiet = log.gets.length - parked;
 state.currentPage = 'builder';
+const back = Date.now();
 builder.onShowBuilder();
 await sleep(100);
-result.leave = { quiet, resumed: log.gets.length - parked };
+// One poll loop runs again, never two: at most one poll per period of the time that really passed.
+const again = log.gets.length - parked;
+result.leave = { quiet, resumed: again > 0 && again <= (Date.now() - back) / 19 + 2 };
 
 // No sessionStorage (a private window): a run still starts and polls, nothing is kept.
 cancelled = true;

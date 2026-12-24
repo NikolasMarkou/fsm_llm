@@ -1592,7 +1592,7 @@
   },
   "leave": {
    "quiet": 0,
-   "resumed": 5
+   "resumed": true
   },
   "no_storage": {
    "posts": 1,

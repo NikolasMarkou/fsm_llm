@@ -262,6 +262,12 @@ disallow_untyped_defs = false
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
 
+# Reached only through `jsonschema`: its stub uses syntax of Python 3.12, and the target here is 3.11.
+[[tool.mypy.overrides]]
+module = "rpds.*"
+follow_imports = "skip"
+follow_imports_for_stubs = true
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
