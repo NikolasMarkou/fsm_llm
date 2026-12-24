@@ -23,6 +23,7 @@ from fsm_llm.eval import (
     EvalDatasetError,
     Expectations,
     TrialResult,
+    check_expectations,
     load_cases,
     run_case_trial,
     run_cases,
@@ -159,8 +160,8 @@ class TestLoadCases:
 # ---------------------------------------------------------------------------
 
 
-def _observed(**overrides) -> TrialResult:
-    trial = TrialResult(
+def _observed() -> TrialResult:
+    return TrialResult(
         case_id="c",
         trial=1,
         passed=False,
@@ -170,12 +171,29 @@ def _observed(**overrides) -> TrialResult:
         context={"name": "Ada", "empty": None},
         ended=True,
     )
-    for key, value in overrides.items():
-        setattr(trial, key, value)
-    return trial
 
 
 class TestCheckExpectations:
+    def test_all_checks_hold(self):
+        assert check_expectations(Expectations(**_FULL_EXPECT), _observed()) == []
+
+    @pytest.mark.parametrize(
+        ("expect", "fragment"),
+        [
+            ({"final_state": "start"}, "final_state"),
+            ({"visited_states": ["middle"]}, "'middle' not visited"),
+            ({"context": {"name": "Bob"}}, "context.name: expected 'Bob'"),
+            ({"context": {"age": 3}}, "context.age: missing"),
+            ({"context_keys": ["empty"]}, "'empty' missing or null"),
+            ({"context_keys": ["absent"]}, "'absent' missing or null"),
+            ({"responses_contain": ["goodbye"]}, "'goodbye' not in any response"),
+            ({"ended": False}, "ended: expected False"),
+        ],
+    )
+    def test_each_check_can_fail(self, expect, fragment):
+        (failure,) = check_expectations(Expectations(**expect), _observed())
+        assert fragment in failure
+
     def test_empty_expectations_rejected(self):
         with pytest.raises(ValueError, match="at least one check"):
             Expectations()

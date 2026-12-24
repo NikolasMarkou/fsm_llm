@@ -200,14 +200,30 @@ _FORBIDDEN = re.compile(
 )
 
 
-def _models() -> dict[str, type[BaseModel]]:
-    return {
+_EXEMPT = {
+    # a file inside a skill folder; `resolve_within` checks it (the second class inherits it)
+    ("SkillTextRequest", "path"),
+    ("SaveSkillFileRequest", "path"),
+    # stub tools: a name, a description, a canned reply
+    ("LaunchAgentRequest", "tools"),
+    # names, judged by `check_tool_steps` against the operator's `--tools`
+    ("PipelineCard", "tools"),
+}
+
+
+def test_no_request_model_has_a_path_or_an_operator_source_field():
+    models = {
         name: obj
         for name, obj in vars(definitions).items()
         if isinstance(obj, type)
         and issubclass(obj, BaseModel)
-        and obj.__module__ == definitions.__name__
-        and name.endswith(
-            ("Request", "Card")
-        )  # what a client sends; replies are not scanned
+        and name.endswith(("Request", "Card"))  # what a client sends
     }
+    assert {"SavePipelineRequest", "RunPipelineRequest"} <= set(models)
+    found = {
+        (name, field)
+        for name, cls in models.items()
+        for field in cls.model_fields
+        if _FORBIDDEN.search(field)
+    }
+    assert found == _EXEMPT

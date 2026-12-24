@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm_design import Change, diff_artifacts
+from fsm_llm_design import diff_artifacts
 from tests.state_shapes import raw_state
 
 
@@ -128,10 +128,6 @@ def _agent() -> dict:
     }
 
 
-def _fields(change: Change) -> dict[str, str]:
-    return {f.name: f.summary for f in change.fields}
-
-
 class TestNoChange:
     def test_empty_documents_do_not_raise(self):
         assert diff_artifacts("fsm", {}, {}).render() == "No change."
@@ -153,3 +149,44 @@ class TestNoChange:
             diff_artifacts("pattern", {}, {})
         with pytest.raises(ValueError):
             diff_artifacts("fsm", [], {})  # type: ignore[arg-type]
+
+
+_ASK = ("states", "ask", "conversation")
+_EDGE = ("states", "start", "transitions", 0)
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "key", "fields"),
+    [
+        ((*_ASK, "purpose"), "NEW", "ask", ["purpose"]),
+        ((*_ASK, "required_context_keys"), ["n"], "ask", ["required_context_keys"]),
+        (
+            (*_ASK, "classification_extractions"),
+            [],
+            "ask",
+            ["classification_extractions"],
+        ),
+        ((*_EDGE, "priority"), 3, "start -> ask", ["priority"]),
+        ((*_EDGE, "conditions"), [], "start -> ask", ["condition_text", "gate"]),
+        ((*_EDGE, "conditions", 0, "logic"), {"!!": [1]}, "start -> ask", ["gate"]),
+    ],
+    ids=["text", "keys", "classification", "priority", "no-gate", "gate"],
+)
+def test_one_changed_field_is_one_change_that_names_it(path, value, key, fields):
+    changed = _fsm()
+    at = changed
+    for part in path[:-1]:
+        at = at[part]
+    at[path[-1]] = value
+    (change,) = diff_artifacts("fsm", _fsm(), changed).changes
+    area = "edge" if "->" in key else "state"
+    assert (change.area, change.op, change.key) == (area, "changed", key)
+    assert [f.name for f in change.fields] == fields
+
+
+def test_an_added_and_a_removed_state_are_told_apart():
+    smaller = _fsm()
+    del smaller["states"]["done"]
+    for pair, op in (((smaller, _fsm()), "added"), ((_fsm(), smaller), "removed")):
+        (change,) = diff_artifacts("fsm", *pair).changes
+        assert (change.area, change.op, change.key) == ("state", op, "done")

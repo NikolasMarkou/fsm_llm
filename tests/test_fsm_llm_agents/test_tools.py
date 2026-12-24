@@ -733,6 +733,17 @@ _SHAPES = [
 
 
 class TestRegisterFunctionShapes:
+    @pytest.mark.parametrize(
+        ("label", "fn", "params", "expected"), _SHAPES, ids=[s[0] for s in _SHAPES]
+    )
+    def test_registers_infers_and_executes(self, label, fn, params, expected):
+        registry = ToolRegistry()
+        registry.register_function(fn, name=label, description="d")
+        schema = registry.get(label).parameter_schema
+        assert schema["properties"]["query"] == {"type": "string"}
+        result = registry.execute(ToolCall(tool_name=label, parameters=params))
+        assert (result.success, result.result) == (True, expected)
+
     def test_positional_only_missing_value_is_a_failed_call(self):
         runs: list[str] = []
 

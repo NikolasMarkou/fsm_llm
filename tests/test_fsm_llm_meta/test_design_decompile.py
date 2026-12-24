@@ -172,6 +172,24 @@ def _assert_round_trips(kind: str, doc: dict[str, Any], registry=None) -> Decomp
 # --------------------------------------------------------------------------- (a) the corpus
 
 
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("pizza", "fsm"),
+        ("appt", "fsm"),
+        ("ticket", "fsm"),
+        ("wf", "workflow"),
+        ("agent", "agent"),
+    ],
+)
+def test_what_the_builder_wrote_round_trips(name, kind):
+    doc = _load(DESIGN / f"{name}.json")
+    result = _assert_round_trips(kind, doc)
+    assert "carried out" not in spec_text(result.spec)  # code appends it to an agent
+    if kind != "fsm":
+        assert _build(kind, result.spec) == doc
+
+
 # --------------------------------------------------------------------------- (b) compiled specs
 
 
@@ -190,6 +208,18 @@ GATES = [
 
 
 class TestRoundTripOverCompiledSpecs:
+    @pytest.mark.parametrize("when", GATES, ids=lambda w: f"{w['key']}-{w['op']}")
+    def test_every_gate_op_comes_back_as_written(self, when):
+        asks = {"extraction_instructions": "Read it."}
+        spec = _fsm_spec(
+            states=[
+                _state("start", **asks, required_context_keys=[when["key"]]),
+                _state("done"),
+            ],
+            transitions=[_edge("start", "done", when)],
+        )
+        assert _assert_round_trips("fsm", _build("fsm", spec)).spec == spec
+
     def test_a_fallback_edge_keeps_no_gate_and_the_900_priority(self):
         spec = _fsm_spec(
             states=[
@@ -269,6 +299,17 @@ class TestFsmRefusals:
         _refused("fsm", doc, "is a call state")
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("max_steps", 5), ("max_seconds", 5), ("target", "meta_builder")],
+)
+def test_a_step_the_builder_would_not_write_is_read_only(field, value):
+    doc = _build("workflow", _wf_spec())
+    assert decompile("workflow", doc).editable
+    _call(doc, "summarize")[field] = value
+    assert not decompile("workflow", doc).editable
+
+
 class TestNothingRaises:
     JUNK: ClassVar[list[Any]] = [
         None,
@@ -341,6 +382,14 @@ def _padded(kind: str, extra: int) -> dict[str, Any]:
     doc = _build(kind, spec)
     assert len(format_artifact_json(doc)) == CAP + extra
     return doc
+
+
+@pytest.mark.parametrize("kind", ["fsm", "agent"])
+def test_a_document_one_character_over_the_cap_is_read_only(kind):
+    assert decompile(kind, _padded(kind, 0)).editable
+    over = decompile(kind, _padded(kind, 1))
+    assert not over.editable
+    assert f"{CAP + 1} characters" in over.editable_reason
 
 
 # --------------------------------------------------------------------------- (e) hostile text

@@ -34,12 +34,13 @@ import pytest
 from fsm_llm import API
 from fsm_llm.agents.agent import Agent
 from fsm_llm.agents.pattern_chain import raw_context
-from fsm_llm.core.definitions import CallStateConfig
+from fsm_llm.core.definitions import CallStateConfig, FSMDefinition
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.logging import logger
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog
+from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -154,14 +155,6 @@ def _run(
             _SECRET.encode() in p.read_bytes() for p in root.rglob("*") if p.is_file()
         ),
     }
-
-
-_ROWS: dict[str, dict[str, bool]] = {
-    "ran": {},
-    "tool-failed": {"fails": True},
-    "approved": {"flagged": True},
-    "denied": {"flagged": True, "answer": False},
-}
 
 
 class TestNothingGrowsAgainstTheHandlerPath:
@@ -301,8 +294,47 @@ def _model_report(call, state_fields=None):
     return [m for m in report.errors if m.startswith("[model] ")]
 
 
+class TestWhoMayWriteASecretName:
+    @pytest.mark.parametrize("name", _NAMES)
+    def test_an_operator_mapping_loads_and_v7_and_g5_refuse_a_models(self, name):
+        inputs = {name: {"var": "topic"}}
+        FSMDefinition(**_definition(inputs))
+        assert any(
+            "looks like a secret" in m for m in _model_report({"inputs": inputs})
+        )
+        findings = check_policy(_definition(inputs), SynthesisPolicy())
+        assert "secret-key" in {f.code for f in findings}
+
+
+_NESTED_READS = (
+    {"var": "cfg.api_key"},
+    {"var": ["cfg.0.password", "none"]},
+    {"cat": ["x", {"var": "cfg.auth.token"}]},
+    {"map": [{"var": "accounts"}, {"var": "password"}]},
+    {"reduce": [{"var": "accounts"}, {"var": "current.api_key"}, ""]},
+)
+
+
 class TestWhatAModelMayNotRead:
-    """Review of plan 86494fb1: the names behind a model-written call or `set`."""
+    """The names behind a model-written call or `set`."""
+
+    @pytest.mark.parametrize("read", _NESTED_READS)
+    def test_v7_and_g5_refuse_a_nested_secret(self, read):
+        in_set = _definition(["copy"])
+        in_set["states"]["work"]["set"] = {"copy": read}
+        for definition, errors in (
+            (_definition({"x": read}), _model_report({"inputs": {"x": read}})),
+            (in_set, _model_report({"inputs": ["copy"]}, {"set": {"copy": read}})),
+        ):
+            assert any("looks like a secret" in m for m in errors)
+            findings = check_policy(definition, SynthesisPolicy())
+            assert "secret-key" in {f.code for f in findings}
+
+    def test_an_ordinary_nested_read_stays(self):
+        read = {"var": "cfg.token_count"}
+        assert _model_report({"inputs": {"x": read}}) == []
+        findings = check_policy(_definition({"x": read}), SynthesisPolicy())
+        assert "secret-key" not in {f.code for f in findings}
 
     def test_v7_refuses_a_secret_field_of_a_tool_result(self):
         errors = _model_report({"returns": {"copy": "value.token"}})

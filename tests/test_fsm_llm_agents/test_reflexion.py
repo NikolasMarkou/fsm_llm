@@ -2,12 +2,14 @@ from __future__ import annotations
 
 """Tests for fsm_llm.agents.reflexion module and Reflexion FSM definition."""
 
-from typing import Any
+import pytest
 
 from fsm_llm.agents import Agent
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
 )
+from tests import pattern_runs as runs
 from tests.agent_reads import watch
 from tests.pattern_fsms import build_reflexion_fsm
 from tests.test_fsm_llm_agents.support import (
@@ -74,21 +76,27 @@ class TestReflexionFSM:
 
 
 # ---------------------------------------------------------------------------
-# Reflexion constants
+# conclude needs tool evidence
 # ---------------------------------------------------------------------------
 
 
-# ---------------------------------------------------------------------------
-# D-008: conclude needs tool evidence (plan-2026-09-24T091842-c1d5bfbc)
-# ---------------------------------------------------------------------------
-
-
-def _run_recording_states(agent: Any) -> tuple[Any, list[str]]:
-    """Run the agent; return (result, state before each loop turn)."""
+@pytest.mark.parametrize("pattern", ["react", "reflexion"])
+@pytest.mark.parametrize("tool", ["none", "no-such-tool"])
+def test_a_stop_before_any_tool_ran_is_no_answer(pattern, tool):
     states: list[str] = []
-
-    def _hook(api: Any, conversation_id: str, iteration: int) -> None:
-        states.append(api.get_current_state(conversation_id))
-
-    watch(agent, on_step=_hook)
-    return agent.run("What is 2 + 2?"), states
+    agent = Agent(
+        pattern,
+        runs._tools(),
+        max_iterations=6,
+        llm_interface=runs.ScriptedModel(tool, terminate_at=1),
+    )
+    watch(
+        agent,
+        on_step=lambda api, conversation_id, _: states.append(
+            api.get_current_state(conversation_id)
+        ),
+    )
+    result = agent.run("What is 2 + 2?")
+    assert "premature" in states
+    assert result.status is Status.FAILED
+    assert result.detail["tools_used"] == []

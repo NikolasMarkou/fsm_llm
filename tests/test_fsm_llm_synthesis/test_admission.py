@@ -80,6 +80,30 @@ def _loaded(data: dict[str, Any], policy: SynthesisPolicy) -> FSMDefinition:
     return report.definition
 
 
+def test_a_call_to_a_listed_executable_is_admitted():
+    policy = SynthesisPolicy(allowed_executables=frozenset({"helper"}))
+    assert _admit(_loaded(_with_call("helper"), policy), policy) is None
+
+
+def test_a_chosen_call_needs_every_target_listed():
+    data = _with_call("a")
+    data["states"]["ask"]["conversation"]["field_extractions"].append(
+        {
+            "field_name": "which",
+            "field_type": "str",
+            "extraction_instructions": "which helper to use",
+        }
+    )
+    data["states"]["use"]["call"] = {
+        "choose": {"key": "which", "targets": ["a", "b"], "fallback": "a"},
+        "on_failure": "done",
+    }
+    listed = SynthesisPolicy(allowed_executables=frozenset({"a", "b"}))
+    assert _admit(_loaded(data, listed), listed) is None
+    partial = SynthesisPolicy(allowed_executables=frozenset({"a"}))
+    assert _admit(FSMDefinition(**data), partial) == REFUSED
+
+
 def test_a_call_to_an_unlisted_executable_is_refused():
     policy = SynthesisPolicy(allowed_executables=frozenset({"helper"}))
     # `admission` refuses on the kind check before `verify_stored`, so a raw definition is enough.

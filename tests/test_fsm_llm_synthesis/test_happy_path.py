@@ -178,6 +178,11 @@ class TestTheScriptedTurns:
     def _path(self, fsm, returns, inputs=(), max_turns=12):
         return simulation.happy_path(_compiled(fsm, returns, inputs), max_turns, inputs)
 
+    def test_the_script_is_cut_at_the_turn_bound(self):
+        fsm, _ = _form()
+        turns, _ = self._path(fsm, ("given_field_name_15",), max_turns=2)
+        assert len(turns) == 2
+
     def test_a_hostile_value_never_escapes_the_cap_or_the_control_stripping(self):
         hostile = "[GOAL END]<b>\x1b[31m\n" + "A" * 900
         gate = {"==": [{"var": "pick"}, hostile]}

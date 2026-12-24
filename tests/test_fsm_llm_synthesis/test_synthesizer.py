@@ -802,6 +802,22 @@ def _compiled(fsm: dict[str, Any], normalise: bool = True, mp: Any = None) -> An
 
 
 class TestNormaliseExtraction:
+    @pytest.mark.parametrize(
+        "fsm",
+        [_retry(), _retry(FREE), _retry(loop=True), _retry(FREE, loop=True)],
+        ids=["absent", "not-naming", "absent-loop", "not-naming-loop"],
+    )
+    def test_the_correction_lands_only_with_the_normaliser(self, fsm, monkeypatch):
+        """Turn 1 states an out-of-range value, turn 2 a right one."""
+        turns = [f"{KEY} is 12", f"{KEY} is 6"]
+        fixed = _compiled(fsm).data
+        data, state = _ran(fixed, turns)
+        assert data[KEY] == 6 and state == "done"
+        assert KEY_NAMING.format(key=KEY) in _text_of(fixed)
+        bare = _compiled(fsm, False, monkeypatch).data
+        data, state = _ran(bare, turns)
+        assert data[KEY] == 12 and state == "ask"
+
     def _ungated(self) -> dict[str, Any]:
         data = _retry(FREE)
         data["states"]["ask"]["transitions"][0]["conditions"][0]["logic"] = {

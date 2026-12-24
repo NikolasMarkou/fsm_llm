@@ -174,7 +174,26 @@ def _rows() -> dict[str, runs.Case]:
     }
 
 
-# -- every combination of the variants of `react` ----------------------------------------
+def _parity_rows() -> dict[str, runs.Case]:
+    native = {
+        f"native_fc-{int(s)}{int(f)}": _native(s, f) for s in (0, 1) for f in (0, 1)
+    }
+    return {**_rows(), **native}
+
+
+@pytest.mark.parametrize("name", sorted(_parity_rows()))
+def test_an_agent_runs_the_same_in_a_frame_as_by_run(name: str) -> None:
+    case = _parity_rows()[name]
+    result, requests, edges = _direct(case.build, case)
+    model = _model(case)
+    with runs._frozen_today():
+        _, _, data = _host(case.build(model), model, case.task)
+    record = data["call_result"]
+    assert record["status"] == result.status.value
+    assert record["reason"] == (result.reason and result.reason.value)
+    assert record.get("value") == result.answer
+    assert edges and model.__dict__.get("edges", []) == edges
+    assert _requests(model) == requests
 
 
 # -- what a frame refuses, and what it does when it cannot finish -------------------------

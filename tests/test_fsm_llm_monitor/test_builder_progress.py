@@ -1,8 +1,7 @@
 """Tests for ``GET /api/builder/progress/{session_id}``.
 
 The route reads the stage holder of a design session while a send or a command runs under the busy
-slot, and answers ``null`` when no call runs. It must never wait for the call it describes. The rows
-hold it from these sides:
+slot, and answers ``null`` when no call runs. It must never wait for the call it describes.
 """
 
 from __future__ import annotations
@@ -10,22 +9,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from .test_builder_design import _Rig
-
-
-def _hold(
-    rig: _Rig, gate: threading.Event, started: threading.Event, when: Any
-) -> None:
-    """Make the scripted model block on ``gate`` at each call ``when(request)`` says yes to."""
-    real = rig.llm.complete
-
-    def blocking(request: Any) -> Any:
-        if when(request):
-            started.set()
-            gate.wait(10)
-        return real(request)
-
-    rig.llm.complete = blocking  # type: ignore[method-assign]
+from tests.test_fsm_llm_meta.test_design_session import _ops, say
 
 
 class TestIdleAndUnknown:
@@ -35,3 +19,33 @@ class TestIdleAndUnknown:
         assert resp.status_code == 404
         assert resp.json()["detail"] == "Builder session not found"
         assert rig.command("builder-nope", "show").status_code == 404
+
+
+def test_the_stage_is_read_while_a_call_holds_the_session(rig):
+    sid = rig.built()
+    rig.script(_ops(say("Welcome")))
+    gate, started = threading.Event(), threading.Event()
+    real = rig.llm.complete
+
+    def blocking(request: Any) -> Any:
+        started.set()
+        gate.wait(10)
+        return real(request)
+
+    rig.llm.complete = blocking
+    out: list[Any] = []
+    body = {"session_id": sid, "message": "greet"}
+    worker = threading.Thread(
+        target=lambda: out.append(rig.client.post("/api/builder/send", json=body))
+    )
+    worker.start()
+    try:
+        assert started.wait(10)
+        assert rig.command(sid, "show").status_code == 409  # the slot is held
+        shown = rig.client.get(f"/api/builder/progress/{sid}").json()["progress"]
+        assert shown["stage"] == "edit"
+    finally:
+        gate.set()
+        worker.join(10)
+    assert out[0].json()["reply_kind"] == "edit"
+    assert rig.client.get(f"/api/builder/progress/{sid}").json()["progress"] is None

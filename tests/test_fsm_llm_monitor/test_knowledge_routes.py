@@ -2,35 +2,41 @@
 
 from __future__ import annotations
 
-import hashlib
 import shutil
-import sys
-import time
 from pathlib import Path
-from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm_monitor import __main__ as monitor_main
-from fsm_llm_monitor.server import app, configure
+from fsm_llm_monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip
-from tests.test_fsm_llm_monitor.support import _manager
+from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
 
-def _run(monkeypatch, *args) -> tuple[int, mock.Mock]:
-    """Run the CLI with ``args``; the server never listens (its run raises Ctrl-C). Returns the
-    exit code and the uvicorn ``run`` double."""
-    import uvicorn
+class TestKnowledgeFlags:
+    @pytest.mark.parametrize("name", ["okf", "skills"])
+    def test_a_flag_attaches_the_resolved_directory_and_creates_nothing(
+        self, name, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        run_main_cli(monkeypatch, f"--{name}", "later")
+        manager = get_manager()
+        roots = {"okf": manager.okf_root, "skills": manager.skills_root}
+        assert roots.pop(name) == (tmp_path / "later").resolve()
+        assert list(roots.values()) == [None]
+        assert not (tmp_path / "later").exists()
 
-    monkeypatch.setattr(sys, "argv", ["fsm-llm-monitor", "--no-browser", *args])
-    run = mock.Mock(side_effect=KeyboardInterrupt)
-    monkeypatch.setattr(uvicorn.Server, "run", run)
-    with pytest.raises(SystemExit) as stop:
-        monitor_main.main_cli()
-    return stop.value.code, run
+    @pytest.mark.parametrize("flag", ["--okf", "--skills"])
+    def test_a_file_is_one_stderr_line_and_exit_1(
+        self, flag, tmp_path, monkeypatch, capsys
+    ):
+        target = tmp_path / "file.txt"
+        target.write_text("x", encoding="utf-8")
+        assert run_main_cli(monkeypatch, flag, str(target)) == 1
+        (line,) = capsys.readouterr().err.strip().splitlines()
+        assert flag in line and "not a directory" in line
 
 
 # --------------------------------------------------------------------------
@@ -244,12 +250,6 @@ class TestSkillsReads:
 _DIGEST = "0" * 64
 
 
-def _send(client: TestClient, method, url, body=None, params=None, **kw):
-    if method == "DELETE":
-        return client.delete(url, params=params, **kw)
-    return client.post(url, json=body, params=params, **kw)
-
-
 def _tree(root: Path) -> dict[str, tuple[str, bytes | None, int]]:
     """Every entry under *root*: its kind, bytes (files) and permission bits."""
     found = {}
@@ -259,10 +259,6 @@ def _tree(root: Path) -> dict[str, tuple[str, bytes | None, int]]:
         data = path.read_bytes() if kind == "file" else None
         found[path.relative_to(root).as_posix()] = (kind, data, info.st_mode & 0o7777)
     return found
-
-
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def _open_concept(client, cid: str) -> dict:
@@ -311,6 +307,17 @@ class TestOkfWrites:
         assert body["issues"] and all(i["severity"] == "error" for i in body["issues"])
         assert {"severity", "code", "message"} <= set(body["issues"][0])
         _clean(resp, tmp_path)
+        assert _tree(kb) == before
+
+    def test_delete_of_a_reserved_file_is_400_and_keeps_it(self, client, kb):
+        before = _tree(kb)
+        for url, params in (
+            ("/api/okf/demo/concept", {"id": "index"}),
+            ("/api/skills/pdf-tools/file", {"path": "SKILL.md"}),
+        ):
+            digest = client.get(url, params=params).json()["digest"]
+            resp = client.delete(url, params={**params, "digest": digest})
+            assert resp.status_code == 400, url
         assert _tree(kb) == before
 
     def test_a_save_into_a_missing_bundle_is_404(self, client, tmp_path):
@@ -386,35 +393,3 @@ class TestSkillWrites:
         )
         assert resp.status_code == 400
         assert _tree(kb) == before
-
-
-def _race(post, wrap_target: str, monkeypatch) -> list[int]:
-    """Run *post* in two threads at once, with the read of the stored file inside the
-    writer's lock slowed down, so two saves that both passed the digest check would both
-    write: the statuses, sorted."""
-    import importlib
-    import threading
-
-    module_name, _, name = wrap_target.rpartition(".")
-    module = importlib.import_module(module_name)
-    real = getattr(module, name)
-
-    def slow(*args, **kwargs):
-        found = real(*args, **kwargs)
-        time.sleep(0.3)
-        return found
-
-    monkeypatch.setattr(module, name, slow)
-    start = threading.Barrier(2)
-    statuses: list[int] = []
-
-    def run(index: int) -> None:
-        start.wait()
-        statuses.append(post(index).status_code)
-
-    threads = [threading.Thread(target=run, args=(i,)) for i in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=30)
-    return sorted(statuses)

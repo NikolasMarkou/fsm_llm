@@ -111,3 +111,14 @@ def _confirm(gate_value: str = "true", *, op: str = "==", extra_key: str = "") -
 def _types(builder: _FsmDocument, state: str) -> dict[str, str]:
     entries = builder.to_dict()["states"][state]["conversation"]["field_extractions"]
     return {e["field_name"]: e["field_type"] for e in entries}
+
+
+def test_a_key_an_edge_compares_with_true_or_false_is_a_bool():
+    """Typed ``str`` the model wrote "yes" and the gate ``== true`` never passed."""
+    for value, op in (("true", "=="), ("false", "=="), ("true", "!="), ("False", "==")):
+        outcome, errors, builder = _build(_confirm(value, op=op, extra_key="note"))
+        assert (outcome, errors) == ("valid", [])
+        assert _types(builder, "confirm") == {"confirmed": "bool", "note": "str"}
+    for value, op in (("yes", "=="), ("true,false", "in"), ("1", ">=")):
+        _, _, builder = _build(_confirm(value, op=op))
+        assert _types(builder, "confirm") == {"confirmed": "str"}, (value, op)

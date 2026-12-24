@@ -124,9 +124,45 @@ def _put(d: dict[str, Any], where: str, name: str) -> None:
         raise AssertionError(where)
 
 
+_POSITIONS = [
+    "field",
+    "field_context_keys",
+    "classification",
+    "classification_context_keys",
+    "required",
+    "requires",
+    "var",
+    "read_keys",
+    "write_keys",
+    "handler_only",
+    "synth_inputs",
+    "synth_return_keys",
+    "synth_result_key",
+]
+
+
 class TestCheckPolicyOneHostileCasePerCode:
     def test_the_clean_compile_has_no_finding(self):
         assert check_policy(_good(), SynthesisPolicy()) == []
+
+    @pytest.mark.parametrize("where", _POSITIONS)
+    @pytest.mark.parametrize(
+        ("name", "code"),
+        [
+            ("_hidden", "internal-key"),
+            ("synthesis_result", "reserved-key"),
+            ("api_key", "secret-key"),
+        ],
+    )
+    def test_a_name_a_model_may_not_use_is_refused_at_every_position(
+        self, where, name, code
+    ):
+        d = _good()
+        _put(d, where, "user_note")
+        assert code not in _codes(d)
+        d = _good()
+        _put(d, where, name)
+        assert code in _codes(d)
 
     def test_a_malformed_call_value_never_raises(self):
         for call in ("x", 3, None, [], {"choose": 5}, {"choose": {"targets": "x"}}):

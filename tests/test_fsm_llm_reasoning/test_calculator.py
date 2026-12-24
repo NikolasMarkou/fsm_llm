@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import math
 
 import pytest
 
@@ -49,6 +50,22 @@ _REFUSED = """
 (-8) ** 0.5;1 / 0;1 // 0;1 % 0;0 ** -1;1e999;10.0 ** 1000;10 ** 400 * 1.5;2 ** 1001
 9 ** 9 ** 9;(9 ** 1000) ** 1000;10 ** 617;2 ** 1000 * 2 ** 1000 * 2 ** 48
 """
+
+
+@pytest.mark.parametrize("text", _TEXTS, ids=lambda text: repr(text[:24]))
+def test_every_text_gives_a_finite_number_or_a_value_error(text):
+    try:
+        value = evaluate_expression(text)
+    except ValueError:
+        return
+    assert type(value) in (int, float) and abs(value) < math.inf
+    str(value)  # never trips the int-to-str limit
+
+
+@pytest.mark.parametrize("text", _REFUSED.strip().replace("\n", ";").split(";"))
+def test_what_is_no_plain_arithmetic_is_refused(text):
+    with pytest.raises(ValueError):
+        evaluate_expression(text)
 
 
 def test_a_power_that_cannot_fit_is_refused_before_it_is_computed(monkeypatch):

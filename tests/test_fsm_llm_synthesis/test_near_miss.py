@@ -12,6 +12,7 @@ from fsm_llm.synthesis import SynthesisError
 from fsm_llm.synthesis.exceptions import LibraryError
 from fsm_llm.synthesis.policy import SynthesisPolicy
 from fsm_llm.synthesis.prompts import (
+    PROCEDURE_UNTRUSTED_LABEL,
     REFERENCE_BEGIN,
     REFERENCE_END,
     compile_messages,
@@ -43,6 +44,32 @@ def _block(llm: Any, i: int) -> str | None:
 
 
 class TestTheBlock:
+    def test_a_renamed_key_shows_the_stored_procedure_fenced_and_labelled(
+        self, tmp_path, valid_fsm
+    ):
+        _, llm, first, second = _two(tmp_path, valid_fsm)
+        assert second.source == "compiled" and second.digest != first.digest
+        assert _block(llm, 0) is None
+        system, user = (m["content"] for m in llm.requests[1].messages)
+        order = [user.index(m) for m in ("[GOAL END]", REFERENCE_BEGIN, "Inputs:")]
+        assert order == sorted(order) and PROCEDURE_UNTRUSTED_LABEL in REFERENCE_BEGIN
+        assert '"answer"' in _block(llm, 1) and "EARLIER PROCEDURE" not in system
+
+    @pytest.mark.parametrize(
+        ("vec", "shown"), [([0.95, 0.31], True), ([0.3, 0.95], False)]
+    )
+    def test_with_an_embedder_the_reuse_threshold_judges_the_cosine(
+        self, tmp_path, valid_fsm, vec, shown
+    ):
+        vectors = {GOAL: [1.0, 0.0], "a similar goal": vec}
+        _, llm, _, _ = _two(
+            tmp_path,
+            valid_fsm,
+            "a similar goal",
+            embed=lambda texts: [vectors.get(t, [0.0, 1.0]) for t in texts],
+        )
+        assert (_block(llm, 1) is not None) is shown
+
     def test_a_library_that_cannot_give_one_does_not_fail_the_compile(
         self, tmp_path, valid_fsm, monkeypatch
     ):

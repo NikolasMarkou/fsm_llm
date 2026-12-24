@@ -115,10 +115,6 @@ def _requests(model: _Model, call: str = "generate_response") -> list[dict[str, 
     return [q for c, q in model.log if c == call]
 
 
-def _text(size: int) -> str:
-    return ("line of work " * size)[:size]
-
-
 class TestOrchestratorIsAPatternAgent:
     def test_a_cap_below_one_or_not_an_int_is_refused(self, subtests):
         for bad in [0, -1, True, "3", 1.5]:
@@ -193,6 +189,14 @@ class TestTheSeedAndTheRunAreCallLocal:
 
 
 class TestTheDelegation:
+    def test_a_long_worker_answer_arrives_whole(self):
+        answer = "line of work " * 1_600
+        result, _, model = _run(
+            [["a"]], [True], lambda s: RunResult(answer=answer, status=Status.OK)
+        )
+        assert result.outputs["worker_results"][0]["answer"] == answer
+        assert answer in _requests(model)[0]["system_prompt"]
+
     def test_control_characters_survive(self):
         answer = '\x00\x01\x1f\n\t"\\' * 400
 
