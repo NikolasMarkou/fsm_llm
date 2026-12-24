@@ -60,7 +60,7 @@ const sha = list => createHash('sha1').update(JSON.stringify(list.map(t => r(t))
 // row used to be split once per column: a 16000-column header took 99 s). Timed in this process, no clock mock.
 const timed = text => {
     const t0 = performance.now(), h = r(text);
-    return { ms: performance.now() - t0, th: opens(h, 'th'), td: opens(h, 'td'), tr: opens(h, 'tr') };
+    return { fast: performance.now() - t0 < 3000, th: opens(h, 'th'), td: opens(h, 'td'), tr: opens(h, 'tr') };
 };
 const grid = (cols, rowCount) => ['| a '.repeat(cols) + '|', '|---'.repeat(cols) + '|', ...Array(rowCount).fill('| b '.repeat(cols) + '|')].join('\n');
 const capped = r(grid(70, 1));

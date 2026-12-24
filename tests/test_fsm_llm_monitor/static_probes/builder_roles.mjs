@@ -11,9 +11,9 @@ const sha = html => createHash('sha1').update(html).digest('hex');
 const count = (html, needle) => html.split(needle).length - 1;
 
 const states = () => ({
-    a: { id: 'a', purpose: 'collect', transitions: [{ target_state: 'b' }] },
-    b: { id: 'b', purpose: 'review', transitions: [{ target_state: 'c' }] },
-    c: { id: 'c', purpose: 'done' },
+    a: { id: 'a', conversation: { purpose: 'collect' }, transitions: [{ target_state: 'b' }] },
+    b: { id: 'b', conversation: { purpose: 'review' }, transitions: [{ target_state: 'c' }] },
+    c: { id: 'c', conversation: { purpose: 'done' } },
 });
 const plainDoc = () => ({ name: 'Bot', initial_state: 'a', persona: 'kind', states: states() });
 const roleDoc = () => {

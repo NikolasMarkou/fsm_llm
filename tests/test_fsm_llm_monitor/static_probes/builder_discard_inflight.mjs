@@ -1,4 +1,4 @@
-import { el, serve, sleep, out } from './stub.mjs';
+import { el, serve, sleep, out, draftReply } from './stub.mjs';
 import * as builder from '../static/pages/builder.js';
 // Plan bae35b90 step 12 (c): a refine of a finished plain build is a request in flight on its session, so Reset or a
 // new start frees that session on the server; with nothing in flight a finished plain build stays (D-052 of plan 030aea07).
@@ -13,7 +13,7 @@ serve((url, opts) => {
     }
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
     if (url === '/api/library') return { fsms: [] };
-    return { session_id: `s${++n}`, reply: 'done', internal_state: {}, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm), artifact_type: 'fsm', is_valid: true, runnable: true };
+    return { session_id: `s${++n}`, ...draftReply(fsm) };
 });
 builder.setDeps({ showPage() {}, refreshInstances() {} });
 async function finished() { builder.resetBuilder(); deletes.length = 0; builder.startBuilderSession(); await sleep(40); }

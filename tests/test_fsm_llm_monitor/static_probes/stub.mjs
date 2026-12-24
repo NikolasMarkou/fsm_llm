@@ -46,4 +46,15 @@ export function serve(handler) {
         return { ok: true, json: async () => body };
     };
 }
+/** The `design` object of the server (`DesignSnapshot.as_dict`): not active before the first version, one version after a build. */
+export const collecting = { active: false, kind: null, loaded_name: null, session_name: null, editable: false, editable_reason: '', model_label: 'm', versions: [], can_undo: false, can_redo: false, suggestions: [], check: null, diff: null, run: null };
+export const designOf = (kind = 'fsm', valid = true, n = 1, over = {}) => ({
+    ...collecting, active: true, kind, editable: true, can_undo: n > 1, ...over,
+    versions: Array.from({ length: n }, (_, i) => ({ number: i + 1, source: i ? 'adopt' : 'build', change: '', is_valid: valid, warning_count: 0, current: i === n - 1 })),
+});
+/** The fields every builder reply of a drafted session carries (`design_wire.design_body`). */
+export const draftReply = (artifact, kind = 'fsm', valid = true, n = 1, over = {}) => ({
+    reply: 'done', reply_kind: 'build', internal_state: {}, is_complete: true, artifact, artifact_json: JSON.stringify(artifact, null, 2), artifact_type: kind,
+    is_valid: valid, runnable: valid, validation_errors: valid ? [] : ['bad'], validation_warnings: [], repair_rounds_used: 0, design: designOf(kind, valid, n), ...over,
+});
 export const out = obj => console.log(JSON.stringify(obj));
