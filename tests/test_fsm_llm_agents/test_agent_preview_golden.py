@@ -4,7 +4,7 @@
 commit ab2b4499 by ``agent_preview_cells.py`` (never regenerated to silence a failure). These rows
 
 - load it: the id set is the 17 ``create_agent`` ids and the 3 shipped presets, every graph has one
-  initial node, native_fc previews 7 states against 3 in a default run;
+  initial node, native_fc previews 10 states against 6 in a default run;
 - hold the tree to it (G1 the drawing route and the real agents' FSMs, G2 ``create_agent(<id>)``
   builds what the old ``_AGENT_CLASSES`` table built, G3 the ``/api/fsm/visualize`` bytes);
 - prove the comparer can FAIL: each planted mutant of the actual document must print a difference.
@@ -120,10 +120,10 @@ class TestTheGoldenFile:
             assert golden["g1"][pattern]["placeholders"], pattern
         assert golden["meta"]["placeholder"] == "<{}>"
 
-    def test_native_fc_draws_seven_states_and_a_default_run_has_three(self, golden):
+    def test_native_fc_draws_ten_states_and_a_default_run_has_six(self, golden):
         cell = golden["g1"]["native_fc"]
-        assert len(cell["graph"]["nodes"]) == 7
-        assert cell["real"]["states"] == 3
+        assert len(cell["graph"]["nodes"]) == 10
+        assert cell["real"]["states"] == 6
 
     def test_the_preview_equals_the_real_fsm_but_for_native_fc(self, golden):
         compared = 0

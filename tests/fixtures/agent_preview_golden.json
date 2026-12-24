@@ -1772,7 +1772,60 @@
       "route": "builder"
     },
     "native_fc": {
+      "route": "file",
       "graph": {
+        "nodes": [
+          [
+            "call_model",
+            true,
+            false
+          ],
+          [
+            "check_repair",
+            false,
+            false
+          ],
+          [
+            "conclude",
+            false,
+            false
+          ],
+          [
+            "done_failed",
+            false,
+            true
+          ],
+          [
+            "done_forced",
+            false,
+            true
+          ],
+          [
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "force_final",
+            false,
+            false
+          ],
+          [
+            "repair",
+            false,
+            false
+          ],
+          [
+            "run_forced",
+            false,
+            false
+          ],
+          [
+            "run_tools",
+            false,
+            false
+          ]
+        ],
         "edges": [
           [
             "call_model",
@@ -1783,6 +1836,21 @@
             "check_repair",
             "conclude",
             100
+          ],
+          [
+            "conclude",
+            "done_failed",
+            900
+          ],
+          [
+            "conclude",
+            "done_forced",
+            10
+          ],
+          [
+            "conclude",
+            "done_ok",
+            20
           ],
           [
             "force_final",
@@ -1824,55 +1892,66 @@
             "repair",
             30
           ]
-        ],
-        "nodes": [
-          [
-            "call_model",
-            true,
-            false
-          ],
-          [
-            "check_repair",
-            false,
-            false
-          ],
-          [
-            "conclude",
-            false,
-            true
-          ],
-          [
-            "force_final",
-            false,
-            false
-          ],
-          [
-            "repair",
-            false,
-            false
-          ],
-          [
-            "run_forced",
-            false,
-            false
-          ],
-          [
-            "run_tools",
-            false,
-            false
-          ]
         ]
       },
       "placeholders": [
         "system_message"
       ],
       "real": {
+        "states": 6,
         "graph": {
+          "nodes": [
+            [
+              "call_model",
+              true,
+              false
+            ],
+            [
+              "conclude",
+              false,
+              false
+            ],
+            [
+              "done_failed",
+              false,
+              true
+            ],
+            [
+              "done_forced",
+              false,
+              true
+            ],
+            [
+              "done_ok",
+              false,
+              true
+            ],
+            [
+              "run_tools",
+              false,
+              false
+            ]
+          ],
           "edges": [
             [
               "call_model",
               "run_tools",
               100
+            ],
+            [
+              "conclude",
+              "done_failed",
+              900
+            ],
+            [
+              "conclude",
+              "done_forced",
+              10
+            ],
+            [
+              "conclude",
+              "done_ok",
+              20
             ],
             [
               "run_tools",
@@ -1884,28 +1963,9 @@
               "conclude",
               40
             ]
-          ],
-          "nodes": [
-            [
-              "call_model",
-              true,
-              false
-            ],
-            [
-              "conclude",
-              false,
-              true
-            ],
-            [
-              "run_tools",
-              false,
-              false
-            ]
           ]
-        },
-        "states": 3
-      },
-      "route": "file"
+        }
+      }
     },
     "orchestrator": {
       "graph": {
@@ -4279,6 +4339,11 @@
             true
           ],
           [
+            "failed",
+            false,
+            true
+          ],
+          [
             "sample_all",
             false,
             false
@@ -4309,16 +4374,26 @@
             "vote",
             "done",
             100
+          ],
+          [
+            "vote",
+            "failed",
+            900
           ]
         ]
       },
       "placeholders": [],
       "real": {
-        "states": 4,
+        "states": 5,
         "graph": {
           "nodes": [
             [
               "done",
+              false,
+              true
+            ],
+            [
+              "failed",
               false,
               true
             ],
@@ -4353,6 +4428,11 @@
               "vote",
               "done",
               100
+            ],
+            [
+              "vote",
+              "failed",
+              900
             ]
           ]
         }
@@ -5231,7 +5311,7 @@
     "SelfConsistencyAgent": {
       "id": "self_consistency",
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "13fd898a7d9629297ebdf197bcc5cc6493379351f861a0e770e1481b965add75"
+      "fsm_digest": "638ae3846e098599f455fedc07620b3e8294863ab803c5184613bb67f8cebe69"
     }
   },
   "g3": {
@@ -5245,7 +5325,7 @@
       "meta_builder": "builds its API in its own session, not through a run"
     },
     "placeholder": "<{}>",
-    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged; plan e2f26d0e step 10.1: g1 self_consistency (graph, placeholders, real, route) and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where self_consistency ships as a graph template; every other cell is unchanged; plan f2de25c6 step 5.1 (D-032): the seven g2 `class` values rewritten by hand from the old class paths to `fsm_llm.agents.agent.Agent` (create_agent builds an Agent for a file id); every fsm_digest, every g1 and g3 cell are the parent's and untouched; plan 8c77cf9e step 7: g1 auto_memory (graph and real) rewritten from the tree where the preset has the `recall` and `remember` states of the memory variant of react; every other cell is unchanged; the meta-builder document step: g1 meta_builder (graph) rewritten from the tree where the meta-builder is a document with the call states request and judge; every other cell is unchanged; the prompt text step: g1 debate, maker_checker, parallel_react, plan_execute and rewoo (placeholders only) rewritten from the tree where their prompt text is in the document; every graph, real and digest cell is unchanged",
+    "regenerated_cells": "plan b6b24aef step 5: g1 react and reflexion (graph, placeholders, real) and g2 ReactAgent and ReflexionAgent (fsm_digest) rewritten from the tree where both ids ship as graph templates; every other cell is the parent's, unchanged; plan 791517ca step 3: g1 auto_memory, verified_react, code-review, data-extraction and summarize (graph, placeholders, and real for the two with an agent class) rewritten from the tree where the five presets extend the graph react; every other cell is unchanged; plan 86494fb1 step 3: g1 plan_execute and g2 PlanExecuteAgent rewritten from the tree where plan_execute ships as a graph template; every other cell is unchanged; plan 86494fb1 step 6: g1 reasoning_react (graph and real) rewritten from the tree where ReasoningReactAgent is the graph react with one more tool; every other cell is unchanged; plan e2f26d0e step 10.1: g1 self_consistency (graph, placeholders, real, route) and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where self_consistency ships as a graph template; every other cell is unchanged; plan f2de25c6 step 5.1 (D-032): the seven g2 `class` values rewritten by hand from the old class paths to `fsm_llm.agents.agent.Agent` (create_agent builds an Agent for a file id); every fsm_digest, every g1 and g3 cell are the parent's and untouched; plan 8c77cf9e step 7: g1 auto_memory (graph and real) rewritten from the tree where the preset has the `recall` and `remember` states of the memory variant of react; every other cell is unchanged; the meta-builder document step: g1 meta_builder (graph) rewritten from the tree where the meta-builder is a document with the call states request and judge; every other cell is unchanged; the prompt text step: g1 debate, maker_checker, parallel_react, plan_execute and rewoo (placeholders only) rewritten from the tree where their prompt text is in the document; every graph, real and digest cell is unchanged; the document verdict step: g1 native_fc and self_consistency and g2 SelfConsistencyAgent (fsm_digest) rewritten from the tree where both documents end a failed run in a terminal that says so; every other cell is unchanged",
     "stub_tool": "lookup",
     "task": "Summarize the quarterly report.",
     "written_from": "git archive of the parent commit ab2b4499"

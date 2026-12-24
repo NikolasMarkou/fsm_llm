@@ -133,8 +133,8 @@ class TestSampleIsOneTurn:
     a dead ``iteration < 5`` loop stood ready to send "Continue." turns."""
 
 
-class TestAggregationFailureIsAnAgentError:
-    """F-AP-04: a failing or non-str ``aggregation_fn`` ends as ``AgentError``."""
+class TestAnAggregateWithNoAnswer:
+    """An ``aggregation_fn`` that gives nothing is a failed run (``test_document_verdicts``)."""
 
     def _agent(self, fn) -> Agent:
         return Agent(

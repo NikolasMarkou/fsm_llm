@@ -163,7 +163,7 @@ _SHAPES = [
 class TestDefinition:
     def test_no_state_can_block(self, subtests) -> None:
         """A model turn leaves unconditionally; a call state's last edge reads only the
-        call status, and a failed call goes to ``conclude``."""
+        call status, and a failed call goes to ``conclude``, which always leaves for an outcome."""
         for param_set in _SHAPES:
             (options,) = param_set.values
             with subtests.test(msg=param_set.id, options=options):
@@ -174,7 +174,7 @@ class TestDefinition:
                     last = max(
                         state["transitions"], key=lambda t: t.get("priority", 100)
                     )
-                    if "llm" in state:
+                    if "llm" in state or state["id"] == _S.CONCLUDE:
                         assert not last.get("conditions"), state["id"]
                         continue
                     assert state["call"]["on_failure"] == _S.CONCLUDE

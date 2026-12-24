@@ -412,7 +412,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Run the subtasks of a decomposition, each one level down.",
         runs_tools=False,
     ),
-    # A sample is the greeting of ONE one-state FSM run by a `parallel` branch, and the vote is a second, critical primitive: never make the sample a graph or give its API the graph's tools.
+    # A sample is the greeting of ONE one-state FSM run by a `parallel` branch, and the vote is a second primitive: never make the sample a graph or give its API the graph's tools.
     SAMPLE_TOOL: _Primitive(
         reads=(ContextKeys.TASK, "temperature"),
         writes=("sample",),
@@ -433,7 +433,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Vote on the samples that came.",
         runs_tools=False,
         callables=("aggregation_fn",),
-        critical=True,
     ),
 }
 

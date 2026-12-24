@@ -185,7 +185,7 @@
     },
     "conclude": {
       "id": "conclude",
-      "description": "The run is over",
+      "description": "Write down how the loop ended",
       "set": {
         "agent_trace": {
           "var": "native_trace"
@@ -204,6 +204,106 @@
             null
           ]
         }
+      },
+      "transitions": [
+        {
+          "target_state": "done_forced",
+          "description": "The turn budget forced the stop",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "The turn budget forced the stop",
+              "logic": {
+                "===": [
+                  {
+                    "var": "native_stop"
+                  },
+                  "max_iterations"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "done_ok",
+          "description": "The model gave a whole answer",
+          "priority": 20,
+          "conditions": [
+            {
+              "description": "The model gave a whole answer",
+              "logic": {
+                "and": [
+                  {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  },
+                  {
+                    "===": [
+                      {
+                        "var": "native_stop"
+                      },
+                      ""
+                    ]
+                  },
+                  {
+                    "!": [
+                      {
+                        "or": [
+                          {
+                            "var": "native_cut.reply"
+                          },
+                          {
+                            "!!": [
+                              {
+                                "var": "native_cut.fields"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "done_failed",
+          "description": "There is no whole answer, or a step failed",
+          "priority": 900
+        }
+      ],
+      "origin": "native_fc_graph"
+    },
+    "done_ok": {
+      "id": "done_ok",
+      "description": "The run answered",
+      "result": {
+        "status": "ok"
+      },
+      "transitions": [],
+      "origin": "native_fc_graph"
+    },
+    "done_forced": {
+      "id": "done_forced",
+      "description": "The turn budget forced the stop",
+      "result": {
+        "status": "aborted",
+        "reason": "budget_spent"
+      },
+      "transitions": [],
+      "origin": "native_fc_graph"
+    },
+    "done_failed": {
+      "id": "done_failed",
+      "description": "The run has no whole answer",
+      "result": {
+        "status": "failed"
       },
       "transitions": [],
       "origin": "native_fc_graph"

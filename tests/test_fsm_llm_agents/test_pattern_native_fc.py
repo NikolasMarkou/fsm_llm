@@ -2,7 +2,7 @@
 step 5, D-008 and D-009).
 
 ``native_fc agent`` is thin on ``Agent``: the machine is
-``patterns/native_fc.json`` (the full seven-state graph and two REMOVAL variants), and its three
+``patterns/native_fc.json`` (the full graph and two REMOVAL variants), and its three
 ``call`` states apply private primitives (``native_fc_turns``). A flagged tool is refused at
 construction, at every run start and again before any call runs; ``hitl=`` stays a ``TypeError``.
 ``test_native_fc_golden.py`` holds the request bytes.
@@ -96,6 +96,9 @@ class TestNativeFcIsAPatternAgent:
             "repair",
             "check_repair",
             "conclude",
+            "done_ok",
+            "done_forced",
+            "done_failed",
         ]
         assert fsm["states"]["repair"]["llm"]["instructions"].endswith("RULES")
 
@@ -176,6 +179,9 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
             "repair",
             "check_repair",
             "conclude",
+            "done_ok",
+            "done_forced",
+            "done_failed",
         ]
         assert _edges(fsm, "call_model") == ["run_tools"]
         assert _edges(fsm, "run_tools") == [
@@ -186,6 +192,7 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
         ]
         assert _edges(fsm, "force_final") == ["run_forced"]
         assert _edges(fsm, "run_forced") == ["repair", "conclude"]
+        assert _edges(fsm, "conclude") == ["done_forced", "done_ok", "done_failed"]
 
     def test_the_variants_are_declared_highest_index_first(self):
         document = load_document("native_fc")
