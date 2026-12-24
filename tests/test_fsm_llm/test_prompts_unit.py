@@ -1,14 +1,13 @@
 """
 Unit tests for the FSM-LLM prompt builder system.
 
-Tests BasePromptConfig validation, text sanitization, token estimation,
+Tests text sanitization, token estimation,
 and the three prompt builders: DataExtraction, ResponseGeneration, Transition.
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,13 +16,9 @@ from pydantic import ValidationError
 from fsm_llm.constants import MAX_CONTEXT_FILTER_DEPTH
 from fsm_llm.context.layout import (
     BasePromptBuilder,
-    BasePromptConfig,
     DataExtractionPromptBuilder,
     FieldExtractionPromptBuilder,
-    FieldExtractionPromptConfig,
-    HistoryManagementStrategy,
     ResponseGenerationPromptBuilder,
-    ResponsePromptConfig,
 )
 from fsm_llm.core.definitions import (
     Conversation,
@@ -128,31 +123,6 @@ def _make_fsm_definition(persona=None):
             ),
         },
     )
-
-
-# ============================================================================
-# 1-3. BasePromptConfig -- defaults and validation
-# ============================================================================
-
-
-class TestBasePromptConfig:
-    """Tests for BasePromptConfig default values and validation."""
-
-    def test_default_values(self):
-        cfg = BasePromptConfig()
-        assert cfg.max_history_messages == 5
-        assert cfg.max_token_budget == 3000
-        assert cfg.chars_per_token == 2.5
-        assert cfg.history_strategy == HistoryManagementStrategy.HYBRID
-        assert cfg.include_conversation_history is True
-        assert cfg.include_persona is True
-        assert cfg.filter_internal_context is True
-        assert cfg.deterministic_output is True
-
-    def test_max_token_budget_minimum(self):
-        BasePromptConfig(max_token_budget=100)
-        with pytest.raises(ValueError, match="max_token_budget must be at least 100"):
-            BasePromptConfig(max_token_budget=99)
 
 
 # ============================================================================
@@ -271,11 +241,7 @@ class TestHistoryManagement:
     """Tests for conversation history limiting strategies."""
 
     def test_message_count_strategy_limits_exchanges(self):
-        cfg = BasePromptConfig(
-            max_history_messages=2,
-            history_strategy=HistoryManagementStrategy.MESSAGE_COUNT,
-        )
-        builder = BasePromptBuilder(config=cfg)
+        builder = BasePromptBuilder(max_history_messages=2)
 
         exchanges = [
             {"user": "msg1"},
@@ -289,11 +255,8 @@ class TestHistoryManagement:
         assert result[1]["user"] == "msg4"
 
     def test_token_budget_strategy_limits_by_tokens(self):
-        cfg = BasePromptConfig(
-            max_token_budget=200,
-            history_strategy=HistoryManagementStrategy.TOKEN_BUDGET,
-        )
-        builder = BasePromptBuilder(config=cfg)
+        builder = BasePromptBuilder()
+        builder._MAX_HISTORY_TOKENS = 150
 
         # Create exchanges large enough that not all fit
         long_msg = "word " * 200  # ~1000 chars
@@ -307,11 +270,8 @@ class TestHistoryManagement:
         assert len(result) < len(exchanges)
 
     def test_token_budget_always_keeps_at_least_one(self):
-        cfg = BasePromptConfig(
-            max_token_budget=100,
-            history_strategy=HistoryManagementStrategy.TOKEN_BUDGET,
-        )
-        builder = BasePromptBuilder(config=cfg)
+        builder = BasePromptBuilder()
+        builder._MAX_HISTORY_TOKENS = 50
 
         big = "x" * 5000
         exchanges = [{"user": big}]
@@ -404,35 +364,24 @@ def _instance_with_big_history(turns: int = 5, words: int = 200):
 
 class TestFieldExtractionHistoryCapping:
     """SC-12: the field-extraction builder assembles its own history block, so
-    it must apply the same `history_strategy` / token-budget capping the base
+    it must apply the same message-count and token-budget capping the base
     builders get. Before the fix it emitted `get_recent()` whole -- all five
     turns, uncapped `User:` lines -- under a budget that trimmed
     the shared history section to a single turn."""
 
-    _TIGHT: ClassVar[dict] = {
-        "history_strategy": HistoryManagementStrategy.TOKEN_BUDGET,
-        "max_token_budget": 100,
-    }
-
-    def _field_prompt(self, instance, **cfg):
-        builder = FieldExtractionPromptBuilder(FieldExtractionPromptConfig(**cfg))
+    def _field_prompt(self, instance, max_tokens=None):
+        builder = FieldExtractionPromptBuilder(max_history_messages=10)
+        if max_tokens is not None:
+            builder._MAX_HISTORY_TOKENS = max_tokens
         return builder.build_field_extraction_prompt(
             instance=instance,
             field_config=_field_config(),
             user_message="I want to go to Paris",
         )
 
-    def _shared_history_prompt(self, instance, **cfg):
-        # The Pass-2 builder uses the shared, already-capped history section
-        # (the Pass-1 twin was deleted).
-        builder = ResponseGenerationPromptBuilder(ResponsePromptConfig(**cfg))
-        return builder.build_response_prompt(
-            instance, _make_state(), _make_fsm_definition(), user_message="hi"
-        )
-
     def test_tight_token_budget_drops_the_oldest_turn(self):
         instance = _instance_with_big_history()
-        prompt = self._field_prompt(instance, **self._TIGHT)
+        prompt = self._field_prompt(instance, max_tokens=50)
 
         # Oldest exchange gone, newest retained.
         assert "U0" not in prompt
@@ -442,11 +391,7 @@ class TestFieldExtractionHistoryCapping:
         # Vacuity guard for the test above: the drop must come from the budget,
         # not from the history block having silently become unreachable.
         instance = _instance_with_big_history()
-        prompt = self._field_prompt(
-            instance,
-            history_strategy=HistoryManagementStrategy.TOKEN_BUDGET,
-            max_token_budget=100_000,
-        )
+        prompt = self._field_prompt(instance, max_tokens=100_000)
         assert "Recent conversation:" in prompt
         for i in range(5):
             assert f"U{i}" in prompt
@@ -959,45 +904,6 @@ class TestStep06A6:
         assert summary is not None
         assert summary.startswith(saved_summary)
         assert "charlie three" in summary
-
-
-def _step14_history_instance(length: int) -> Any:
-    from fsm_llm.core.definitions import FSMInstance
-
-    instance = FSMInstance(fsm_id="f", current_state="s")
-    instance.context.conversation.exchanges = [
-        {"user": f"u{k}"} if k % 2 == 0 else {"system": f"s{k}"} for k in range(length)
-    ]
-    return instance
-
-
-class TestStep14HistoryUnit:
-    """P1-8 SKIPPED (decisions.md D-038): the exchange-count fetch cannot give
-    identical output under ``TOKEN_BUDGET``, which trusts the fetch window as
-    its only count bound. These pin today's window and the counter-example."""
-
-    def test_token_budget_renders_more_than_an_exchange_window_would(self):
-        import math
-
-        from fsm_llm.context.layout import (
-            HistoryManagementStrategy,
-            ResponseGenerationPromptBuilder,
-            ResponsePromptConfig,
-        )
-
-        builder = ResponseGenerationPromptBuilder(
-            ResponsePromptConfig(
-                max_history_messages=2,
-                history_strategy=HistoryManagementStrategy.TOKEN_BUDGET,
-            )
-        )
-        rendered = "\n".join(
-            builder._build_enhanced_history_section(_step14_history_instance(4))
-        )
-        assert all(f'"{tag}"' in rendered for tag in ("u0", "s1", "u2", "s3"))
-        # The P1-8 expression would fetch only ceil(2 / 2) = 1 exchange.
-        conversation = _step14_history_instance(4).context.conversation
-        assert len(conversation.get_recent(math.ceil(2 / 2))) == 2
 
 
 def _instance(exchanges: list[dict[str, str]]) -> FSMInstance:

@@ -1,5 +1,5 @@
-"""Shared prompt machinery: the history and token helpers, the base config and the
-base builder (text sanitizer, security filter, context and history sections).
+"""Shared prompt machinery: the history helpers and the base builder (text sanitizer, security
+filter, context and history sections).
 """
 
 import html
@@ -7,13 +7,10 @@ import json
 import re
 import textwrap
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
-from enum import Enum
 from typing import Any, ClassVar
 
 from fsm_llm.constants import (
     DEFAULT_MAX_HISTORY_SIZE,
-    INTERNAL_KEY_PREFIXES,
     MAX_CONTEXT_FILTER_DEPTH,
     MAX_CONTEXT_FILTER_NODES,
     has_internal_prefix,
@@ -69,60 +66,6 @@ def _history_messages(
             yield "system", message
 
 
-class HistoryManagementStrategy(str, Enum):
-    """Strategy for managing conversation history."""
-
-    MESSAGE_COUNT = "message_count"  # Limit by number of messages
-    TOKEN_BUDGET = "token_budget"  # Limit by estimated token count
-    HYBRID = "hybrid"  # Use both limits (whichever is hit first)
-
-
-@dataclass(frozen=True)
-class BasePromptConfig:
-    """Base configuration shared between all prompt builders."""
-
-    # History Management
-    max_history_messages: int = DEFAULT_MAX_HISTORY_SIZE
-    max_token_budget: int = 3000
-    history_strategy: HistoryManagementStrategy = HistoryManagementStrategy.HYBRID
-
-    # Context Management
-    # Deliberately high: this bounds a pathological tail (runaway context
-    # growth), it does not shape the happy path. Real FSMs carry tens of keys.
-    max_context_keys: int = 200
-
-    # Token Estimation
-    chars_per_token: float = 2.5  # Conservative estimate
-    token_estimation_factor: float = 1.3  # Safety factor for overhead
-    utf8_expansion_factor: float = 1.5  # UTF-8 multi-byte expansion
-    cdata_overhead_tokens: int = 50  # Overhead for CDATA wrapping
-
-    # Content inclusion
-    include_conversation_history: bool = True
-    include_persona: bool = True
-
-    # Security
-    filter_internal_context: bool = True
-    internal_key_prefixes: list[str] = field(
-        default_factory=lambda: list(INTERNAL_KEY_PREFIXES)
-    )
-
-    # Development/Debug Options
-    deterministic_output: bool = True  # Sort for consistent testing
-    verbose_logging: bool = False
-
-    def __post_init__(self):
-        """Validate configuration values."""
-        if self.max_history_messages < 0:
-            raise ValueError("max_history_messages must be non-negative")
-        if self.max_context_keys < 0:
-            raise ValueError("max_context_keys must be non-negative")
-        if self.max_token_budget < 100:
-            raise ValueError("max_token_budget must be at least 100")
-        if self.chars_per_token <= 0:
-            raise ValueError("chars_per_token must be positive")
-
-
 class BasePromptBuilder:
     """Base class with shared functionality for all prompt builders."""
 
@@ -136,12 +79,13 @@ class BasePromptBuilder:
         r"(?:[^>]{0,256}/?>|(?=[^>]{257})|(?=[^>]{0,256}\Z))"
     )
 
-    def __init__(self, config: BasePromptConfig | None = None):
-        self.config = config or BasePromptConfig()
-        if self.config.verbose_logging:
-            logger.debug(
-                f"{self.__class__.__name__} initialized with config: {self.config}"
-            )
+    #: Context keys shown at most: a bound on a runaway context, far above what an FSM carries.
+    _MAX_CONTEXT_KEYS = 200
+    #: The estimated tokens of history shown at most.
+    _MAX_HISTORY_TOKENS = 2950
+
+    def __init__(self, max_history_messages: int = DEFAULT_MAX_HISTORY_SIZE):
+        self.max_history_messages = max_history_messages
 
     # ========================================================================
     # TEXT SANITIZATION AND SECURITY
@@ -229,96 +173,34 @@ class BasePromptBuilder:
     # ========================================================================
 
     def _estimate_token_count(self, text: str) -> int:
-        """Estimate the token count of text, conservatively."""
-        char_count = len(text)
-        adjusted_count = (
-            char_count
-            * self.config.utf8_expansion_factor
-            * self.config.token_estimation_factor
-        )
-        return int(adjusted_count / self.config.chars_per_token)
-
-    def _limit_history_by_message_count(
-        self, exchanges: list[dict[str, str]]
-    ) -> list[dict[str, str]]:
-        """Limit history by maximum number of messages."""
-        if self.config.max_history_messages <= 0:
-            return []
-        if len(exchanges) <= self.config.max_history_messages:
-            return exchanges
-
-        result = exchanges[-self.config.max_history_messages :]
-        if self.config.verbose_logging:
-            logger.debug(
-                f"Limited history by message count: {len(exchanges)} -> {len(result)} exchanges"
-            )
-        return result
-
-    def _limit_history_by_token_budget(
-        self, exchanges: list[dict[str, str]]
-    ) -> list[dict[str, str]]:
-        """Limit history by estimated token budget."""
-        if not exchanges:
-            return exchanges
-
-        available_tokens = max(
-            self.config.max_token_budget - self.config.cdata_overhead_tokens, 1
-        )
-        result: list[dict[str, str]] = []
-        current_tokens = 0
-
-        for exchange in reversed(exchanges):
-            exchange_json = json.dumps(exchange, separators=(",", ": "))
-            exchange_tokens = self._estimate_token_count(exchange_json)
-
-            if current_tokens + exchange_tokens > available_tokens and result:
-                break
-
-            result.insert(0, exchange)
-            current_tokens += exchange_tokens
-
-        if len(result) < len(exchanges) and self.config.verbose_logging:
-            logger.debug(
-                f"Limited history by token budget: {len(exchanges)} -> {len(result)} exchanges"
-            )
-
-        return result
+        """Estimate the token count of text, conservatively: 1.5 for multi-byte text, 1.3 for
+        overhead, 2.5 characters a token."""
+        return int(len(text) * 1.5 * 1.3 / 2.5)
 
     def _manage_conversation_history(
         self, exchanges: list[dict[str, str]]
     ) -> list[dict[str, str]]:
-        """Apply the configured history management strategy."""
-        if not exchanges:
-            return exchanges
-
-        if self.config.history_strategy == HistoryManagementStrategy.MESSAGE_COUNT:
-            return self._limit_history_by_message_count(exchanges)
-        elif self.config.history_strategy == HistoryManagementStrategy.TOKEN_BUDGET:
-            return self._limit_history_by_token_budget(exchanges)
-        elif self.config.history_strategy == HistoryManagementStrategy.HYBRID:
-            by_count = self._limit_history_by_message_count(exchanges)
-            return self._limit_history_by_token_budget(by_count)
-        else:
-            logger.warning(f"Unknown history strategy: {self.config.history_strategy}")
-            return exchanges
+        """The newest messages within the message count and the token budget; the newest one
+        always when the count allows any."""
+        if self.max_history_messages <= 0:
+            return []
+        result: list[dict[str, str]] = []
+        current_tokens = 0
+        for exchange in reversed(exchanges[-self.max_history_messages :]):
+            exchange_json = json.dumps(exchange, separators=(",", ": "))
+            current_tokens += self._estimate_token_count(exchange_json)
+            if current_tokens > self._MAX_HISTORY_TOKENS and result:
+                break
+            result.insert(0, exchange)
+        return result
 
     # Cap context by key COUNT, never by token budget: a budget lets one long value evict unrelated keys, and a dropped required key breaks transition evaluation.
     def _limit_context_by_key_count(
         self, context_data: dict[str, Any]
     ) -> dict[str, Any]:
         """Limit context to the most recently written keys (dict insertion order)."""
-        if self.config.max_context_keys <= 0:
-            return {}
-        if len(context_data) <= self.config.max_context_keys:
-            return context_data
-
-        kept = list(context_data)[-self.config.max_context_keys :]
-        result = {key: context_data[key] for key in kept}
-        if self.config.verbose_logging:
-            logger.debug(
-                f"Limited context by key count: {len(context_data)} -> {len(result)} keys"
-            )
-        return result
+        kept = list(context_data)[-self._MAX_CONTEXT_KEYS :]
+        return {key: context_data[key] for key in kept}
 
     # The last filter before context reaches the LLM (nothing else filters `initial_context` or `update_context` writes): it must recurse and keep its fail-closed depth bound, never a flat loop.
     def _filter_context_for_security(
@@ -332,12 +214,7 @@ class BasePromptBuilder:
         ``MAX_CONTEXT_FILTER_NODES`` visited values the rest is dropped with a WARNING. A
         leaf that is not JSON-native is redacted. Shared containers are not memoised (that
         would change the output for shared acyclic data).
-
-        With ``filter_internal_context=False`` the data is returned unfiltered.
         """
-        if not self.config.filter_internal_context:
-            return context_data
-
         # One walk = one active-path set and one node counter (a 1-cell list,
         # decremented in place by every value visit).
         return self._filter_context_mapping(
@@ -347,8 +224,7 @@ class BasePromptBuilder:
     def _is_forbidden_context_key(self, key: Any, value: Any = None) -> bool:
         """Whether this context entry must never reach the LLM prompt.
 
-        Forbidden for an internal prefix (``config.internal_key_prefixes``) or when
-        ``is_forbidden_context_entry`` says so (*value* decides an ambiguous
+        Forbidden for an internal prefix or when ``is_forbidden_context_entry`` says so (*value* decides an ambiguous
         ``<qualifier>_key`` name). A non-``str`` key is never forbidden, but the skip
         is logged at WARNING.
         """
@@ -359,7 +235,7 @@ class BasePromptBuilder:
                 "internal prefixes and forbidden patterns"
             )
             return False
-        if has_internal_prefix(key, self.config.internal_key_prefixes):
+        if has_internal_prefix(key):
             return True
         return is_forbidden_context_entry(key, value)
 
@@ -534,7 +410,7 @@ class BasePromptBuilder:
         """
         summary, recent_exchanges = (
             instance.context.conversation.get_summary_and_recent(
-                self.config.max_history_messages
+                self.max_history_messages
             )
         )
         summary_block = self._build_summary_block(summary)

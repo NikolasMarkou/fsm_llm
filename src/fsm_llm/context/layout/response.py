@@ -1,34 +1,16 @@
 """The Pass-2 response-generation prompt builder."""
 
 import textwrap
-from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm.core.definitions import FSMDefinition, FSMInstance, Role, State
 from fsm_llm.logging import logger
 
-from .base import BasePromptBuilder, BasePromptConfig
-
-
-@dataclass(frozen=True)
-class ResponsePromptConfig(BasePromptConfig):
-    """Configuration for response generation prompts."""
-
-    # Content inclusion
-    include_extracted_data: bool = True
-
-    # Response customization
-    enable_response_guidelines: bool = True
-    enable_persona_guidance: bool = True
+from .base import BasePromptBuilder
 
 
 class ResponseGenerationPromptBuilder(BasePromptBuilder):
     """Builds the Pass 2 system prompt: the reply written from the final state."""
-
-    config: ResponsePromptConfig
-
-    def __init__(self, config: ResponsePromptConfig | None = None):
-        super().__init__(config or ResponsePromptConfig())
 
     def build_response_prompt(
         self,
@@ -77,9 +59,8 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         # Response generation wrapper
         sections.append("<response_generation>")
 
-        # Persona (if available and enabled)
-        if self.config.include_persona and self.config.enable_persona_guidance:
-            sections.extend(self._build_persona_section(instance, fsm_definition))
+        # Persona (if available)
+        sections.extend(self._build_persona_section(instance, fsm_definition))
 
         # Final state context
         sections.extend(
@@ -96,7 +77,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         sections.extend(self._build_user_message_section(user_message or ""))
 
         # Extracted data context
-        if self.config.include_extracted_data and extracted_data:
+        if extracted_data:
             sections.extend(self._build_extracted_data_section(extracted_data))
 
         # Refused corrections (empty on every benign turn: no bytes added)
@@ -108,8 +89,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
             )
 
         # Conversation history
-        if self.config.include_conversation_history:
-            sections.extend(self._build_enhanced_history_section(instance))
+        sections.extend(self._build_enhanced_history_section(instance))
 
         # Current context data (scoped view when the pipeline supplies one)
         sections.extend(self._build_enhanced_context_section(instance, context))
@@ -122,13 +102,12 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         )
 
         # Guidelines
-        if self.config.enable_response_guidelines:
-            sections.extend(
-                self._build_response_guidelines_section(
-                    user_message=user_message,
-                    terminal=not state.transitions and not nested_frame,
-                )
+        sections.extend(
+            self._build_response_guidelines_section(
+                user_message=user_message,
+                terminal=not state.transitions and not nested_frame,
             )
+        )
 
         sections.append("</response_generation>")
 

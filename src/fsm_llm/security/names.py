@@ -7,7 +7,7 @@ the policy-suffix value judge and the container walk it needs."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from functools import partial
 
 from .patterns import (
@@ -31,19 +31,17 @@ INTERNAL_KEY_PREFIXES = ["_", "system_", "internal_", "__"]
 
 
 # The one internal-prefix test: never re-inline `key.startswith(...)` or copy the prefix list (five uncased copies let `SYSTEM_foo` through).
-def has_internal_prefix(key: str, prefixes: Iterable[str] | None = None) -> bool:
+def has_internal_prefix(key: str) -> bool:
     """Return True if ``key`` carries an internal context-key prefix.
 
     Matching is case-insensitive: ``SYSTEM_foo`` is internal as ``system_foo``
-    is. *prefixes* defaults to :data:`INTERNAL_KEY_PREFIXES`; a caller with a
-    configurable list passes its own and gets the same case folding. Never
-    raises for any ``str`` *key*, including a hostile subclass.
+    is. Never raises for any ``str`` *key*, including a hostile subclass.
     """
-    if prefixes is None:
-        prefixes = INTERNAL_KEY_PREFIXES
     # Unbound `str.lower`, never `key.lower()`: a `str` subclass overriding `.lower` ran arbitrary code here; do NOT re-bind either call.
     lowered = str.lower(key)
-    return any(lowered.startswith(str.lower(prefix)) for prefix in prefixes)
+    return any(
+        lowered.startswith(str.lower(prefix)) for prefix in INTERNAL_KEY_PREFIXES
+    )
 
 
 # Names for which layer 2 is consulted: a `key`/`keys` trigger that layer 1 did
