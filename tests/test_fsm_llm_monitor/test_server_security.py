@@ -33,6 +33,7 @@ from fsm_llm_monitor.server import (
     routes_builder,
     routes_monitoring,
 )
+from tests.test_fsm_llm_monitor.support import AgentDouble, hold_session
 
 
 def _client(api_key: str | None = None) -> TestClient:
@@ -392,12 +393,13 @@ class TestDashboardConfigFalsyNonObjects:
         assert client.get("/api/dashboard/config").json() == before
 
 
-class _GatedAgent:
+class _GatedAgent(AgentDouble):
     """A builder agent whose ``send`` blocks on a gate (a slow worker thread)."""
 
     def __init__(self) -> None:
         import threading
 
+        super().__init__()
         self.started = threading.Event()
         self.gate = threading.Event()
 
@@ -405,9 +407,6 @@ class _GatedAgent:
         self.started.set()
         self.gate.wait(30)
         return "done"
-
-    def is_complete(self) -> bool:
-        return False
 
 
 class TestACancelledBuilderSendReleasesTheSession:
@@ -422,7 +421,7 @@ class TestACancelledBuilderSendReleasesTheSession:
         from fsm_llm_monitor.definitions import BuilderSendRequest
 
         agent = _GatedAgent()
-        builder_sessions._builder_store.sessions["b1"] = (agent, 0.0)
+        hold_session("b1", agent)
 
         async def scenario() -> bool:
             request = BuilderSendRequest(session_id="b1", message="hello")

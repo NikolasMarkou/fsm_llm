@@ -275,26 +275,3 @@ class TestLibraryAgents:
         (lib / "executables" / f"{name}.json").write_text(
             json.dumps({**document, "id": name}), encoding="utf-8"
         )
-
-
-class TestTheBuilderGetsTheServersRegistry:
-    class _Capture:
-        configs: ClassVar[list[dict[str, Any]]] = []
-
-        def __init__(self, config=None, **kwargs):
-            type(self).configs.append(kwargs)
-
-        def start(self, message):
-            return "hello"
-
-        def is_complete(self):
-            return False
-
-        def get_internal_state(self):
-            return {}
-
-    def _start(self, client):
-        """Start a session and drop it again: the session table is module state shared with other files."""
-        resp = client.post("/api/builder/start", json={"model": "x/y"})
-        client.delete(f"/api/builder/{resp.json()['session_id']}")
-        return resp

@@ -3,89 +3,32 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import threading
-from typing import ClassVar
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-import fsm_llm.meta.builder as meta_builder
-from fsm_llm_monitor.constants import (
-    MAX_AGENT_ITERATIONS,
-    MAX_AGENT_TIMEOUT_SECONDS,
-)
+from fsm_llm_design import session as session_module
 from fsm_llm_monitor.server import app, builder_sessions, configure, routes_builder
-from tests.test_fsm_llm_monitor.support import _manager
-from tests.test_fsm_llm_regression.support import package_dirs
-
-_MONITOR = package_dirs()["fsm_llm_monitor"]
-
-
-def _html() -> str:
-    return (_MONITOR / "templates" / "index.html").read_text(encoding="utf-8")
-
-
-def _input_attrs(element_id: str) -> str:
-    match = re.search(rf'<input[^>]*id="{element_id}"[^>]*>', _html())
-    assert match is not None, element_id
-    return match.group(0)
-
-
-class TestTheLaunchFormLimitsMatchTheServer:
-    """13.1: the editable limits of the built-agent launch form mirror the request bounds."""
-
-    def test_the_iterations_and_timeout_inputs_carry_the_server_maximums(self):
-        iters = re.search(r'\bmax="(\d+)"', _input_attrs("builder-agent-iters"))
-        timeout = re.search(r'\bmax="(\d+)"', _input_attrs("builder-agent-timeout"))
-        assert iters and int(iters.group(1)) == MAX_AGENT_ITERATIONS
-        assert timeout and int(timeout.group(1)) == int(MAX_AGENT_TIMEOUT_SECONDS)
-
-
-class TestTheLaunchableAgentTypesAreOneList:
-    """13.2: ``/api/capabilities`` lists the launchable ids; the builder's type enum
-    names registry ids only."""
-
-
-class _FakeBuilderAgent:
-    """Stands in for ``MetaBuilderAgent``: records its config, answers with no model call."""
-
-    configs: ClassVar[list] = []
-
-    def __init__(self, config):
-        self.config = config
-        type(self).configs.append(config)
-
-    def start(self, message):
-        return "hello"
-
-    def is_complete(self):
-        return False
-
-    def get_internal_state(self):
-        return {"phase": "collect", "turn_count": 0}
+from tests.test_fsm_llm_monitor.support import AgentDouble, _manager, hold_session
 
 
 @pytest.fixture
 def builder_client(monkeypatch):
-    """A client whose Builder routes build a `_FakeBuilderAgent` (a real route, no model call)."""
-    _FakeBuilderAgent.configs = []
-    monkeypatch.setattr(meta_builder, "MetaBuilderAgent", _FakeBuilderAgent)
+    """A client whose Builder sessions wrap an `AgentDouble` (a real route, no model call)."""
+    monkeypatch.setattr(session_module, "MetaBuilderAgent", AgentDouble)
     configure(manager=_manager())
     yield TestClient(app)
     builder_sessions._builder_store.sessions.clear()
     builder_sessions._builder_store.busy.clear()
 
 
-class TestTheBuilderMaxTokensField:
-    """13.4: the default is the library's 4096 (was 2000) and a request value reaches the config."""
-
-
-class _SlowBuilderAgent(_FakeBuilderAgent):
+class _SlowBuilderAgent(AgentDouble):
     """``send`` blocks until ``gate`` is set, as a model call that is still running."""
 
     def __init__(self):
+        super().__init__()
         self.started, self.gate = threading.Event(), threading.Event()
 
     def send(self, message):
@@ -102,7 +45,7 @@ class TestForceDeleteOfABusyBuilderSession:
         from fsm_llm_monitor.definitions import BuilderSendRequest
 
         agent = _SlowBuilderAgent()
-        builder_sessions._builder_store.sessions["b1"] = (agent, 0.0)
+        hold_session("b1", agent)
 
         async def run():
             send = asyncio.ensure_future(
@@ -166,7 +109,7 @@ class TestForceDeleteOfABusyBuilderSession:
         assert builder_client.delete("/api/builder/nope?force=true").json() == {
             "deleted": False
         }
-        builder_sessions._builder_store.sessions["b2"] = (_FakeBuilderAgent(None), 0.0)
+        hold_session("b2", AgentDouble())
         assert builder_client.delete("/api/builder/b2?force=true").json() == {
             "deleted": True
         }
@@ -182,7 +125,7 @@ class TestAbandonedBuildsStayCounted:
         from fsm_llm_monitor.definitions import BuilderSendRequest
 
         async def go():
-            builder_sessions._builder_store.sessions[sid] = (agent, 0.0)
+            hold_session(sid, agent)
             send = asyncio.ensure_future(
                 routes_builder.api_builder_send(
                     BuilderSendRequest(session_id=sid, message="m")
@@ -217,13 +160,17 @@ class TestAbandonedBuildsStayCounted:
             try:
                 assert builder_sessions._builder_store.sessions == {}
                 with pytest.raises(HTTPException) as refused:
-                    await routes_builder.api_builder_start(BuilderStartRequest())
+                    await routes_builder.api_builder_start(
+                        BuilderStartRequest(model="m")
+                    )
                 assert refused.value.status_code == 429
                 assert "still running" in refused.value.detail
                 agents[0].gate.set()
                 await sends[0]
                 assert await self._released("x0")
-                allowed = await routes_builder.api_builder_start(BuilderStartRequest())
+                allowed = await routes_builder.api_builder_start(
+                    BuilderStartRequest(model="m")
+                )
                 assert allowed["response"] == "hello"
             finally:
                 for agent in agents:

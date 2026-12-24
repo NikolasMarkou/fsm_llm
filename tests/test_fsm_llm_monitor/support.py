@@ -12,9 +12,12 @@ import pytest
 
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm_design import DesignSession
 from fsm_llm_monitor import __main__ as monitor_main
 from fsm_llm_monitor.definitions import MonitorConfig
 from fsm_llm_monitor.instance_manager import InstanceManager
+from fsm_llm_monitor.server import builder_sessions
 from tests.pattern_runs import ScriptedModel
 
 
@@ -22,6 +25,36 @@ def _manager(**config) -> InstanceManager:
     mgr = InstanceManager(config=MonitorConfig(**config))
     mgr.global_collector.cleanup()
     return mgr
+
+
+class AgentDouble:
+    """What a ``DesignSession`` asks of its ``MetaBuilderAgent``, with no model: a chat that
+    collects and never builds. A row overrides ``start`` or ``send``."""
+
+    def __init__(self, config=None, **_kwargs) -> None:
+        self.meta_config = config or MetaBuilderConfig(model="m")
+
+    def start(self, message="", *, artifact_type=None) -> str:
+        return "hello"
+
+    def send(self, message) -> str:
+        return "ok"
+
+    def is_complete(self) -> bool:
+        return False
+
+    def get_draft(self) -> None:
+        return None
+
+    def get_internal_state(self) -> dict[str, Any]:
+        return {"phase": "collect", "turn_count": 0}
+
+
+def hold_session(sid: str, agent: Any, ts: float = 0.0) -> DesignSession:
+    """Put a design session around *agent* in the table of the builder routes."""
+    session = DesignSession(agent=agent)
+    builder_sessions._builder_store.sessions[sid] = (session, ts)
+    return session
 
 
 # The Steps pipeline suites (``test_pipeline_*.py``) share one tool file, one pipeline name, one

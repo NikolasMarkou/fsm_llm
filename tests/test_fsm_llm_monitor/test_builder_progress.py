@@ -14,11 +14,7 @@ hold it from these sides:
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any
-from unittest import mock
-
-from fsm_llm_monitor.server import builder_sessions
 
 from .test_builder_design import _Rig
 
@@ -56,10 +52,3 @@ class TestIdleAndUnknown:
         assert resp.status_code == 404
         assert resp.json()["detail"] == "Builder session not found"
         assert rig.command("builder-nope", "show").status_code == 404
-
-    def test_a_session_that_is_not_a_design_session_has_none(self, rig):
-        builder_sessions._builder_store.sessions["old"] = (
-            mock.MagicMock(),
-            time.time(),
-        )
-        assert _get(rig, "old") == {"session_id": "old", "progress": None}

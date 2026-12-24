@@ -113,7 +113,7 @@ Exceptions: `MonitorError(FSMError)` with `MonitorInitializationError`, `MetricC
 | anything else | 500 `Internal server error`, the text logged only |
 
 - Before any route: 400 `invalid host header`, 403 `cross-origin request refused`, 413 `request body too large`, 401 `missing or invalid API key`. A request model failure is FastAPI's 422 with a list in `detail`.
-- A `_bounded` timeout is a 504. Builder: 404 unknown session, 409 busy, 429 at `MAX_BUILDER_SESSIONS` or `MAX_ABANDONED_BUILDERS`, 501 without the meta-builder; a design command that cannot apply is a 200 with `reply_kind` `refused`.
+- A `_bounded` timeout is a 504. Builder: 404 unknown session, 409 busy, 429 at `MAX_BUILDER_SESSIONS` or `MAX_ABANDONED_BUILDERS`; a design command that cannot apply is a 200 with `reply_kind` `refused`.
 - A feature whose flag was not given answers 404: `library not configured`, `okf not configured`, `skills not configured`, `no event log` (`GET /api/runs`, `GET /api/eventlog/{id}`).
 - CLI: a directory flag that names a file, a bad `--roles` file or a `--tools` path that is no directory is one stderr line and exit 1; a tool file that does not load is one `warning:` line and is skipped; Ctrl-C exits 130.
 - `snapshot_from_api` returns `None` on any exception. A damaged event log line stops the reading there (`corrupt_after_seq`).
