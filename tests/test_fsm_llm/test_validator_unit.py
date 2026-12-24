@@ -1431,8 +1431,7 @@ class TestConstraintSweepAgreement:
         assert not disagreements, (
             f"{len(disagreements)} validator/loader disagreement(s). Each is a "
             f"file fsm-llm-validate green-lights and API.from_file crashes on "
-            f"(or the reverse):\n"
-            + "\n".join(disagreements)
+            f"(or the reverse):\n" + "\n".join(disagreements)
         )
 
 

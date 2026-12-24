@@ -71,6 +71,7 @@ _KINDS = {
     Position.REQUIRED: Kind.DECLARE,
     Position.SCOPE_READ: Kind.READ,
     Position.SCOPE_WRITE: Kind.DECLARE,
+    Position.CONVERSATION_RESULT: Kind.WRITE,
     Position.LLM_RESULT: Kind.WRITE,
     Position.COMPLETION_RESULT: Kind.WRITE,
     Position.CLEAR: Kind.WRITE,

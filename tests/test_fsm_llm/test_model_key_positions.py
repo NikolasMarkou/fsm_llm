@@ -167,3 +167,19 @@ class TestWhatStaysAllowed:
 
     def test_v7_still_refuses_the_visit_counter_in_a_set_expression(self):
         assert _v7_errors({"set": {"out": {"var": "visits.a"}}})
+
+
+class TestTheRecordKeyOfAConversation:
+    def _codes(self, key: str, handler_only: tuple[str, ...] = ()) -> tuple[str, ...]:
+        start = {"conversation": {"purpose": "p", "say": "ok", "result_key": key}}
+        value = read_graph_value(_graph(start, handler_only))
+        assert not isinstance(value, str)
+        return judge_eval_graph(value, allow=()).codes
+
+    def test_the_eval_gate_takes_a_public_key(self):
+        assert self._codes("greeting") == ()
+
+    def test_the_eval_gate_judges_it_as_a_written_key(self):
+        assert self._codes("greeting", ("greeting",)) == ("handler-only-key",)
+        assert self._codes("_hidden") == ("internal-key",)
+        assert self._codes("api_key") == ("secret-key",)
