@@ -18,9 +18,25 @@ def _private(part: str) -> bool:
 
 
 def private_kernel_imports(source: str) -> list[str]:
-    """Every import in *source* of an underscore module or name of ``fsm_llm``."""
+    """Every import, or read through an imported name, of a private name of ``fsm_llm``."""
     found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    kernel = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and (node.module or "").split(".")[0] == "fsm_llm"
+        for alias in node.names
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in kernel
+            and _private(node.attr)
+        ):
+            found.append(f"{node.value.id}.{node.attr}")
         if isinstance(node, ast.Import):
             targets = [(alias.name, None) for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
@@ -67,9 +83,12 @@ def test_the_reader_reports_each_private_form() -> None:
         "from fsm_llm.__version__ import __version__\n"
         "from fsm_llm import __version__ as core_version\n"
         "from fsm_llm_okf._x import y\n"
+        "from fsm_llm import fileio\n"
+        "fileio._save(fileio.save)\n"
     )
     assert private_kernel_imports(source) == [
         "fsm_llm._hidden",
         "fsm_llm.text:_id_key",
         "fsm_llm.eval._pool:run_tracked",
+        "fileio._save",
     ]

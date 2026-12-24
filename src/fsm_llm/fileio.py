@@ -183,7 +183,7 @@ def atomic_write(
 
 _Refuse = Callable[..., Exception]
 _NOT_REGULAR = (errno.ELOOP, errno.EINVAL, errno.ENXIO, errno.EISDIR, errno.ENOTDIR)
-_CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
+CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
 
 
 def _digest(data: bytes) -> str:
@@ -191,7 +191,7 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _root_dir(root: _AnyPath, refuse: _Refuse) -> Path:
+def root_dir(root: _AnyPath, refuse: _Refuse) -> Path:
     """The resolved root: ``not_found`` when it is missing or not a directory."""
     try:
         base = Path(os.fspath(root)).resolve()
@@ -202,7 +202,7 @@ def _root_dir(root: _AnyPath, refuse: _Refuse) -> Path:
     raise refuse("not_found")
 
 
-def _unlinked_child(
+def unlinked_child(
     base: Path, name: str, resolve: Callable[[Path, str], Path | None], refuse: _Refuse
 ) -> Path:
     """``base / name`` when *resolve* (``security.resolve_within``) gives back that very
@@ -217,7 +217,7 @@ def _unlinked_child(
     return lexical
 
 
-def _spelled_otherwise(path: Path) -> bool:
+def spelled_otherwise(path: Path) -> bool:
     """True when the existing *path* is stored under another spelling: a
     case-insensitive file system (Windows, macOS) finds ``readme.md`` for
     ``README.MD``, and ``Path`` equality on Windows ignores case, so the lexical
@@ -229,7 +229,7 @@ def _spelled_otherwise(path: Path) -> bool:
         return False
 
 
-def _refuse_other_spelling(
+def refuse_other_spelling(
     base: Path, parts: Sequence[str], code: str, refuse: _Refuse
 ) -> None:
     """Refuse with *code* when an existing part of ``base/<parts>`` is stored under
@@ -239,7 +239,7 @@ def _refuse_other_spelling(
         step = step / part
         if not os.path.lexists(step):
             return
-        if _spelled_otherwise(step):
+        if spelled_otherwise(step):
             raise refuse(code)
 
 
@@ -260,7 +260,7 @@ def _read_stored(
     return data
 
 
-def _read_for_editor(
+def read_for_editor(
     target: Path,
     cap: int,
     refuse: _Refuse,
@@ -286,7 +286,7 @@ def _read_for_editor(
     }
 
 
-def _check_text(
+def check_text(
     text: str,
     cap: int,
     add: Callable[[str, str, str], None],
@@ -313,7 +313,7 @@ def _check_text(
         )
 
 
-def _checked_bytes(
+def checked_bytes(
     text: str, issues: Sequence[Any], codes: Mapping[str, str], refuse: _Refuse
 ) -> bytes:
     """The bytes of *text*, or the refusal of the first error of its *issues*."""
@@ -396,7 +396,7 @@ def _remove_folders(made: list[Path]) -> None:
             break
 
 
-def _save_stored(
+def save_stored(
     base: Path,
     target: Path,
     data: bytes,
@@ -425,7 +425,7 @@ def _save_stored(
             raise refuse("io") from exc
         if taken:
             raise refuse("exists", lookalike_message)
-        mode = _CREATE_MODE
+        mode = CREATE_MODE
     else:
         stored = _read_stored(target, cap, refuse, missing="conflict")
         mode = _replaceable_mode(
@@ -452,7 +452,7 @@ def _save_stored(
     return _digest(data)
 
 
-def _delete_stored(
+def delete_stored(
     target: Path, expected_digest: object, cap: int, refuse: _Refuse
 ) -> None:
     """Unlink *target* if its stored bytes hash to *expected_digest*, else ``conflict``

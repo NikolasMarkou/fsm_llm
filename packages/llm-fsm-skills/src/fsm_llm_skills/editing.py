@@ -132,7 +132,7 @@ def _target(
     target = _confined(directory, parts)
     if target is None:
         raise _refuse("unsafe_path")
-    fileio._refuse_other_spelling(directory, parts, other_spelling, _refuse)
+    fileio.refuse_other_spelling(directory, parts, other_spelling, _refuse)
     try:
         for ancestor in target.parents:
             if ancestor == directory:
@@ -156,10 +156,10 @@ def skill_path(root: str | os.PathLike[str], folder: str) -> Path:
     resolved, so the returned path has no link in it."""
     if not _is_skill_name(folder):
         raise _refuse("bad_name")
-    base = fileio._root_dir(root, _refuse)
+    base = fileio.root_dir(root, _refuse)
     if os.path.lexists(base / SKILL_MD):
         raise _refuse("unsafe_path", "the root folder is itself one skill")
-    return fileio._unlinked_child(base, folder, resolve_within, _refuse)
+    return fileio.unlinked_child(base, folder, resolve_within, _refuse)
 
 
 def _claimed_earlier(base: Path, folder: str) -> bool:
@@ -206,7 +206,7 @@ def create_skill(root: str | os.PathLike[str], folder: str) -> Path:
             fileio.atomic_write(
                 path / SKILL_MD,
                 data,
-                mode=fileio._CREATE_MODE,
+                mode=fileio.CREATE_MODE,
                 exclusive=True,
                 temp_suffix=_TEMP_SUFFIX,
             )
@@ -223,7 +223,7 @@ def _readable_dir(
     """``(skill directory, view-only reason or None)`` as the loader finds it: a
     root holding ``SKILL.md`` is one skill (named by the root), a symlinked folder
     directly under the root is followed once (shown, never written)."""
-    base = fileio._root_dir(root, _refuse)
+    base = fileio.root_dir(root, _refuse)
     if os.path.lexists(base / SKILL_MD):
         if folder != base.name:
             raise _refuse("not_found")
@@ -245,7 +245,7 @@ def _readable_dir(
         raise _refuse("not_found" if _invalid_name(exc) else "io") from exc
     except RuntimeError as exc:
         raise _refuse("io") from exc
-    if not stat.S_ISDIR(info.st_mode) or fileio._spelled_otherwise(lexical):
+    if not stat.S_ISDIR(info.st_mode) or fileio.spelled_otherwise(lexical):
         raise _refuse("not_found")
     return lexical, None if _is_skill_name(folder) else _NOT_A_NAME
 
@@ -283,7 +283,7 @@ def read_skill_file(
     directory, reason = _readable_dir(root, folder)
     parts = _parts(path)
     _refuse_no_skill(directory, parts)
-    return fileio._read_for_editor(
+    return fileio.read_for_editor(
         _target(directory, parts),
         _MAX_BYTES,
         _refuse,
@@ -351,7 +351,7 @@ def check_skill_file(
                 "the file holds a NUL byte; the skill reader refuses it",
             )
 
-    fileio._check_text(
+    fileio.check_text(
         text, _MAX_BYTES, add, content, surrogate=SURROGATE_RE, strip=strip_unsafe_text
     )
     return issues
@@ -368,7 +368,7 @@ def _claim_issue(folder: str) -> SkillIssue:
 
 def _claimed(root: str | os.PathLike[str], folder: str) -> bool:
     try:
-        return _claimed_earlier(fileio._root_dir(root, _refuse), folder)
+        return _claimed_earlier(fileio.root_dir(root, _refuse), folder)
     except (SkillError, OSError):
         return False
 
@@ -392,7 +392,7 @@ def _editable_dir(root: str | os.PathLike[str], folder: str) -> Path:
         raise _refuse("not_found") from exc
     except OSError as exc:
         raise _refuse("io") from exc
-    if not stat.S_ISDIR(info.st_mode) or fileio._spelled_otherwise(path):
+    if not stat.S_ISDIR(info.st_mode) or fileio.spelled_otherwise(path):
         raise _refuse("not_found")
     return path
 
@@ -428,7 +428,7 @@ def save_skill_file(
     directory = _editable_dir(root, folder)
     parts = _parts(path)
     issues = check_skill_file(folder, path, text)
-    data = fileio._checked_bytes(text, issues, _ISSUE_CODES, _refuse)
+    data = fileio.checked_bytes(text, issues, _ISSUE_CODES, _refuse)
     with _LOCK:
         _refuse_no_skill(directory, parts)
         target = _target(
@@ -439,7 +439,7 @@ def save_skill_file(
         if parts == (SKILL_MD,) and _claimed_earlier(directory.parent, folder):
             issue = _claim_issue(folder)
             raise _refuse("invalid", issue.message, issues=[issue.model_dump()])
-        return fileio._save_stored(
+        return fileio.save_stored(
             directory,
             target,
             data,
@@ -469,4 +469,4 @@ def delete_skill_file(
     with _LOCK:
         _refuse_no_skill(directory, parts)
         target = _target(directory, parts)
-        fileio._delete_stored(target, expected_digest, _MAX_BYTES, _refuse)
+        fileio.delete_stored(target, expected_digest, _MAX_BYTES, _refuse)

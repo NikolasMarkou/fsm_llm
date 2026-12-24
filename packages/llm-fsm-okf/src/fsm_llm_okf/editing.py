@@ -109,7 +109,7 @@ def _target(
     if (problem := _target_problem(base, rel)) is not None:
         raise _refuse("unsafe_path", f"the target {problem}")
     parts = rel.split("/")
-    fileio._refuse_other_spelling(base, parts, other_spelling, _refuse)
+    fileio.refuse_other_spelling(base, parts, other_spelling, _refuse)
     return base.joinpath(*parts)
 
 
@@ -127,8 +127,8 @@ def bundle_path(root: str | os.PathLike[str], name: str) -> Path:
         ok = False
     if not ok:
         raise _refuse("bad_name")
-    base = fileio._root_dir(root, _refuse)
-    return fileio._unlinked_child(base, name, resolve_within, _refuse)
+    base = fileio.root_dir(root, _refuse)
+    return fileio.unlinked_child(base, name, resolve_within, _refuse)
 
 
 def list_bundles(
@@ -141,7 +141,7 @@ def list_bundles(
     name and every folder past *limit* are counted in ``skipped``. At most
     ``OKF_MAX_FILES`` entries of *root* are read. A missing root is
     ``not_found``, an unreadable one ``io``."""
-    base = fileio._root_dir(root, _refuse)
+    base = fileio.root_dir(root, _refuse)
     try:
         with os.scandir(base) as scan:
             entries = sorted(islice(scan, OKF_MAX_FILES), key=lambda e: e.name)
@@ -202,7 +202,7 @@ def read_concept_file(
     directory), ``not_found``, ``too_large``, ``io``."""
     target = _target(_bundle_dir(bundle), concept_id, allow_reserved=True)
     reserved = _is_reserved(concept_id.split("/")[-1])
-    return fileio._read_for_editor(
+    return fileio.read_for_editor(
         target,
         OKF_MAX_FILE_BYTES,
         _refuse,
@@ -233,7 +233,7 @@ def check_concept_text(concept_id: str, text: str) -> list[OKFIssue]:
     if refusal is not None:
         reserved = refusal.details["code"] == "reserved"
         add("error", "id-reserved" if reserved else "id-unsafe", str(refusal))
-    fileio._check_text(
+    fileio.check_text(
         text,
         OKF_MAX_FILE_BYTES,
         add,
@@ -281,7 +281,7 @@ def save_concept_file(
     if (refusal := _id_refusal(concept_id, allow_reserved=False)) is not None:
         raise refusal
     issues = check_concept_text(concept_id, text)
-    data = fileio._checked_bytes(text, issues, _ISSUE_CODES, _refuse)
+    data = fileio.checked_bytes(text, issues, _ISSUE_CODES, _refuse)
     with _LOCK:
         target = _target(
             base,
@@ -289,7 +289,7 @@ def save_concept_file(
             allow_reserved=False,
             other_spelling="exists" if expected_digest is None else "not_found",
         )
-        return fileio._save_stored(
+        return fileio.save_stored(
             base,
             target,
             data,
@@ -314,4 +314,4 @@ def delete_concept_file(
     base = _bundle_dir(bundle)
     with _LOCK:
         target = _target(base, concept_id, allow_reserved=False)
-        fileio._delete_stored(target, expected_digest, OKF_MAX_FILE_BYTES, _refuse)
+        fileio.delete_stored(target, expected_digest, OKF_MAX_FILE_BYTES, _refuse)
