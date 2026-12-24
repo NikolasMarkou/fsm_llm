@@ -272,9 +272,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         (``FSMError``) before anything is touched.
         """
         with self._lock:
-            _, conv_lock = _conversation_entry(
-                self, conversation_id, missing_lock="raise"
-            )
+            _, conv_lock = _conversation_entry(self, conversation_id)
             if not conv_lock.acquire(blocking=False):
                 raise FSMError(
                     f"Conversation {conversation_id} is already being processed "
@@ -298,11 +296,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             raise FSMError("context_update must be a dictionary")
 
         with self._lock:
-            # An instance with no per-conversation lock is a broken invariant: fail
-            # loud (missing_lock="raise"), never proceed with an UNLOCKED write.
-            instance, conv_lock = _conversation_entry(
-                self, conversation_id, missing_lock="raise"
-            )
+            instance, conv_lock = _conversation_entry(self, conversation_id)
 
             # Acquire per-conversation lock while still holding _lock to prevent
             # the conversation from being cleaned up between lookup and acquire.
@@ -430,25 +424,17 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         unknown id or one another end removed meanwhile.
         """
         with self._lock:
-            instance, conv_lock = _conversation_entry(
-                self, conversation_id, missing_lock="unlocked"
-            )
+            instance, conv_lock = _conversation_entry(self, conversation_id)
 
         # The wait for the turn is bounded: on timeout refuse and leave the instance and its
         # lock untouched; never proceed with the cleanup under a live turn.
-        if conv_lock is not None:
-            self._acquire_or_refuse(conv_lock, conversation_id)
-            # Re-check lock-free after the wait that `instances` still holds this very instance (another end may have run); never take `_lock` under `conv_lock`.
-            try:
-                _require_registered(self, conversation_id, instance)
-            except FSMError:
-                conv_lock.release()
-                raise
+        self._acquire_or_refuse(conv_lock, conversation_id)
         try:
+            # Re-check lock-free after the wait that `instances` still holds this very instance (another end may have run); never take `_lock` under `conv_lock`.
+            _require_registered(self, conversation_id, instance)
             # Clean up while holding conv_lock. Taking `_lock` here is safe: a turn takes
             # conv_lock non-blocking under `_lock`, so no circular wait can form.
             self._cleanup_conversation_resources(conversation_id)
         finally:
-            if conv_lock is not None:
-                conv_lock.release()
+            conv_lock.release()
         log.info(f"Conversation {conversation_id} ended")

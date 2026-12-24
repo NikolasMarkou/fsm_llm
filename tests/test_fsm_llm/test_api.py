@@ -760,9 +760,12 @@ class _RecordingLock:
             held.append(self._name)
         return got
 
-    def release(self) -> None:
+    def release(self, *ticket: Any) -> None:
         self._tracker.held().remove(self._name)
-        self._inner.release()
+        self._inner.release(*ticket)
+
+    def current_ticket(self) -> Any:
+        return self._inner.current_ticket()
 
     def __enter__(self) -> bool:
         return self.acquire()

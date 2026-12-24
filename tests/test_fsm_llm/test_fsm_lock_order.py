@@ -94,9 +94,12 @@ class _RecLock:
         )
         return got
 
-    def release(self) -> None:
+    def release(self, *ticket) -> None:
         self._events.append((self._name, "release", threading.get_ident()))
-        self._inner.release()
+        self._inner.release(*ticket)
+
+    def current_ticket(self):
+        return self._inner.current_ticket()
 
     def __enter__(self):
         self.acquire()

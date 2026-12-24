@@ -57,9 +57,7 @@ def _claim_turn(
     """
     try:
         with manager._lock:
-            _, conv_lock = _conversation_entry(
-                manager, conversation_id, missing_lock="keyerror"
-            )
+            _, conv_lock = _conversation_entry(manager, conversation_id)
             ticket = manager._enter_turn(conversation_id, conv_lock)
     except RunBudgetExceededError as refused:
         record_budget_spent(refused)
@@ -74,12 +72,9 @@ def _release_turn(
     ticket: GateTicket | None,
 ) -> None:
     """Undo ``_claim_turn``: drop the id from ``_active_turns`` (taking no lock), then release
-    by ticket (any Context, any thread), or plainly for a bare lock."""
+    by ticket (any Context, any thread)."""
     manager._active_turns.discard(conversation_id)
-    if ticket is None:
-        conv_lock.release()
-    else:
-        conv_lock.release(ticket)
+    conv_lock.release(ticket)
 
 
 @contextmanager
@@ -150,10 +145,9 @@ class TurnsMixin:
         Raises ``FSMError`` when a turn is already in flight for this conversation on ANY
         thread or task (same-thread re-entry included, which the gate alone would let
         through) or when ``conv_lock`` is held elsewhere. On success the caller MUST undo
-        the claim in a ``finally`` through ``_release_turn``, with the returned ticket
-        (``None`` for a lock that is not a ``TurnGate``). The lifetime budget is charged
-        here and nowhere else: a spent one raises ``RunBudgetExceededError`` with the
-        claim UNDONE.
+        the claim in a ``finally`` through ``_release_turn``, with the returned ticket. The
+        lifetime budget is charged here and nowhere else: a spent one raises
+        ``RunBudgetExceededError`` with the claim UNDONE.
         """
         # Turn-level guard against a tool that nests `converse` on its own conversation; never make `conv_lock` a plain lock or take `_lock` in the release path.
         if conversation_id in self._active_turns:
@@ -162,7 +156,7 @@ class TurnsMixin:
             raise FSMError(
                 f"Conversation {conversation_id} is already being processed by another thread"
             )
-        ticket = getattr(conv_lock, "current_ticket", lambda: None)()
+        ticket = conv_lock.current_ticket()
         self._active_turns.add(conversation_id)
         # A spent budget undoes the claim before raising; no event log write under `_lock`.
         budget = self._turn_budgets.get(conversation_id)

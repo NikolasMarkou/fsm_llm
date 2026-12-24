@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import traceback
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
+from typing import TYPE_CHECKING, Any, Protocol
 
 from fsm_llm.constants import MAX_CONTEXT_FILTER_DEPTH, has_internal_prefix
 from fsm_llm.context.filtering import filter_context_tree
@@ -71,50 +71,21 @@ class _ConversationRegistry(Protocol):
     _conversation_locks: dict[str, TurnGate]
 
 
-@overload
 def _conversation_entry(
-    manager: _ConversationRegistry,
-    conversation_id: str,
-    *,
-    missing_lock: Literal["raise", "keyerror"],
-) -> tuple[FSMInstance, TurnGate]: ...
-
-
-@overload
-def _conversation_entry(
-    manager: _ConversationRegistry,
-    conversation_id: str,
-    *,
-    missing_lock: Literal["unlocked"],
-) -> tuple[FSMInstance, TurnGate | None]: ...
-
-
-def _conversation_entry(
-    manager: _ConversationRegistry,
-    conversation_id: str,
-    *,
-    missing_lock: Literal["raise", "keyerror", "unlocked"],
-) -> tuple[FSMInstance, TurnGate | None]:
+    manager: _ConversationRegistry, conversation_id: str
+) -> tuple[FSMInstance, TurnGate]:
     """The instance and the per-conversation lock of ``conversation_id``.
 
     The CALLER HOLDS ``manager._lock``: the lookup takes no lock of its own. Raises
-    ``FSMError("Conversation <id> not found")`` for an unknown conversation. ``missing_lock``
-    says what an instance with no lock means (the two are created and removed together, so it
-    is a broken invariant): ``"raise"`` an ``FSMError``, ``"keyerror"`` a bare ``KeyError``,
-    ``"unlocked"`` returns ``None`` for the lock and the caller proceeds without it.
+    ``FSMError("Conversation <id> not found")`` for an unknown conversation; the instance
+    and its lock are created and removed together.
     """
     if conversation_id not in manager.instances:
         raise _not_found(conversation_id)
-    conv_lock = manager._conversation_locks.get(conversation_id)
-    if conv_lock is None:
-        if missing_lock == "raise":
-            raise FSMError(
-                f"Conversation {conversation_id} has an instance but no "
-                "per-conversation lock (broken invariant)"
-            )
-        if missing_lock == "keyerror":
-            raise KeyError(conversation_id)
-    return manager.instances[conversation_id], conv_lock
+    return (
+        manager.instances[conversation_id],
+        manager._conversation_locks[conversation_id],
+    )
 
 
 def _not_found(conversation_id: str) -> FSMError:
