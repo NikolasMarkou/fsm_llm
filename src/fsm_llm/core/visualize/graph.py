@@ -17,6 +17,7 @@ from fsm_llm.core.state_kinds import CONVERSATION, raw_conversation, raw_kinds
 from .shapes import (
     _DEFAULT_NAME,
     _is_terminal,
+    _key_list,
     _one_line,
     _require_definition_shapes,
     _require_initial_state,
@@ -32,6 +33,7 @@ class FSMGraphNode(BaseModel):
     ``kind`` is the state kind (``conversation``, ``llm``, ``call``, ``parallel`` or
     ``wait``), data only: no renderer draws it. ``role`` is the NAME of the role the
     state wears (``State.role``), or ``None``; the renderers mark it only when set.
+    ``requires`` are the ``required_context_keys`` of its conversation.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -43,10 +45,12 @@ class FSMGraphNode(BaseModel):
     is_terminal: bool = False
     kind: str = CONVERSATION.name
     role: str | None = None
+    requires: tuple[str, ...] = ()
 
 
 class FSMGraphEdge(BaseModel):
-    """One transition of an FSM graph, from state ``source`` to state ``target``."""
+    """One transition of an FSM graph, from state ``source`` to state ``target``.
+    ``requires`` are the ``requires_context_keys`` of its conditions, in order."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -54,6 +58,7 @@ class FSMGraphEdge(BaseModel):
     target: str
     description: str = ""
     priority: int
+    requires: tuple[str, ...] = ()
 
 
 class FSMGraph(BaseModel):
@@ -82,7 +87,7 @@ def build_fsm_graph(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph:
     mapping, ``initial_state`` is not a key of ``states``, a transition names a
     ``target_state`` that is not one, or a field has the wrong type.
     """
-    # The ONE definition of an FSM's graph: never build nodes and edges elsewhere or from `build_graph_representation`, and truncate nothing here.
+    # The ONE definition of an FSM's graph: never build nodes and edges elsewhere, and truncate nothing here.
     data = fsm.model_dump() if isinstance(fsm, FSMDefinition) else fsm
     states: dict[str, Any] = data.get("states", {})
     initial_state = data.get("initial_state", "")
@@ -104,6 +109,12 @@ def build_fsm_graph(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph:
                 is_terminal=_is_terminal(state),
                 kind=(raw_kinds(state) or (CONVERSATION,))[0].name,
                 role=state.get("role") or None,
+                requires=tuple(
+                    _key_list(
+                        raw_conversation(state).get("required_context_keys"),
+                        f"'required_context_keys' of state {state_id!r}",
+                    )
+                ),
             )
         )
         for transition in transitions:
@@ -114,6 +125,15 @@ def build_fsm_graph(fsm: FSMDefinition | dict[str, Any]) -> FSMGraph:
                     target=transition["target_state"],
                     description=transition.get("description") or "",
                     priority=default_priority if priority is None else priority,
+                    requires=tuple(
+                        key
+                        for condition in transition.get("conditions") or []
+                        for key in _key_list(
+                            condition.get("requires_context_keys"),
+                            "'requires_context_keys' of a condition of state "
+                            f"{state_id!r}",
+                        )
+                    ),
                 )
             )
     return FSMGraph(
