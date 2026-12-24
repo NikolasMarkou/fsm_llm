@@ -71,7 +71,7 @@ Runtime:
 Wire strings, never renamed with an identifier:
 
 - The `/api/...` paths of `server/routes_*.py`, `/health`, `/ws`; the env names `FSM_LLM_MONITOR_API_KEY`, `FSM_LLM_MONITOR_CORS_ORIGINS`, `FSM_LLM_MONITOR_TRUSTED_HOSTS`.
-- `/ws`: the first client frame `{"type": "auth", "api_key": ...}` within `_WS_AUTH_TIMEOUT`; the push `{"type": "metrics", "data", "instances", "events"?, "logs"?, "agent_updates"?, "dashboard_config_version"?}`; the close codes 4401 (unauthorized) and 4403 (Host or Origin refused), mirrored in `static/services/ws.js`.
+- `/ws`: the first client frame `{"type": "auth", "api_key": ...}` within `_WS_AUTH_TIMEOUT`; the push `{"type": "metrics", "data", "instances", "events"?, "logs"?, "agent_updates"?}`; the close codes 4401 (unauthorized) and 4403 (Host or Origin refused), mirrored in `static/services/ws.js`.
 - The event types (the `EVENT_*` values of `constants.py`), the instance `status` and `instance_type` values, the field names of the request and snapshot models of `definitions.py` (`max_iterations` included).
 - Builder: the commands `show`, `diff`, `check`, `undo`, `redo`, `goto`, `fix`, `try`, `adopt`, `save`, `save_session`; the reply fields of `design_wire.design_body`; `reply_kind` `refused` with `reason` `invalid`, `exists`, `changed` or `bound`.
 - The refusal codes that are the keys of `support._LIBRARY_STATUS` and `_KNOWLEDGE_STATUS`.

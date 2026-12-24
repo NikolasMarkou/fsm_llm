@@ -84,7 +84,7 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # Its setup is data the caller supplied, its runtime state is gone.
         logger.warning(
             "the configured manager was closed; serving a fresh one with its "
-            "config, event log, library, role catalog, knowledge roots and dashboard config"
+            "config, event log, library, role catalog and knowledge roots"
         )
         fresh = _manager._successor()
         _manager = fresh

@@ -87,7 +87,6 @@ export function connectWS() {
 
             if (data.logs?.length > 0) _dispatch.appendLogs?.(data.logs);
 
-            if (data.dashboard_config_version !== undefined) _dispatch.dashboardConfigChanged?.();
 
             if (data.events?.length > 0) {
                 const hasActivityEvent = data.events.some(e => {

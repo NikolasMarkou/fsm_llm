@@ -71,9 +71,6 @@ _ROUTES = [
     ("GET", "/api/logs"),
     ("GET", "/api/config"),
     ("POST", "/api/config"),
-    ("GET", "/api/dashboard/config"),
-    ("POST", "/api/dashboard/config"),
-    ("DELETE", "/api/dashboard/config"),
     ("GET", "/api/info"),
     ("GET", "/api/capabilities"),
     ("GET", "/api/instances"),
@@ -138,7 +135,7 @@ _ROUTE_HOMES = (
     ["fastapi"] * 4
     + ["starlette"]
     + ["application"] * 3
-    + ["routes_monitoring"] * 20
+    + ["routes_monitoring"] * 17
     + ["routes_fsm"] * 15
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 6

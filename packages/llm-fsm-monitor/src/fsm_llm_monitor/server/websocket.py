@@ -90,7 +90,6 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     # Replay a little history to a new client.
     event_cursor = max(0, event_cursor - 50)
     log_cursor = max(0, log_cursor - 50)
-    last_dashboard_config_version = mgr.dashboard_config_version
 
     try:
         _cleanup_counter = 0
@@ -111,11 +110,6 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             data, event_cursor, log_cursor = await _gather_tick_async(
                 mgr, event_cursor, log_cursor
             )
-
-            # The page refetches /api/dashboard/config when the version moves.
-            if mgr.dashboard_config_version != last_dashboard_config_version:
-                last_dashboard_config_version = mgr.dashboard_config_version
-                data["dashboard_config_version"] = last_dashboard_config_version
 
             # Share the core redacting hook: `default=str` pushed an arbitrary object's `__str__` (a secret in a context value) to every dashboard browser.
             await websocket.send_text(json.dumps(data, default=redacting_json_default))

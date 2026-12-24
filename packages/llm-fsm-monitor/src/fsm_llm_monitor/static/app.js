@@ -31,7 +31,7 @@ const VALID_PAGES = ['dashboard', 'control', 'visualizer', 'logs', 'builder', 'k
 
 // Data (re)load hooks run when a page is shown or a new API key is saved.
 const PAGE_REFRESH = {
-    dashboard: () => { dashboard.loadDashboardConfig(); dashboard.refreshActivityTable(); },
+    dashboard: () => dashboard.refreshActivityTable(),
     logs: () => { logs.onShowLogs(); runs.loadRuns(); eventlog.loadEventLogs(); },
     settings: () => settings.loadSettings(),
     control: () => control.refreshControlCenter(),
@@ -141,7 +141,6 @@ registerHandlers({
     refreshActivityTable: dashboard.refreshActivityTable,
     showConversationDetail: conversations.showConversationDetail,
     refreshDetailPanel: control.refreshDetailPanel,
-    dashboardConfigChanged: () => dashboard.loadDashboardConfig(),
 });
 
 // === EVENT DELEGATION ===
@@ -166,7 +165,6 @@ const ACTIONS = {
     'activity-page-prev':  () => dashboard.activityPagePrev(),
     'activity-page-next':  () => dashboard.activityPageNext(),
     'toggle-activity-ended': () => dashboard.toggleActivityEnded(),
-    'clear-dashboard-config': () => dashboard.clearDashboardConfig(),
     'activity-row-click':  (el) => {
         const itemType = el.dataset.itemType;
         const instanceId = el.dataset.instanceId;
@@ -374,7 +372,6 @@ onApiKeyChange(() => {
 });
 connectWS();
 settings.loadSettings();
-dashboard.loadDashboardConfig();
 dashboard.refreshInstances();
 dashboard.refreshActivityTable();
 visualizer.initVizDivider();

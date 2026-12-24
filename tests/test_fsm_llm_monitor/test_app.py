@@ -251,31 +251,6 @@ class TestLogsLevelIsValidated:
         assert "zz_secret_level_9" not in resp.text.lower()
 
 
-class TestDashboardConfigEndpoints:
-    """Tests for custom dashboard config."""
-
-    def setup_method(self):
-        configure(manager=InstanceManager())
-        self.client = TestClient(app)
-
-    def test_dashboard_config_empty_by_default(self):
-        resp = self.client.get("/api/dashboard/config")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["active"] is False
-        assert data["config"] is None
-
-    def test_dashboard_config_empty_panels(self):
-        resp = self.client.post(
-            "/api/dashboard/config",
-            json={"config": {"name": "Empty", "panels": {}, "alerts": {}}},
-        )
-        assert resp.status_code == 200
-        data = self.client.get("/api/dashboard/config").json()
-        assert data["active"] is True
-        assert len(data["config"]["panels"]) == 0
-
-
 class TestServerErrorHandling:
     """Tests for error responses across endpoints."""
 
@@ -355,7 +330,7 @@ class TestApiKeyGate:
         configure(manager=InstanceManager())
         assert server_module._api_key is None
         client = TestClient(app)
-        assert client.delete("/api/dashboard/config").status_code == 200
+        assert client.post("/api/config", json={}).status_code == 200
 
 
 class TestDashboardWebsocketRedaction:

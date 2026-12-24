@@ -2137,35 +2137,6 @@
   ],
   "raw_tags": false
  },
- "custom_panels": {
-  "one": {
-   "section": true,
-   "title": "Config ONE",
-   "desc": true,
-   "panels": [
-    "P1"
-   ],
-   "alerts": [
-    "ALERT ONE"
-   ]
-  },
-  "two": {
-   "section": true,
-   "title": "Config TWO",
-   "desc": false,
-   "panels": [
-    "P2"
-   ],
-   "alerts": null
-  },
-  "three": {
-   "section": false,
-   "title": null,
-   "desc": null,
-   "panels": [],
-   "alerts": null
-  }
- },
  "dialog_focus": {
   "early": {
    "open_after_4401": true,
