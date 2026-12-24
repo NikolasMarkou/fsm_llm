@@ -156,6 +156,17 @@ class TestOff:
         )
 
 
+class TestARefusedLimit:
+    @pytest.mark.parametrize(
+        "limit", [{"max_steps": 0}, {"max_steps": True}, {"max_seconds": 0}]
+    )
+    def test_a_start_with_a_bad_limit_starts_nothing(self, limit: dict) -> None:
+        api = API(copy.deepcopy(_CHAT), llm_interface=_llm())
+        with pytest.raises(ValueError, match=next(iter(limit))):
+            api.start_conversation(**limit)
+        assert api.list_active_conversations() == []
+
+
 class TestCounting:
     def test_the_entries_share_one_count(self) -> None:
         api, cid = _api(max_steps=2)

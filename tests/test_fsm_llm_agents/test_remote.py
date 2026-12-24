@@ -66,6 +66,35 @@ class TestApiKey:
         assert resp.json()["answer"] == "done: hello"
         assert resp.json()["success"] is True
 
+    @pytest.mark.parametrize("route", ["/invoke", "/stream"])
+    @pytest.mark.parametrize("headers", [None, {"X-API-Key": "wrong"}])
+    def test_a_missing_or_wrong_key_starts_nothing(self, route, headers):
+        client, agent = _client(api_key=KEY)
+        assert _post(client, route, {"task": "t"}, headers).status_code == 401
+        assert agent.calls == []
+
+
+@pytest.mark.parametrize("route", ["/invoke", "/stream"])
+class TestInputLimit:
+    LIMIT = 50
+
+    def test_one_character_over_is_413_and_the_agent_is_not_called(self, route):
+        client, agent = _client(max_input_chars=self.LIMIT)
+        # a context left out counts as "{}"
+        over = _post(client, route, {"task": "x" * (self.LIMIT - 1)})
+        assert (over.status_code, agent.calls) == (413, [])
+        big = {"task": "t", "context": {"k": "v" * self.LIMIT}}
+        assert _post(client, route, big).status_code == 413
+        assert agent.calls == []
+        at = _post(client, route, {"task": "x" * (self.LIMIT - 2)})
+        assert (at.status_code, len(agent.calls)) == (200, 1)
+
+    def test_there_is_a_limit_by_default_and_none_lifts_it(self, route):
+        body = {"task": "x" * 100_000}
+        assert _post(_client()[0], route, body).status_code == 413
+        lifted, _ = _client(max_input_chars=None)
+        assert _post(lifted, route, body).status_code == 200
+
 
 class TestRemoteAgentToolAuth:
     @staticmethod

@@ -511,3 +511,22 @@ class TestActivitySurvivesADestroyedAgent:
             resp = TestClient(app).get("/api/activity")
         assert resp.status_code == 200
         assert [i["item_id"] for i in resp.json()] == ["kept"]
+
+
+@pytest.mark.parametrize(
+    ("host", "key", "warned"),
+    [
+        ("0.0.0.0", None, True),
+        ("192.0.2.7", None, True),
+        ("0.0.0.0", "k", False),
+        ("127.0.0.1", None, False),
+    ],
+)
+def test_a_public_bind_without_a_key_warns(host, key, warned, capsys, monkeypatch):
+    from argparse import Namespace
+
+    from fsm_llm_monitor.__main__ import _configure
+
+    monkeypatch.delenv("FSM_LLM_MONITOR_API_KEY", raising=False)
+    _configure(Namespace(host=host, api_key=key))
+    assert ("without an API key" in capsys.readouterr().err) is warned

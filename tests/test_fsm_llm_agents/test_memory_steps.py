@@ -157,6 +157,24 @@ class TestAStoreThatFailsChangesNothingOfTheRun:
             == {}
         )
 
+    @pytest.mark.parametrize(
+        "stop", [{"forced_stop_reason": "stalled"}, {"max_iterations_reached": True}]
+    )
+    def test_a_forced_stop_is_remembered_only_when_the_host_wants_failures(
+        self, stop: dict[str, Any]
+    ) -> None:
+        for only_on_success, stored in ((True, 0), (False, 1)):
+            memory = _Memory()
+            remember_step(
+                stop,
+                memory=memory,
+                task="q",
+                answer=lambda: "a",
+                auto_remember=True,
+                only_on_success=only_on_success,
+            )
+            assert len(memory.items) == stored
+
     def test_a_missing_store_is_a_named_error_at_the_start_of_the_run(self) -> None:
         agent = _agent(_Memory())
         del agent._callables["memory"]
