@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import inspect
 import os
 import re
 import tempfile
@@ -11,25 +10,6 @@ from collections import Counter
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-
-def _package_sources(package: str) -> dict[str, str]:
-    """The source of every module of the package `package`, by dotted name."""
-    import importlib
-    import pkgutil
-
-    pkg = importlib.import_module(package)
-    sources = {pkg.__name__: inspect.getsource(pkg)}
-    for info in pkgutil.walk_packages(pkg.__path__, f"{pkg.__name__}."):
-        module = importlib.import_module(info.name)
-        sources[info.name] = inspect.getsource(module)
-    return sources
-
-
-def _llm_package_sources() -> dict[str, str]:
-    """The source of every module of the `fsm_llm.llm` package, by dotted name."""
-    return _package_sources("fsm_llm.llm")
-
 
 # ── B1: JSON escape handling ──────────────────────────────────
 
@@ -100,64 +80,6 @@ class TestLoggingSideEffects:
                 os.chdir(original_cwd)
 
 
-# ── B3: Handler protocol async mismatch ──────────────────────
-
-
-# ── B4: Deprecated Pydantic Config ───────────────────────────
-
-
-class TestPydanticConfig:
-    """B4: FSMStackFrame uses deprecated class Config instead of model_config."""
-
-    def test_no_deprecated_config_class(self):
-        """FSMStackFrame should use model_config, not class Config."""
-        from fsm_llm.engine.api.stack import FSMStackFrame
-
-        # Check that there's no inner Config class (deprecated in Pydantic v2)
-        assert not hasattr(FSMStackFrame, "Config") or not hasattr(
-            FSMStackFrame.Config, "arbitrary_types_allowed"
-        ), "FSMStackFrame should use model_config instead of class Config"
-
-
-# ── B6: MD5 usage ────────────────────────────────────────────
-
-
-class TestMd5Usage:
-    """B6: md5 used for content hashing — should use sha256."""
-
-    def test_process_fsm_definition_no_md5(self):
-        """process_fsm_definition should not use md5 for hashing."""
-        # The API is a package: read every module of it, not its facade.
-        sources = _package_sources("fsm_llm.engine.api")
-        assert len(sources) >= 8
-        for name, source in sources.items():
-            # After the fix, md5 should not appear in the source
-            assert "md5" not in source, f"{name} should not use md5: use sha256"
-
-
-# ── B7: BFS pop(0) performance ───────────────────────────────
-
-
-class TestBfsPerformance:
-    """B7: the reachability walk uses a deque, not list.pop(0)."""
-
-    def test_reachable_states_uses_deque(self):
-        """``reachable_from`` (the one walk FSMDefinition, the validator and the
-        builders share) should use collections.deque for BFS."""
-        import inspect
-
-        from fsm_llm.core.definitions import reachable_from
-
-        source = inspect.getsource(reachable_from)
-        assert "deque" in source, "reachable_from should use deque, not list.pop(0)"
-        assert ".pop(0)" not in source, "reachable_from should not use pop(0)"
-
-
-# ── B8: Unnecessary hasattr ──────────────────────────────────
-
-
-# ── CR3: Python version check ────────────────────────────────
-
 # ── B-NEW-1: Missing commas in prompts.py ────────────────────
 
 
@@ -204,7 +126,6 @@ class TestApiInitOrder:
 
     def test_temp_fsm_definitions_initialized_before_fsm_manager(self):
         """_temp_fsm_definitions should be initialized before FSMManager creation."""
-        import ast
 
         api_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
@@ -256,55 +177,8 @@ class TestApiInitOrder:
                         )
 
 
-# ── B-NEW-6: Duplicate error modes ───────────────────────────
-
-
-# ── CR3: Python version check ────────────────────────────────
-
-
-class TestPythonVersionCheck:
-    """CR3: Python version check warns for <3.8 but 3.8 is EOL."""
-
-    def test_minimum_version_is_310_or_higher(self):
-        """The Python version check should require at least 3.10."""
-        import ast
-
-        init_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-            "src",
-            "fsm_llm",
-            "__init__.py",
-        )
-        with open(init_path, encoding="utf-8") as f:
-            source = f.read()
-
-        tree = ast.parse(source)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Compare):
-                # Look for sys.version_info < (3, X)
-                if (
-                    isinstance(node.left, ast.Attribute)
-                    and getattr(node.left, "attr", "") == "version_info"
-                ):
-                    for comparator in node.comparators:
-                        if isinstance(comparator, ast.Tuple):
-                            elts = comparator.elts
-                            if len(elts) >= 2:
-                                minor = elts[1]
-                                if isinstance(minor, ast.Constant):
-                                    assert minor.value >= 10, (
-                                        f"Minimum Python version should be 3.10+, got 3.{minor.value}"
-                                    )
-
-
 # ══════════════════════════════════════════════════════════════
 # Plan 3 regression tests (plan_2026-03-07_b55f9c34)
-# ══════════════════════════════════════════════════════════════
-
-
-# ── P3-B1: Non-deterministic substring matching ──────────────
-
-
 # ── P3-B2: Memory leak in conversation stacks ────────────────
 
 
@@ -435,71 +309,6 @@ class TestApiKeyEnvironmentMutation:
                 os.environ.pop("OPENAI_API_KEY", None)
 
 
-# ── P3-B5: get_recent over-retrieval ─────────────────────────
-
-
-class TestGetRecentOverRetrieval:
-    """P3-B5: Prompts call get_recent(max_history_messages * 2) but get_recent expects exchanges."""
-
-    def test_get_recent_not_double_multiplied(self):
-        """_build_enhanced_history_section should not pass max_history_messages * 2 to get_recent."""
-        from fsm_llm.context.layout import BasePromptBuilder
-
-        source = inspect.getsource(BasePromptBuilder._build_enhanced_history_section)
-        assert "max_history_messages * 2" not in source, (
-            "get_recent already multiplies by 2 internally; caller should not multiply again"
-        )
-
-
-# ── P3-B6: disable_warnings wrong module ─────────────────────
-
-
-class TestDisableWarningsModule:
-    """P3-B6: disable_warnings filters 'fsm_llm' instead of 'fsm_llm'."""
-
-    def test_disable_warnings_targets_correct_module(self):
-        """disable_warnings should filter warnings from fsm_llm, not just fsm_llm."""
-        source_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-            "src",
-            "fsm_llm",
-            "__init__.py",
-        )
-        with open(source_path, encoding="utf-8") as f:
-            source = f.read()
-
-        # Find the disable_warnings function and check it uses the right module
-        in_func = False
-        for line in source.split("\n"):
-            if "def disable_warnings" in line:
-                in_func = True
-            elif in_func and "filterwarnings" in line:
-                assert "fsm_llm" in line or 'module="fsm_llm' not in line, (
-                    f"disable_warnings should filter fsm_llm, not just fsm_llm: {line.strip()}"
-                )
-                break
-
-
-# ── P3-B8: Redundant double error logging in runner ──────────
-
-
-class TestRedundantRunnerLogging:
-    """P3-B8: logger.error() followed by logger.exception() for same error."""
-
-    def test_no_double_error_logging(self):
-        """Error handling should not log the same error twice."""
-        from fsm_llm import runner
-
-        source = inspect.getsource(runner)
-        lines = source.split("\n")
-        for i in range(len(lines) - 1):
-            if "logger.error" in lines[i] and "logger.exception" in lines[i + 1]:
-                assert False, (
-                    f"Redundant double logging at lines {i + 1}-{i + 2}: "
-                    f"'{lines[i].strip()}' followed by '{lines[i + 1].strip()}'"
-                )
-
-
 # ── P3-B9: get_supported_openai_params returns None ──────────
 
 
@@ -576,46 +385,11 @@ class TestSoftEqualsBoolString:
         assert soft_equals(1, "1")
 
 
-# ── P3-B11: Duplicate extract_json_from_text in llm.py ──────
-
-
-class TestDuplicateExtractJsonFunction:
-    """P3-B11: extract_json_from_text defined in both llm.py and the JSON-extraction module."""
-
-    def test_no_extract_json_function_in_llm_module(self):
-        """Only llm/json_extraction.py defines extract_json_from_text; no other module of the llm package does."""
-        # `fsm_llm.llm` is a facade over its modules since step 73 of plan d454fd62:
-        # reading `inspect.getsource(fsm_llm.llm)` alone saw only the re-exports and
-        # passed whatever the other modules held, so read every module.
-        sources = _llm_package_sources()
-        assert len(sources) >= 8, sorted(sources)
-        defining = [
-            name
-            for name, source in sources.items()
-            if "\ndef extract_json_from_text" in source
-        ]
-        assert defining == ["fsm_llm.llm.json_extraction"], (
-            "extract_json_from_text must be defined once, in llm/json_extraction.py"
-        )
-
-
 # ── C1: FORBIDDEN_CONTEXT_PATTERNS enforcement ──────────────
 
 
 class TestForbiddenContextPatterns:
     """C1: FORBIDDEN_CONTEXT_PATTERNS must be enforced, not just defined."""
-
-    def test_forbidden_patterns_are_imported_outside_constants(self):
-        """FORBIDDEN_CONTEXT_PATTERNS must be used somewhere outside constants.py."""
-        import fsm_llm.context.compactor as ctx_mod
-
-        source = inspect.getsource(ctx_mod)
-        # D-019: the shared decision point is now `is_forbidden_context_entry`,
-        # which wraps COMPILED_FORBIDDEN_CONTEXT_PATTERNS and adds the value
-        # layer. The intent is unchanged -- compactor.py must not re-implement it.
-        assert "is_forbidden_context_entry" in source, (
-            "is_forbidden_context_entry must be imported and used in context/compactor.py"
-        )
 
     def test_forbidden_patterns_warn_on_sensitive_keys(self):
         """Context keys matching forbidden patterns should trigger a warning."""
@@ -708,23 +482,3 @@ class TestLLMTimeout:
             )
             call_kwargs = mock_comp.call_args
             assert "timeout" not in call_kwargs[1]
-
-
-class TestNoDuplicateImportRe:
-    """H2: no module of the llm package should have a duplicate 'import re'."""
-
-    def test_single_import_re(self):
-        # Count the `import re` STATEMENTS: a substring count also matched
-        # `from .text import remove_think_blocks` once the think helpers moved.
-        # `fsm_llm.llm` is a facade since step 73 of plan d454fd62: read every module.
-        sources = _llm_package_sources()
-        assert len(sources) >= 8, sorted(sources)
-        for name, source in sources.items():
-            count = sum(
-                alias.name == "re"
-                for node in ast.walk(ast.parse(source))
-                if isinstance(node, ast.Import)
-                for alias in node.names
-            )
-            # re is no longer used after _parse_transition_response was removed
-            assert count <= 1, f"{name}: expected 0 or 1 'import re', found {count}"

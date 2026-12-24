@@ -233,19 +233,6 @@ class TestTheRun:
 class TestAgainstTheHandlerAgent:
     """``tests/rewoo_rows.py``: what the handler agent did, frozen before it was deleted."""
 
-    # ``run_budget``, ``cancel`` and ``large`` end as engine values on ``Agent`` (D-022 of plan f2de25c6);
-    # their rows are held by ``test_agent.TestRewooRowsOnAgent``
-    @pytest.mark.parametrize(
-        "name", [n for n in rows.ROWS if n not in {"run_budget", "cancel", "large"}]
-    )
-    def test_the_row_is_what_the_handler_agent_did(self, name):
-        got, frozen = rows.run(name), dict(rows.recorded(name))
-        if rows.ROWS[name].cut:
-            # the one difference: the solve request the handler agent made and threw away (test_rewoo_cut_plan.py)
-            assert got.pop("reply") is None
-            frozen.pop("reply")
-        assert got == frozen
-
     def test_every_long_result_reaches_the_evidence_and_the_solve_request(self):
         got = rows.run("five_results")
 

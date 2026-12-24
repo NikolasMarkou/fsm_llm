@@ -75,7 +75,7 @@ fsm_llm/
 ├── tests/                     # One folder per subpackage plus root-level files
 ├── examples/                  # Runnable examples by category (scored by scripts/eval_examples.py)
 ├── docs/                      # idea.md, the vision
-├── evaluation/                # Datasets for `fsm-llm-eval run`
+├── evaluation/                # Datasets for `fsm-llm-eval run`, the live check of the build path
 ├── scripts/                   # Supply-chain audit, the examples scorer, the pin refresh, the FSM file converter
 ├── images/                    # The logo
 ├── .github/workflows/         # CI: the test matrix (Python 3.11 to 3.15), pin refresh, release

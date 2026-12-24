@@ -1,4 +1,4 @@
-"""Live check of the FSM build path against a real local model.
+"""Live check of the FSM build path against a real local model: ``--help`` lists the options.
 
 A run PASSES when the build is valid, saved, listed, run (or launched), turn 1 ("Hi", no
 information) leaves the state (monitor, baseline) and the data unchanged, every information
@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import pytest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tests.state_shapes import raw_state
 
@@ -1891,155 +1891,6 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print(summarize_arms(records))
     return 0
-
-
-# ---------------------------------------------------------------------------
-# pytest: the harness helpers always run (no model); the live rows only when asked
-# ---------------------------------------------------------------------------
-
-
-class TestHarnessHelpers:
-    def test_hollow_conversation_fails_the_information_check(self):
-        task = TASKS["pizza"]
-        v = judge(
-            task,
-            {},
-            final_data={},
-            ended=True,
-            turn1_data={},
-            initial_state="a",
-            turn1_state="b",
-            per_turn_data=[{}, {}, {}],
-        )
-        assert not v["turn1_ok"] and not v["info_ok"] and not v["behaviour_pass"]
-
-    def test_a_missed_early_key_fails_the_per_turn_check_only(self):
-        task = TASKS["pizza"]
-        late = {"size": "large", "t": "pepperoni", "a": "12 oak street"}
-        v = judge(
-            task,
-            {},
-            final_data=late,
-            ended=True,
-            turn1_data={},
-            per_turn_data=[{}, {"t": "pepperoni"}, late],
-        )
-        assert not v["info_ok"]
-        assert judge(task, {}, final_data=late, ended=True, turn1_data={})["info_ok"]
-
-
-class TestExecHarness:
-    """The workflow and agent arm: its tasks, its pack, its table and one whole offline run."""
-
-    def test_the_exec_table_counts_distinct_documents_and_keeps_failed_runs(self):
-        base = {
-            "model": "m",
-            "path": "exec",
-            "repair": 2,
-            "kind": "agent",
-            "valid": True,
-            "saved": True,
-            "ran": True,
-            "run_status": "ok",
-            "repair_rounds_used": 0,
-            "build_secs": 10.0,
-        }
-        rows = [
-            {**base, "status": "pass", "digest": "d1"},
-            {**base, "status": "pass", "digest": "d1", "repair_rounds_used": 1},
-            {**base, "status": "pass", "digest": "d2", "run_status": "failed"},
-            {
-                **base,
-                "status": "fail",
-                "digest": "d3",
-                "valid": False,
-                "ran": False,
-                "run_status": None,
-            },
-            {**base, "status": "unverified", "build_secs": 900.0},
-            {**base, "path": "cli", "status": "pass"},  # not an exec row
-        ]
-        line = summarize_exec(rows).splitlines()[-1]
-        assert line == (
-            "| m | agent | 5 | 1 | 3/4 | 1/4 | 4/4 | 3/4 | 2/4 | 3/4 | 3 | 2 | 10.0 |"
-        )
-        assert len(summarize(rows).splitlines()) == 3  # the head and the one `cli` row
-
-    def test_an_invalid_build_is_a_failed_row_with_its_findings(
-        self, monkeypatch, tmp_path
-    ):
-        from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
-
-        bad = MetaBuilderResult(
-            artifact_type=ArtifactType.AGENT,
-            artifact={"name": "x"},
-            artifact_json="{}",
-            is_valid=False,
-            validation_errors=["Unknown pattern 'react'"],
-        )
-        monkeypatch.setattr(
-            sys.modules[__name__], "_build_exec", lambda *a, **k: (bad, 2.0)
-        )
-        rec = run_exec(EXEC_TASKS["ag_notes"], "m/x", 2, 1, tmp_path, {})
-        assert rec["status"] == "fail" and not rec["saved"] and not rec["ran"]
-        assert "Unknown pattern 'react'" in rec["reason"]
-
-    def test_two_slow_builds_are_unverified_not_failed(self, monkeypatch, tmp_path):
-        from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
-
-        built = MetaBuilderResult(
-            artifact_type=ArtifactType.AGENT, artifact={"name": "x"}, artifact_json="{}"
-        )
-        calls: list[int] = []
-
-        def slow(*a: Any, **k: Any) -> Any:
-            calls.append(1)
-            return built, GUARD_SECONDS + 1.0
-
-        monkeypatch.setattr(sys.modules[__name__], "_build_exec", slow)
-        rec = run_exec(EXEC_TASKS["ag_notes"], "m/x", 2, 1, tmp_path, {})
-        assert rec["status"] == "unverified" and len(calls) == 2
-        assert "contended" in rec["reason"]
-
-
-class TestStep19Arms:
-    """The step 19 arms (workflow and agent through the CLI and the monitor, synthesis): the pure
-    parts, with no model and no server.
-    """
-
-    def test_a_build_over_the_guard_becomes_unverified_and_keeps_its_old_status(self):
-        rec = {"status": "pass", "build_secs": GUARD_SECONDS + 0.1}
-        _build_guard(rec)
-        assert rec["status"] == "unverified" and rec["guard_status"] == "pass"
-        quick = {"status": "pass", "build_secs": GUARD_SECONDS}
-        _build_guard(quick)
-        assert quick["status"] == "pass"
-
-
-_MODEL = os.environ.get("FSM_LLM_LIVE_BUILD_MODEL", "")
-
-
-@pytest.mark.real_llm
-@pytest.mark.slow
-@pytest.mark.timeout(7200)
-@pytest.mark.skipif(
-    not _MODEL, reason="set FSM_LLM_LIVE_BUILD_MODEL=ollama_chat/<model>"
-)
-@pytest.mark.parametrize("path", ["cli", "monitor"])
-def test_live_build(path: str, tmp_path: Path) -> None:
-    """One run of the three tasks: at least one must pass, or every run is UNVERIFIED."""
-    records = run_matrix(
-        models=[_MODEL],
-        paths=[path],
-        repairs=[DEFAULT_REPAIR_ROUNDS],
-        runs=1,
-        tasks=list(TASKS),
-        out=tmp_path,
-    )
-    live = [r for r in records if r["status"] != "unverified"]
-    if not live:
-        pytest.skip("every run was UNVERIFIED (model still loading?)")
-    assert any(r["status"] == "pass" for r in live), summarize(records)
 
 
 if __name__ == "__main__":

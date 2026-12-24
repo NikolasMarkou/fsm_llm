@@ -70,5 +70,5 @@ Saving:
 - `.venv/bin/python -m pytest tests/test_fsm_llm_meta/`; the Builder routes and page are tested in `tests/test_fsm_llm_monitor/` (`test_builder_*.py`). Run `make lint-imports` after an import change.
 - Request bytes: `tests/fixtures/builder_prompt_bytes.json` holds a digest of every prompt, schema, response format, build request, assembled document and verdict of a fixed corpus (`builder_bytes_corpus.py`, `test_builder_prompt_bytes.py`) with roles off. Any change of `prompts.py`, of a primitive or of generated document text can move it: a difference means the builder now sends something else.
 - Recorded documents: `tests/fixtures/meta_builds/` holds built artifacts that the checker tests read.
-- `test_live_build.py` calls a real model and is skipped by default.
+- `evaluation/live_build.py` builds, saves and runs artifacts with a real model; it is no test and never runs by itself.
 - A test patch aims at the module that performs the lookup (`fsm_llm.meta.builder.agent.API`), never at a package.
