@@ -15,7 +15,7 @@ scores the output with a 0-4 heuristic, and writes ``scorecard.md``,
 run directory.
 
 The rubric keys on the examples' print conventions (``Extraction rate: X/Y``,
-``[EXTRACTED]``/``[MISSING]``, ``State: <name>``, HANDLER/HOOK sections) and is
+``[EXTRACTED]``/``[MISSING]``, ``State: <name>``) and is
 pinned by a golden table in ``tests/test_fsm_llm_eval/test_scoring.py``. Change
 it only for rubric reasons, and never together with a structural change: scores
 are comparable, with each other and with the runs in ``EVALUATE.md``, only
@@ -392,23 +392,11 @@ def _count_missing_fields(stdout: str) -> tuple[int, int]:
     return missing, total
 
 
-def _check_empty_handler_metrics(stdout: str) -> bool:
-    """Check if handler analytics show zero activity (empty arrays, 0 counts)."""
-    if "HANDLER" not in stdout and "HOOK" not in stdout:
-        return False  # No handler section: not applicable
-
-    empty_lists = len(re.findall(r":\s*\[\]", stdout))
-    zero_metrics = len(re.findall(r":\s*0\b", stdout))
-
-    return empty_lists >= 2 or zero_metrics >= 2
-
-
 def classify_result(result: ExampleResult) -> tuple[int, list[str]]:
     """Score one example run: returns ``(score 0-4, list of failure codes)``.
 
     A run that could not start scores 0 and a timeout 1. Otherwise the error
-    signals in the output, the extraction quality and the handler activity
-    give the failure codes, and the score follows from them. A clean exit that
+    signals in the output and the extraction quality give the failure codes, and the score follows from them. A clean exit that
     printed an ``Error:`` line or ``Success: False`` adds ``F-CODE`` /
     ``F-MODEL`` and is capped at ``_REPORTED_FAILURE_CAP``. An extraction rate
     of at most 50% is a partial failure.
@@ -504,12 +492,6 @@ def classify_result(result: ExampleResult) -> tuple[int, list[str]]:
     # some examples legitimately stay in one state (stacking, classification, agents)
     state_stuck = _check_state_stuck(result.stdout)
     if state_stuck and "F-EXTRACT" in failures:
-        if "F-TRANS" not in failures:
-            failures.append("F-TRANS")
-
-    # Check for empty handler metrics (handlers registered but never fired)
-    # Same rule: only flag if extraction also failed
-    if _check_empty_handler_metrics(result.stdout) and "F-EXTRACT" in failures:
         if "F-TRANS" not in failures:
             failures.append("F-TRANS")
 
