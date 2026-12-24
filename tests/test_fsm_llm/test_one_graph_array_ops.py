@@ -126,7 +126,6 @@ class TestBounds:
                 ]
             ),
             FSMContext(),
-            None,
         )
         assert result.result_type == TransitionEvaluationResult.BLOCKED
 
