@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncGenerator, Iterator
-from contextlib import aclosing, contextmanager
+from contextlib import aclosing
 from typing import Any
 
 from fsm_llm.aio import acall, acall_stream, iterate_sync, run_sync
-from fsm_llm.core.definitions import AdvanceResult, FSMError
+from fsm_llm.core.definitions import AdvanceResult
 from fsm_llm.logging import logger
 
 from .budget import budget_kwargs
@@ -22,30 +22,13 @@ from .events import (
     start_event_id,
     start_event_scope,
 )
-from .helpers import _unexpected_error, refuse_stopped_context
+from .helpers import api_errors, refuse_stopped_context
 from .notices import suspension_of
 from .run import _stamped
 from .stack import FSMStackFrame
 from .surface import _ApiSurface
 
 # The helpers below are module-level functions, not API methods (a self call is a Mock under `Mock(spec=API)`).
-
-
-@contextmanager
-def _turn_errors(doing: str, do: str) -> Iterator[None]:
-    """Map what escapes a turn entry of ``API`` to the public error contract.
-
-    ``ValueError`` and ``FSMError`` pass through unchanged; any other ``Exception`` is
-    logged and re-raised as ``FSMError`` chained from it; a ``BaseException`` is untouched.
-    """
-    try:
-        yield
-    except (ValueError, FSMError):
-        raise
-    except Exception as e:
-        raise _unexpected_error(
-            e, f"Error {doing} message", f"Failed to {do} message"
-        ) from e
 
 
 def _with_greetings(
@@ -94,13 +77,13 @@ def _open_stream(
     The id is resolved NOW (``ValueError`` if unknown), so a stream never iterated holds
     nothing.
     """
-    with _turn_errors(doing, do):
+    with api_errors(f"Error {doing} message", f"Failed to {do} message"):
         # _get_current_fsm_conversation_id already refreshed _last_accessed.
         current_fsm_id = api._get_current_fsm_conversation_id(conversation_id)
 
     # The conversation gate is taken lazily in the stream's first step (an abandoned stream leaks nothing); this stays a module-level generator, never a self-dispatched method.
     async def _stream() -> AsyncGenerator[str, None]:
-        with _turn_errors(doing, do):
+        with api_errors(f"Error {doing} message", f"Failed to {do} message"):
             sent = False
             frame_id = current_fsm_id
             # A pending request (an abandoned stream, a restore, a resume, a failed
@@ -186,7 +169,7 @@ class TurnEntriesMixin(_ApiSurface):
         _conversation_id: str | None = None,
     ) -> tuple[str, str]:
         """The async twin of ``start_conversation``: the greeting awaits its model call."""
-        try:
+        with api_errors("Error starting conversation", "Failed to start conversation"):
             if not _suppress_start:  # a stopped context makes no greeting call
                 refuse_stopped_context(self._context)
             # Start conversation using enhanced FSM manager
@@ -222,13 +205,6 @@ class TurnEntriesMixin(_ApiSurface):
                 await arecord_started(self, conversation_id)
             return conversation_id, response
 
-        except (ValueError, FSMError):
-            raise
-        except Exception as e:
-            raise _unexpected_error(
-                e, "Error starting conversation", "Failed to start conversation"
-            ) from e
-
     def converse(self, user_message: str, conversation_id: str) -> str:
         """Process one user message with the 2-pass turn and return the reply.
 
@@ -242,7 +218,7 @@ class TurnEntriesMixin(_ApiSurface):
     async def aconverse(self, user_message: str, conversation_id: str) -> str:
         """The async twin of ``converse``: the event loop runs other tasks while the model
         calls are awaited. A second turn on a busy conversation is refused, never waited for."""
-        with _turn_errors("processing", "process"):
+        with api_errors("Error processing message", "Failed to process message"):
             # A call state's request (a cancelled settle, a restore) is applied BEFORE the turn
             # resolves its frame, so the message goes to the child it pushes.
             before = await settle(self, conversation_id)
@@ -279,7 +255,9 @@ class TurnEntriesMixin(_ApiSurface):
 
     async def aadvance(self, conversation_id: str) -> AdvanceResult:
         """The async twin of ``advance`` (see ``aconverse``)."""
-        with _turn_errors("advancing without a", "advance without a"):
+        with api_errors(
+            "Error advancing without a message", "Failed to advance without a message"
+        ):
             before = await settle(self, conversation_id)
             before = await upkeep_before_turn(self, conversation_id, before)
             current_fsm_id = self._get_current_fsm_conversation_id(conversation_id)

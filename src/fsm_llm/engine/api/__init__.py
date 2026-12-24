@@ -6,7 +6,7 @@ performs the lookup (``fsm_llm.engine.api.conversation.LiteLLMInterface``,
 """
 
 from .conversation import API
-from .helpers import handle_conversation_errors, llm_settings_for
+from .helpers import llm_settings_for
 from .lifecycle import MAX_ENDED_CONVERSATIONS_CACHE
 from .stack import FSMStackFrame
 
@@ -14,6 +14,5 @@ __all__ = [
     "API",
     "MAX_ENDED_CONVERSATIONS_CACHE",
     "FSMStackFrame",
-    "handle_conversation_errors",
     "llm_settings_for",
 ]

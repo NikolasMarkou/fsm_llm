@@ -16,7 +16,7 @@ from fsm_llm.logging import logger
 
 from .events import record_ended, record_pop, release_event_writer
 from .frame_stacks import frame_stacks
-from .helpers import _read_or_ended, handle_conversation_errors
+from .helpers import _read_or_ended, api_errors
 from .ledger import release_dropped_frames
 from .notices import drop_inbox
 from .surface import _ApiSurface
@@ -50,7 +50,7 @@ class LifecycleMixin(_ApiSurface):
             return True
         return not self.fsm_manager.has_instance(current_fsm_id)
 
-    @handle_conversation_errors
+    @api_errors("Error in get_data", "Failed in get_data")
     def get_data(self, conversation_id: str) -> dict[str, Any]:
         """The collected context data of the current (top-of-stack) FSM; the cached copy
         once the conversation has ended and been closed."""
@@ -62,7 +62,7 @@ class LifecycleMixin(_ApiSurface):
             {},
         )
 
-    @handle_conversation_errors
+    @api_errors("Error in has_conversation_ended", "Failed in has_conversation_ended")
     def has_conversation_ended(self, conversation_id: str) -> bool:
         """True for a terminal state and for a conversation that has ended and been
         closed (its snapshot is cached).
@@ -81,7 +81,7 @@ class LifecycleMixin(_ApiSurface):
                 return self._ended_cache_entry(conversation_id) is not None
             raise
 
-    @handle_conversation_errors
+    @api_errors("Error in get_current_state", "Failed in get_current_state")
     def get_current_state(self, conversation_id: str) -> str:
         """The current state id of the active FSM (the cached one once ended)."""
         return _read_or_ended(
@@ -92,7 +92,9 @@ class LifecycleMixin(_ApiSurface):
             "unknown",
         )
 
-    @handle_conversation_errors
+    @api_errors(
+        "Error in get_conversation_history", "Failed in get_conversation_history"
+    )
     def get_conversation_history(self, conversation_id: str) -> list[dict[str, str]]:
         """Get conversation history for current FSM (cached history once ended)."""
         return _read_or_ended(
@@ -119,7 +121,7 @@ class LifecycleMixin(_ApiSurface):
             return []
         return frame_stacks(self).drop(conversation_id, ended)
 
-    @handle_conversation_errors("Failed to end conversation")
+    @api_errors("Error in end_conversation", "Failed to end conversation")
     def end_conversation(self, conversation_id: str) -> None:
         """End a conversation and clean up every FSM in its stack.
 
