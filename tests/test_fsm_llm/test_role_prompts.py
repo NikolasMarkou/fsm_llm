@@ -30,8 +30,8 @@ def _dump(request: Any) -> str:
 
 
 def _prompts(llm: Any, *methods: str) -> list[str]:
-    """The system prompts of the replies (``generate_response`` and the stream) of a double."""
-    wanted = methods or ("generate_response", "generate_response_stream")
+    """The system prompts of the replies (``generate_response``) of a double."""
+    wanted = methods or ("generate_response",)
     return [r.system_prompt for m, r in llm.call_history if m in wanted]
 
 

@@ -588,7 +588,7 @@ class TestClassificationPromptWithoutUserMessage:
 # ============================================================================
 
 
-def _response_prompt(user_message, *, plain=False, exchanges=None):
+def _response_prompt(user_message, *, exchanges=None):
     """The Pass-2 prompt of a state entered from ``review`` on this turn."""
     builder = ResponseGenerationPromptBuilder()
     instance = _make_instance(
@@ -612,7 +612,6 @@ def _response_prompt(user_message, *, plain=False, exchanges=None):
         transition_occurred=True,
         previous_state="review",
         user_message=user_message,
-        plain_text_response=plain,
     )
 
 
@@ -632,10 +631,9 @@ class TestResponsePromptWithoutUserMessage:
         for word in ("continue", "agent", "tool", "loop", "debate"):
             assert word not in prompt
 
-    @pytest.mark.parametrize("plain", [False, True], ids=["json", "plain_text"])
-    def test_empty_string_is_a_message_not_the_no_message_case(self, plain):
+    def test_empty_string_is_a_message_not_the_no_message_case(self):
         # The greeting and converse("") send "": the conversational prompt.
-        prompt = _response_prompt("", plain=plain)
+        prompt = _response_prompt("")
 
         assert (
             "<transition_info>Just transitioned from 'review' to 'report'. "
@@ -646,9 +644,6 @@ class TestResponsePromptWithoutUserMessage:
 
 
 SECRET = "SECRET-TOKEN-9917"
-
-
-_SITES = ["sync", "stream", "greeting"]
 
 
 class TestContextScopeReachesPass2Prompt:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import gc
 import json
 import time
 from collections.abc import Callable
@@ -308,93 +307,7 @@ class TestInterleaveAndRefusal:
 
 
 # ----------------------------------------------------------------------------------------------
-# Step 3.2: streams (aconverse_stream, aadvance_stream and the sync names over them)
-# ----------------------------------------------------------------------------------------------
-
-
-class _Streaming(_Gated):
-    """``_Gated`` whose async stream suspends once per chunk, so a consumer can be parked."""
-
-    async def agenerate_response_stream(self, request):
-        async for chunk in super().agenerate_response_stream(request):
-            await self._hop()
-            yield chunk
-
-
-def _stream_api(cls=_Streaming, **kwargs):
-    llm = cls(stream_chunks=["a", "b", "c"], default_response="abc")
-    return API.from_definition(_CHAT(), llm_interface=llm, **kwargs), llm
-
-
-async def _collect(stream) -> list[str]:
-    return [chunk async for chunk in stream]
-
-
-def _loop_errors() -> list[dict]:
-    """Install a recorder on the running loop's exception handler (what an asyncgen
-    finalizer that could not reset a ContextVar token reports)."""
-    seen: list[dict] = []
-    asyncio.get_running_loop().set_exception_handler(
-        lambda _loop, ctx: seen.append(ctx)
-    )
-    return seen
-
-
-async def _settle(done) -> None:
-    """Let the loop run until ``done()`` (a finalizer task), bounded by turns, no sleeps."""
-    for _ in range(200):
-        if done():
-            return
-        await asyncio.sleep(0)
-
-
-class TestStreams:
-    async def test_a_consumer_that_breaks_without_aclose_leaves_no_loop_error_and_no_claim(
-        self,
-    ):
-        """The probe p7 shape: the finalizer runs ``aclose`` in a new task (another Context) and
-        no ContextVar token may be reset there; the abandoned turn keeps the partial reply and
-        releases the conversation. Kills: a ContextVar bound across a ``yield`` (the loop's
-        exception handler sees a ``ValueError``), a release that stays unreached."""
-        errors = _loop_errors()
-        api, _ = _stream_api()
-        cid, _ = await api.astart_conversation()
-        stream = api.aconverse_stream("hi", cid)
-        async for _chunk in stream:
-            break
-        del stream
-        gc.collect()
-        await _settle(lambda: not api.fsm_manager._active_turns)
-        assert not api.fsm_manager._active_turns and errors == []
-        assert api.get_conversation_history(cid)[-2:] == [
-            {"user": "hi"},
-            {"system": "a"},
-        ]
-        assert await api.aconverse("again", cid) == "abc"
-
-    async def test_aclose_keeps_the_partial_reply_and_a_busy_stream_refuses_a_second_turn(
-        self,
-    ):
-        """While the stream is parked mid-reply a second turn is refused; ``aclose`` then keeps
-        the user message and the partial reply (today's abandonment rule) and frees the
-        conversation. Kills: a GeneratorExit that drops the partial reply, a release outside the
-        ``finally``."""
-        api, _ = _stream_api()
-        cid, _ = await api.astart_conversation()
-        stream = api.aconverse_stream("hi", cid)
-        assert await stream.__anext__() == "a"
-        with pytest.raises(FSMError, match="already being processed"):
-            await api.aconverse("again", cid)
-        await stream.aclose()
-        assert api.get_conversation_history(cid)[-2:] == [
-            {"user": "hi"},
-            {"system": "a"},
-        ]
-        assert await api.aconverse("again", cid) == "abc"
-
-
-# ----------------------------------------------------------------------------------------------
-# Step 3.3: the run loops (arun_until_terminal, arun_until_terminal_stream)
+# The run loop (arun_until_terminal)
 # ----------------------------------------------------------------------------------------------
 
 _RUN = _fsm(
@@ -411,7 +324,7 @@ _CHILD = _fsm(
 
 
 def _run_api(cls=_Suspending, **kwargs):
-    llm = cls(default_response="r", stream_chunks=["p", "q"])
+    llm = cls(default_response="r")
     api = API.from_definition(_RUN(), llm_interface=llm, **kwargs)
     cid, _ = api.start_conversation(_conversation_id=_CID)
     return api, llm, cid
@@ -476,7 +389,7 @@ class TestRunLoops:
         assert api.get_current_state(_CID) == "b"
 
     def test_a_sync_run_with_a_suspending_async_hook_raises_the_kernel_error(self):
-        """The sync run loops step the hook's coroutine with ``run_sync``: one that really
+        """The sync run loop steps the hook's coroutine with ``run_sync``: one that really
         suspends raises ``SuspendedInSyncModeError``, as an ordinary error inside the round
         generator, and the conversation is free for the next turn. One that does not suspend
         runs. Kills: a hook awaited bare in sync mode (a bare ``RuntimeError`` "aclose():
@@ -493,9 +406,7 @@ class TestRunLoops:
 
         with pytest.raises(SuspendedInSyncModeError):
             api.run_until_terminal(cid, max_steps=2, before_step=suspends)
-        with pytest.raises(SuspendedInSyncModeError):
-            list(api.run_until_terminal_stream(cid, max_steps=2, before_step=suspends))
-        assert seen == [1, 1]
+        assert seen == [1]
         assert not api.fsm_manager._conversation_locks[cid].locked()
         assert api.run_until_terminal(cid, max_steps=2, before_step=quiet)
-        assert seen[2:] == [-1, -2]
+        assert seen[1:] == [-1, -2]

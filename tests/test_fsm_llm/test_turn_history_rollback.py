@@ -40,7 +40,7 @@ def _summary(api: API, cid: str) -> str | None:
 
 
 def _api(**kwargs: Any) -> tuple[API, str]:
-    llm = ScriptedLLM(default_response="reply", stream_chunks=["re", "ply"])
+    llm = ScriptedLLM(default_response="reply")
     api = API.from_definition(_CHAT(), llm_interface=llm, **kwargs)
     cid, _ = api.start_conversation()
     return api, cid

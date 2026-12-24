@@ -26,7 +26,6 @@ from tests.test_fsm_llm.test_run_until_terminal import _FakeClock, _loop_fsm
 
 _NEEDS = Reason.NEEDS_USER_INPUT
 _RUNS = ("run_until_terminal", "arun_until_terminal")
-_STREAMS = ("run_until_terminal_stream", "arun_until_terminal_stream")
 
 
 def _run(api: API, cid: str, entry: str, **kwargs: Any) -> tuple[AdvanceResult, ...]:
@@ -34,17 +33,6 @@ def _run(api: API, cid: str, entry: str, **kwargs: Any) -> tuple[AdvanceResult, 
     if entry == "run_until_terminal":
         return api.run_until_terminal(cid, **kwargs)
     return asyncio.run(api.arun_until_terminal(cid, **kwargs))
-
-
-def _stream(api: API, cid: str, entry: str, **kwargs: Any) -> list[str]:
-    """The chunks of one streamed run through *entry* (sync, or async under ``asyncio.run``)."""
-    if entry == "run_until_terminal_stream":
-        return list(api.run_until_terminal_stream(cid, **kwargs))
-
-    async def drain() -> list[str]:
-        return [chunk async for chunk in api.arun_until_terminal_stream(cid, **kwargs)]
-
-    return asyncio.run(drain())
 
 
 class _Late(MockLLM2Interface):
@@ -144,6 +132,22 @@ class TestTheScopeOfTheOwner:
         assert flow.api.has_conversation_ended(flow.cid)
 
 
+class TestTheDefault:
+    def test_a_run_that_names_no_dwell_steps_stops_and_none_turns_the_rule_off(
+        self, subtests
+    ):
+        """Kills: a run loop that ignores the default (step 3 stays the stop) or ``None``."""
+        for entry in _RUNS:
+            with subtests.test(entry=entry):
+                llm = _Late(None)
+                api = API.from_definition(_ask_fsm(), llm_interface=llm)
+                cid, _ = api.start_conversation()
+                assert len(_run(api, cid, entry, max_steps=10)) == 3
+                assert not api.has_conversation_ended(cid)
+                with pytest.raises(RunBudgetExceededError):
+                    _run(api, cid, entry, max_steps=4, dwell_steps=None)
+
+
 class TestOtherStopsComeFirst:
     def test_a_steps_budget_spent_in_the_same_round_still_raises(self, subtests):
         """``max_steps == N``: the budget is checked before the rule in round N + 1; one more
@@ -210,26 +214,6 @@ class TestOtherStopsComeFirst:
             api.run_until_terminal(cid, max_steps=10, dwell_steps=3)
         assert context.stopped_by_ledger(refused.value) is not None
         assert context.budget.steps_taken == 3
-
-
-class TestTheStreamJustEnds:
-    def test_a_stream_stopped_by_the_rule_ends_with_no_error(self, subtests):
-        """The stream yields one reply per step and ends; the caller tells a stop from an end
-        by ``has_conversation_ended``. A stream that names no ``dwell_steps`` stops the
-        same way (the default, step 5); with the rule off (``None``) the same stall raises.
-        Kills: a stream that ignores ``dwell_steps`` or raises at the stop.
-        """
-        for entry in _STREAMS:
-            with subtests.test(entry=entry):
-                llm = _Late(None)
-                api = API.from_definition(_ask_fsm(), llm_interface=llm)
-                cid, _ = api.start_conversation()
-                chunks = _stream(api, cid, entry, max_steps=10, dwell_steps=3)
-                assert chunks == [llm.response_text] * 3
-                assert not api.has_conversation_ended(cid)
-                assert _stream(api, cid, entry, max_steps=10) == [llm.response_text] * 3
-                with pytest.raises(RunBudgetExceededError):
-                    _stream(api, cid, entry, max_steps=4, dwell_steps=None)
 
 
 class TestThePureRead:

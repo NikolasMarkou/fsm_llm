@@ -832,7 +832,7 @@ class TestStep01A1A8:
     """A1: a transition classification below ``schema.confidence_threshold``
     means "stay" (no transition). A8: the
     ``metadata["transition_classification"]`` record of an earlier turn is cleared
-    at turn start, inside the turn snapshot, on both the sync and stream paths.
+    at turn start, inside the turn snapshot.
     """
 
     def test_a8_rollback_restores_prior_result(self):

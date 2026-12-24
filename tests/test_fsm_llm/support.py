@@ -57,7 +57,6 @@ def _mock_llm() -> MagicMock:
 
     llm.extract_field.side_effect = _extract_field
     llm.generate_response.return_value = MagicMock(message="ok", reasoning="mock")
-    llm.generate_response_stream.side_effect = lambda request: iter(["o", "k"])
     # The classifier sends through the conversation's own interface (D-006 of
     # plan 944e2692): forward `complete` to a real LiteLLMInterface for the
     # same model, so a patched `fsm_llm.llm.providers.litellm.completion` still receives the
@@ -489,56 +488,6 @@ def _fake_response(content: str) -> MagicMock:
     return resp
 
 
-def _stream_chunk(text: str) -> MagicMock:
-    chunk = MagicMock()
-    chunk.choices = [MagicMock()]
-    chunk.choices[0].delta.content = text
-    chunk.choices[0].delta.reasoning_content = None
-    return chunk
-
-
-def _greeter_fsm(terminal: bool = False) -> dict:
-    """chat -> other. ``terminal=True`` gates the edge on ``go`` (the harness
-    sets it), so Pass 2 runs in the terminal state ``other``; otherwise the
-    edge never fires and Pass 2 runs in the non-terminal state ``chat``."""
-    gate = "go" if terminal else "never_set"
-    transitions = [
-        {
-            "target_state": "other",
-            "description": "gated",
-            "conditions": [{"description": "gated", "requires_context_keys": [gate]}],
-        }
-    ]
-    fsm = {
-        "name": "Greeter",
-        "description": "stream prompt seam",
-        "version": "4.1",
-        "initial_state": "chat",
-        "persona": "Concise.",
-        "states": {
-            "chat": {
-                "id": "chat",
-                "description": "chat",
-                "conversation": {
-                    "purpose": "Chat briefly",
-                    "response_instructions": "Answer in one short sentence.",
-                },
-                "transitions": transitions,
-            },
-            "other": {
-                "id": "other",
-                "description": "other",
-                "conversation": {
-                    "purpose": "other",
-                    "response_instructions": "Say bye.",
-                },
-                "transitions": [],
-            },
-        },
-    }
-    return fsm
-
-
 def _correction_fsm() -> dict:
     """One collecting state: `favorite_color` has a config (required key),
     `nickname` is named only in extraction_instructions. No transitions."""
@@ -874,26 +823,20 @@ def _reentry_fsm() -> dict:
 class _Provider:
     """Scripted provider with an outage switch and a call counter.
 
-    ``fail_pass2`` fails only the non-extraction, non-stream generation call, so
-    a Pass 1 extraction can commit before Pass 2 dies; ``fail_stream`` fails the
-    streaming call. ``down`` fails everything.
+    ``fail_pass2`` fails only the non-extraction generation call, so a Pass 1
+    extraction can commit before Pass 2 dies. ``down`` fails everything.
     """
 
     def __init__(self):
         self.calls = 0
         self.down = False
         self.fail_pass2 = False
-        self.fail_stream = False
         self.name_value = "Bob"
 
     def completion(self, **kwargs):
         self.calls += 1
         if self.down:
             raise RuntimeError("provider down")
-        if kwargs.get("stream"):
-            if self.fail_stream:
-                raise RuntimeError("stream provider down")
-            return iter(_stream_chunks(["Hel", "lo"]))
         system = kwargs["messages"][0]["content"]
         if kwargs.get("response_format") is not None:
             return _fake_response(
@@ -904,20 +847,6 @@ class _Provider:
         if self.fail_pass2 and "Extract" not in system[:300]:
             raise RuntimeError("provider down")
         return _fake_response(json.dumps({"message": "ok", "reasoning": ""}))
-
-
-def _stream_chunks(parts):
-    from unittest.mock import MagicMock
-
-    out = []
-    for p in parts:
-        c = MagicMock()
-        c.choices = [MagicMock()]
-        c.choices[0].delta.content = p
-        c.choices[0].delta.reasoning_content = None
-        c.choices[0].finish_reason = None
-        out.append(c)
-    return out
 
 
 class _Session:
@@ -1042,8 +971,7 @@ def _extract_field(reply: str, field_type: str = "str"):
 
 
 class _PassTwoSpy(_Prov):
-    """``_Prov`` that also records the response-generation system prompt and
-    answers a streaming call, so both Pass-2 call sites can be inspected."""
+    """``_Prov`` that also records the response-generation system prompt."""
 
     def __init__(self, fsm: dict, event_log=None):
         super().__init__(fsm, event_log)
@@ -1053,17 +981,12 @@ class _PassTwoSpy(_Prov):
         system = kwargs["messages"][0]["content"]
         if "<response_generation>" in system:
             self.pass2.append(system)
-            if kwargs.get("stream"):
-                return iter([_stream_chunk("ok")])
         return super()._completion(**kwargs)
 
-    def say(self, message: str, bulk: dict, stream: bool = False) -> str:
+    def say(self, message: str, bulk: dict) -> str:
         self.field, self.bulk = {}, bulk
         self.pass2.clear()
-        if stream:
-            list(self.api.converse_stream(message, self.cid))
-        else:
-            self.api.converse(message, self.cid)
+        self.api.converse(message, self.cid)
         assert self.pass2, "no response-generation call captured"
         return self.pass2[-1]
 

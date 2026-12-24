@@ -18,7 +18,6 @@ result key is never written, so every behaviour test below fails there.
 from __future__ import annotations
 
 import copy
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -669,18 +668,6 @@ class TestEntryPoints:
         assert api.converse("go", conv_id) == ""
         assert llm.other_calls == []
 
-    def test_advance_stream_runs_the_turn_silently(self):
-        llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})))
-        api = _api(_tool_fsm(), llm)
-        conv_id = _start(api)
-        _to_call_model(api, conv_id)
-        assert list(api.advance_stream(conv_id)) == []
-        assert api.get_current_state(conv_id) == "run_tools"
-        assert len(llm.requests) == 1
-        run_tools(api, conv_id)
-        transcript = _context(api, conv_id)[_MESSAGES]
-        assert [m["role"] for m in transcript] == ["user", "assistant", "tool"]
-
     def test_run_until_terminal_over_a_tool_loop(self):
         llm = _ScriptedLLM(
             tool_call_reply(("add", {"a": 2, "b": 3}), ("lookup", {"word": "five"})),
@@ -720,19 +707,6 @@ class TestEntryPoints:
         ]
         check_tool_transcript(second)
         assert llm.other_calls == []
-
-    def test_run_until_terminal_stream_over_a_tool_loop(self):
-        llm = _ScriptedLLM(tool_call_reply(("add", {"a": 2, "b": 3})), final_reply("5"))
-        api = _api(_tool_fsm(done_speaks=True), llm)
-        conv_id = _start(api)
-        chunks = list(
-            api.run_until_terminal_stream(
-                conv_id, max_steps=10, before_step=_tool_loop(api, conv_id)
-            )
-        )
-        assert "".join(chunks)
-        assert api.has_conversation_ended(conv_id)
-        assert len(llm.requests) == 2
 
 
 class TestThroughLiteLLMInterface:
@@ -1031,30 +1005,6 @@ class TestResponseTemperature:
         assert len(provider.calls) == 2  # the greeting and the reply
         assert [call["temperature"] for call in provider.calls] == [1.3, 1.3]
 
-    def test_the_stream_carries_it(self):
-        request_temperatures: list[Any] = []
-        original = LiteLLMInterface._build_call_params
-
-        def spy(self: Any, messages: Any, call_type: str, **kw: Any) -> Any:
-            if kw.get("stream"):
-                request_temperatures.append(kw.get("temperature"))
-            return original(self, messages, call_type, **kw)
-
-        fsm = self._speaking_fsm()
-        api = API.from_definition(fsm, llm_interface=LiteLLMInterface("gpt-4o"))
-        chunk = SimpleNamespace(
-            choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))]
-        )
-        with (
-            _Provider(_reply('{"message": "hi"}')) as provider,
-            pytest.MonkeyPatch.context() as mp,
-        ):
-            mp.setattr(LiteLLMInterface, "_build_call_params", spy)
-            conv_id, _ = api.start_conversation({CONTEXT_KEY_RESPONSE_TEMPERATURE: 0.2})
-            provider.replies = [iter([chunk])]
-            "".join(api.converse_stream("hello", conv_id))
-        assert request_temperatures == [0.2]
-
     def test_absent_keeps_the_interface_temperature(self):
         api = API.from_definition(
             self._speaking_fsm(),
@@ -1086,10 +1036,6 @@ class TestSecondsExemptStatesAreStatesOfTheDefinition:
         conv_id = _start(api)
         with pytest.raises(ValueError, match=r"\['run_tool'\]"):
             api.run_until_terminal(
-                conv_id, max_steps=5, seconds_exempt_states=("run_tool",)
-            )
-        with pytest.raises(ValueError, match=r"\['run_tool'\]"):
-            api.run_until_terminal_stream(
                 conv_id, max_steps=5, seconds_exempt_states=("run_tool",)
             )
         assert llm.requests == []

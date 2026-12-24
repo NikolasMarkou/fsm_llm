@@ -6,8 +6,7 @@ A reply the provider cut off at ``max_tokens`` reaches the pipeline as
 ``definitions.CONTEXT_KEY_CUT_OFF``, into the conversation context for the turn
 that produced it: ``{"reply": True}`` and/or ``{"fields": [names]}``. The key is
 removed at the start of every turn, is in no prompt, is not in ``API.get_data``
-and is not in a saved session. Streamed replies are never flagged (a stream
-carries no finish reason).
+and is not in a saved session.
 """
 
 from __future__ import annotations

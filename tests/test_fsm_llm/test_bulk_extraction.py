@@ -355,7 +355,7 @@ def _failing_bulk_spy_class():
     """A ``_EdgeProv`` that records every Pass-2 system prompt and raises on
     the bulk ``data_extraction`` calls whose 1-based index within the turn is
     in ``fail_bulk`` (an empty set never fails)."""
-    from tests.test_fsm_llm.support import _EdgeProv, _stream_chunk
+    from tests.test_fsm_llm.support import _EdgeProv
 
     class _FailingBulk(_EdgeProv):
         def __init__(self, fsm, store=None):
@@ -368,22 +368,16 @@ def _failing_bulk_spy_class():
             system = kwargs["messages"][0]["content"]
             if "<response_generation>" in system:
                 self.pass2.append(system)
-                if kwargs.get("stream"):
-                    return iter([_stream_chunk("ok")])
             elif '"extracted_data"' in system:
                 self._bulk_calls += 1
                 if self._bulk_calls in self.fail_bulk:
                     raise RuntimeError("provider down")
             return super()._completion(**kwargs)
 
-        def turn_say(self, message, field, bulk, fail=(), stream=False):
+        def turn_say(self, message, field, bulk, fail=()):
             self.fail_bulk, self._bulk_calls = set(fail), 0
             self.pass2.clear()
-            if stream:
-                self.field, self.bulk = field, bulk
-                list(self.api.converse_stream(message, self.cid))
-            else:
-                self.say(message, field, bulk)
+            self.say(message, field, bulk)
             assert self.pass2, "no response-generation call captured"
             return self.pass2[-1]
 

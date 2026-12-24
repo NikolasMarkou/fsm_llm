@@ -44,10 +44,6 @@ class _Seen(_Echo):  # type: ignore[misc, valid-type]
         self._note("generate_response")
         return super().generate_response(request)
 
-    def generate_response_stream(self, request):  # type: ignore[no-untyped-def]
-        self._note("generate_response_stream")
-        return super().generate_response_stream(request)
-
     def methods(self) -> list[str]:
         return sorted(m for m, _ in self.seen)
 

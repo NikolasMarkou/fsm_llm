@@ -1,15 +1,12 @@
 """Tests for ``fsm_llm.aio``: drive a coroutine from sync code with no event loop.
 
-Every rule has a test that fails when the code is mutated. The one
-version-sensitive rule (a suspended ``asend()`` is ended with ``throw(GeneratorExit)``, never
-``close()``) is pinned by ``test_a_stream_that_suspends_is_closed_deterministically``.
+Every rule has a test that fails when the code is mutated.
 """
 
 from __future__ import annotations
 
 import ast
 import asyncio
-import gc
 import sys
 import threading
 from pathlib import Path
@@ -23,11 +20,9 @@ from fsm_llm.aio import (
     SYNC,
     SuspendedInSyncModeError,
     acall,
-    aiterate,
     aoffload,
     aoffload_all,
     async_name,
-    iterate_sync,
     run_sync,
 )
 
@@ -101,6 +96,21 @@ class TestRunSync:
         with pytest.raises(ValueError, match="cleanup failed"):
             run_sync(work())
 
+    def test_a_cleanup_that_suspends_again_still_gets_the_suspension_error(self):
+        # close() instead of throw(GeneratorExit) raises "coroutine ignored GeneratorExit".
+        log: list = []
+
+        async def work():
+            try:
+                await asyncio.sleep(0)
+            finally:
+                log.append("finally")
+                await asyncio.sleep(0)
+
+        with pytest.raises(SuspendedInSyncModeError):
+            run_sync(work())
+        assert log == ["finally"]
+
     def test_a_non_coroutine_is_returned_as_is(self):
         sentinel, mock = object(), MagicMock()
 
@@ -151,165 +161,6 @@ class TestAcall:
         ]:
             with subtests.test(name=name, twin=twin):
                 assert async_name(name) == twin
-
-
-async def counted(n, log):
-    try:
-        for i in range(n):
-            log.append(("step", i, SYNC.get()))
-            yield i
-    finally:
-        log.append("finally")
-
-
-async def inner(log):
-    try:
-        yield 1
-        yield 2
-    finally:
-        log.append("inner.finally")
-
-
-async def outer(log):
-    try:
-        try:
-            async for item in inner(log):
-                yield item
-        except GeneratorExit:
-            log.append("outer.GeneratorExit")
-            raise
-    finally:
-        log.append("outer.finally")
-
-
-class TestIterateSync:
-    def test_it_is_lazy_and_binds_the_flag_only_during_a_step(self):
-        log: list = []
-        it = iterate_sync(counted(3, log))
-
-        assert log == []
-        assert next(it) == 0
-        assert SYNC.get() is False
-        assert list(it) == [1, 2]
-        assert log == [("step", i, True) for i in range(3)] + ["finally"]
-
-    def test_close_runs_the_generator_exit_arm_and_finally_inner_first(self):
-        log: list = []
-        agen = outer(log)  # held here, so only an explicit aclose() can end it
-        it = iterate_sync(agen)
-
-        assert next(it) == 1
-        it.close()
-
-        assert log == ["inner.finally", "outer.GeneratorExit", "outer.finally"]
-        assert SYNC.get() is False
-
-    def test_a_dropped_iterator_is_closed_on_collection(self):
-        log: list = []
-        it = iterate_sync(counted(3, log))
-        next(it)
-        del it
-        gc.collect()
-
-        assert log[-1] == "finally"
-
-    def test_a_stream_that_suspends_is_closed_deterministically(self):
-        # With close() instead of throw(GeneratorExit) this leaves the generator "already
-        # running" on 3.11 and 3.12, and the aclose() of the finally raises instead.
-        log: list = []
-
-        async def suspending():
-            try:
-                yield 1
-                await asyncio.sleep(0)
-                yield 2
-            finally:
-                log.append("finally")
-
-        got = []
-        with pytest.raises(SuspendedInSyncModeError):
-            for item in iterate_sync(suspending()):
-                got.append(item)
-        assert got == [1]
-        assert log == ["finally"]
-
-    def test_a_plain_iterator_passes_through(self):
-        assert list(iterate_sync(iter([1, 2]))) == [1, 2]
-
-    async def test_dropped_mid_stream_on_a_loop_thread_closes_once_and_the_loop_stays_quiet(
-        self,
-    ):
-        log: list = []
-        errors: list = []
-        asyncio.get_running_loop().set_exception_handler(
-            lambda _loop, context: errors.append(context)
-        )
-        it = iterate_sync(counted(3, log))
-        next(it)
-        del it
-        gc.collect()
-        await asyncio.sleep(0.05)
-
-        assert log.count("finally") == 1
-        assert errors == []
-
-
-@pytest.fixture(params=["sync", "async"])
-def drive(request):
-    """Run a coroutine in sync mode (``run_sync``) or on a loop."""
-    return request.param, (run_sync if request.param == "sync" else asyncio.run)
-
-
-async def drain(source, stop=None):
-    seen = []
-    gen = aiterate(source)
-    async for item in gen:
-        seen.append(item)
-        if len(seen) == stop:
-            break
-    await gen.aclose()
-    return seen
-
-
-class TestAiterate:
-    def test_a_cancel_during_a_worker_step_stays_a_cancel_and_the_source_closes_after_it(
-        self,
-    ):
-        started, release, log = threading.Event(), threading.Event(), []
-
-        def source():
-            try:
-                yield 1
-                started.set()
-                release.wait(5)  # a worker is inside this step when the cancel lands
-                yield 2
-            finally:
-                log.append(threading.get_ident())
-
-        held = source()  # held here, so only an explicit close() can end it
-
-        async def main():
-            task = asyncio.ensure_future(drain(held))
-            while not started.is_set():
-                await asyncio.sleep(0.01)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):  # never ValueError
-                await task
-            assert log == []  # not closed under the worker
-            release.set()
-            for _ in range(200):
-                if log:
-                    break
-                await asyncio.sleep(0.01)
-
-        asyncio.run(main())
-        assert len(log) == 1  # closed once, when the step ended, off the loop thread
-        assert log[0] != threading.get_ident()
-
-    def test_a_stepper_closed_before_its_step_starts_never_steps(self):
-        stepper = aio._Stepper(iter([1, 2]))
-        stepper.close()
-        assert stepper.step() is aio._DONE
 
 
 class TestAoffload:
@@ -375,13 +226,9 @@ class TestModule:
             "SYNC",
             "SuspendedInSyncModeError",
             "acall",
-            "acall_stream",
-            "aiterate",
             "aoffload",
             "aoffload_all",
-            "asteps",
             "async_name",
-            "iterate_sync",
             "run_sync",
         ]
 

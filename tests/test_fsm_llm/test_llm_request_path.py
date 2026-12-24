@@ -5,7 +5,6 @@ provider request carries an empty user turn.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -307,73 +306,6 @@ class TestNeverAnEmptyUserTurn:
                 assert turn not in call["messages"][0]["content"]
 
 
-_KINDS = (
-    "extract_field",
-    "extract_bulk_data",
-    "generate_response",
-    "generate_response_stream",
-)
-
-
-def _message(content: str) -> MagicMock:
-    response = MagicMock()
-    response.choices = [MagicMock()]
-    response.choices[0].message.content = content
-    response.choices[0].message.reasoning_content = None
-    return response
-
-
-def _chunks(text: str) -> list[MagicMock]:
-    chunk = MagicMock()
-    chunk.choices = [MagicMock()]
-    chunk.choices[0].delta.content = text
-    chunk.choices[0].delta.reasoning_content = None
-    return [chunk]
-
-
-class _TaggedProvider:
-    """``fsm_llm.llm.providers.litellm.completion`` recording ``(LLMInterface method, user
-    turn)`` per request; the method is tagged by wrapping the interface's
-    four request methods."""
-
-    def __init__(self, llm: LiteLLMInterface) -> None:
-        self.turns: list[tuple[str, str]] = []
-        self._kind = "?"
-        for name in _KINDS:
-            setattr(llm, name, self._tagged(name, getattr(llm, name)))
-
-    def _tagged(self, name: str, method: Callable[..., Any]) -> Callable[..., Any]:
-        def call(request: Any) -> Any:
-            self._kind = name
-            return method(request)
-
-        return call
-
-    def completion(self, **kwargs: Any) -> Any:
-        (user,) = [m["content"] for m in kwargs["messages"] if m["role"] == "user"]
-        self.turns.append((self._kind, user))
-        if kwargs.get("stream"):
-            return iter(_chunks("Hello there"))
-        return _message(
-            json.dumps(
-                {
-                    "field_name": "city",
-                    "value": None,
-                    "confidence": 0.0,
-                    "reasoning": "",
-                    "extracted_data": {},
-                    "message": "Hello there",
-                }
-            )
-        )
-
-    def kinds(self) -> set[str]:
-        return {kind for kind, _ in self.turns}
-
-    def sent(self) -> set[str]:
-        return {turn for _, turn in self.turns}
-
-
 def _fsm(ask: dict[str, Any]) -> dict[str, Any]:
     """``ask`` (a speaking state with the given extraction config) gated on
     ``city`` to the terminal ``done``."""
@@ -414,56 +346,3 @@ def _fsm(ask: dict[str, Any]) -> dict[str, Any]:
             },
         },
     }
-
-
-_FIELD = {
-    "field_extractions": [
-        {
-            "field_name": "city",
-            "field_type": "str",
-            "extraction_instructions": "The city the user names.",
-        }
-    ]
-}
-
-
-_BULK = {"extraction_instructions": "Extract the city the user names as 'city'."}
-
-
-_SITES = [
-    pytest.param(_FIELD, "converse", "extract_field", id="field-sync"),
-    pytest.param(_FIELD, "stream", "extract_field", id="field-stream"),
-    pytest.param(_BULK, "converse", "extract_bulk_data", id="bulk-sync"),
-    pytest.param(_BULK, "stream", "extract_bulk_data", id="bulk-stream"),
-    pytest.param(_FIELD, "stream", "generate_response_stream", id="pass2-stream"),
-    pytest.param(_BULK, "stream", "generate_response_stream", id="pass2-stream-bulk"),
-]
-
-
-def _run(ask: dict[str, Any], mode: str, message: str | None) -> _TaggedProvider:
-    """Start a conversation, then run one turn (``message``) or one step
-    (``None``) in ``mode``; return the provider record of that turn only."""
-    llm = LiteLLMInterface(model="gpt-4o", api_key="sk-x")
-    provider = _TaggedProvider(llm)
-    with (
-        patch(
-            "fsm_llm.llm.providers.litellm.completion", side_effect=provider.completion
-        ),
-        patch(
-            "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-            return_value=["response_format"],
-        ),
-    ):
-        api = API(_fsm(ask), llm_interface=llm)
-        cid, _ = api.start_conversation()
-        provider.turns.clear()
-        if message is None:
-            if mode == "stream":
-                list(api.advance_stream(cid))
-            else:
-                api.advance(cid)
-        elif mode == "stream":
-            list(api.converse_stream(message, cid))
-        else:
-            api.converse(message, cid)
-    return provider

@@ -15,11 +15,8 @@ from types import ModuleType
 from typing import Any
 from unittest.mock import patch
 
-import pytest
-
 from fsm_llm import API
 from fsm_llm.core.definitions import (
-    LLMResponseError,
     LLMUsage,
 )
 from fsm_llm.llm import LiteLLMInterface
@@ -27,7 +24,6 @@ from fsm_llm.llm.usage import (
     fold,
 )
 from fsm_llm.runtime import EventLog, bind
-from tests.test_fsm_llm.event_log_support import _chunk, llm_call, sync_stream
 from tests.test_fsm_llm.event_log_support import greeting_request as _request
 from tests.test_fsm_llm.event_log_support import usage_reply as _reply
 from tests.test_fsm_llm.test_event_log_producers import _FSM, _script
@@ -64,52 +60,6 @@ def _dump(usage: LLMUsage) -> dict[str, Any]:
 class TestOneRecordShapeAndOneFold:
     def test_an_empty_fold_is_no_usage(self):
         assert fold([]) == LLMUsage()
-
-
-def _read_a_stream_that_is_cut(log: EventLog) -> LiteLLMInterface:
-    """Read one streamed reply that raises half way, as the engine does (``stream_done`` in a
-    ``finally``), through the event scope of ROOT."""
-
-    def completion(**kwargs: Any) -> Any:
-        def chunks() -> Any:
-            yield _chunk("he")
-            raise RuntimeError("cut")
-
-        return chunks()
-
-    llm, parts = _llm(), []
-    with patch(COMPLETION, completion), bind(log, ROOT):
-        with pytest.raises(LLMResponseError):
-            with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                try:
-                    for chunk in sync_stream(
-                        call, llm.generate_response_stream(_request())
-                    ):
-                        parts.append(chunk)
-                finally:
-                    call.stream_done("".join(parts))
-    return llm
-
-
-class TestTheEventsWriteTokensInline:
-    def test_a_stream_that_errors_marks_its_error_as_a_stream_and_writes_no_response(
-        self, log
-    ):
-        _read_a_stream_that_is_cut(log)
-
-        (error,) = _events(log, "provider/error")
-        assert error["stream"] is True and not _events(log, "llm/response")
-
-    def test_a_failed_call_that_is_not_a_stream_has_no_stream_field(self, log):
-        def completion(**kwargs: Any) -> Any:
-            raise RuntimeError("down")
-
-        with patch(COMPLETION, completion), bind(log, ROOT):
-            with pytest.raises(LLMResponseError):
-                _llm().generate_response(_request())
-
-        (error,) = _events(log, "provider/error")
-        assert "stream" not in error
 
 
 class TestTheProjectionOfEvents:
@@ -152,20 +102,6 @@ class TestTheProjectionOfEvents:
 
                 assert (got.calls, got.usage_missing, got.total_tokens) == (1, 1, 0)
 
-    def test_a_stream_flag_makes_the_kind_stream_for_a_response_and_an_error(self):
-        events = [
-            self._event("llm/response", stream=True),
-            self._event("provider/error", stream=True),
-            self._event("provider/error", stream=False),
-        ]
-
-        got = projection().usage_from_events(events)
-
-        assert {k: (v.calls, v.errors) for k, v in got.by_kind.items()} == {
-            "stream": (2, 1),
-            "generate": (1, 1),
-        }
-
     def test_it_never_reads_a_blob_so_a_missing_one_changes_nothing(self, log):
         with patch(COMPLETION, lambda **kw: _reply(prompt=3, completion=1)):
             with bind(log, ROOT):
@@ -177,17 +113,6 @@ class TestTheProjectionOfEvents:
         got = projection().usage_from_events(log.read(ROOT))
 
         assert (got.calls, got.total_tokens) == (1, 4)
-
-
-def _provider(state: dict[str, Any]) -> Any:
-    def completion(**kwargs: Any) -> Any:
-        if state.get("down"):
-            raise RuntimeError("provider down")
-        if kwargs.get("stream"):
-            return iter([_chunk("wo"), _chunk("rk")])
-        return _reply("working", prompt=9, completion=3)
-
-    return completion
 
 
 class TestTheProjectionEqualsTheMeter:
@@ -204,14 +129,3 @@ class TestTheProjectionEqualsTheMeter:
         assert _dump(folded) == _dump(meter)
         assert folded.calls > 3 and folded.usage_missing == folded.calls
         assert folded.total_tokens == 0
-
-    def test_a_stream_that_errors_mid_read_is_one_error_where_the_meter_saw_a_call(
-        self, log
-    ):
-        llm = _read_a_stream_that_is_cut(log)
-
-        folded = projection().usage_from_events(log.read(ROOT))
-
-        assert (llm.usage().calls, llm.usage().errors) == (1, 0)  # counted at the send
-        assert (folded.calls, folded.errors) == (1, 1)  # one error, never two calls
-        assert set(folded.by_kind) == {"stream"}

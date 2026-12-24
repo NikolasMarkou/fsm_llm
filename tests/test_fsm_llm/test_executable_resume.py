@@ -33,6 +33,7 @@ from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import REPO, child_env, has_writer
+from tests.test_fsm_llm.support import before_pass_two
 from tests.test_fsm_llm.test_executable_adapters import (
     _doc,
     _long_fsm,
@@ -172,12 +173,16 @@ class TestDetach:
             event_log=log,
         )
         cid, _ = api.start_conversation()
-        stream = api.converse_stream("Ann", cid)
-        next(stream)  # the turn is claimed and suspended mid-stream
-        with pytest.raises(FSMError, match="cannot be detached now"):
-            api.detach(cid)
-        assert cid in api.list_active_conversations()
-        list(stream)  # the turn ends
+        refused: list[str] = []
+
+        async def detach_now() -> None:  # the turn is claimed, before its reply
+            with pytest.raises(FSMError, match="cannot be detached now"):
+                api.detach(cid)
+            refused.append(cid)
+
+        with before_pass_two(detach_now):
+            api.converse("Ann", cid)
+        assert refused == [cid] == api.list_active_conversations()
         api.detach(cid)
         assert api.list_active_conversations() == [] and not has_writer(log, cid)
         api.close()

@@ -10,13 +10,12 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, TypeVar
 
 import pytest
 from litellm.types.utils import Choices, Message, ModelResponse
 
-from fsm_llm.aio import aiterate, iterate_sync, run_sync
+from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import ResponseGenerationRequest
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.runtime import EventLog, LlmCall, allm_call
@@ -75,12 +74,6 @@ def greeting_request(text: str = "hi") -> ResponseGenerationRequest:
     return ResponseGenerationRequest(system_prompt="Greet.", user_message=text)
 
 
-def _chunk(text: str) -> SimpleNamespace:
-    return SimpleNamespace(
-        choices=[SimpleNamespace(delta=SimpleNamespace(content=text))]
-    )
-
-
 class _Wrapper(LLMInterface):
     """A custom interface around a real one: it never reaches ``_send`` by itself."""
 
@@ -90,9 +83,6 @@ class _Wrapper(LLMInterface):
     def generate_response(self, request: Any) -> Any:
         return self.inner.generate_response(request)
 
-    def generate_response_stream(self, request: Any) -> Iterator[str]:
-        return self.inner.generate_response_stream(request)
-
     def extract_field(self, request: Any) -> Any:
         return self.inner.extract_field(request)
 
@@ -101,10 +91,6 @@ class _Wrapper(LLMInterface):
 
     def complete(self, request: Any) -> Any:
         return self.inner.complete(request)
-
-
-def sync_stream(call: LlmCall, chunks: Iterable[str]) -> Iterator[str]:
-    return iterate_sync(call.astream(aiterate(chunks)))
 
 
 def has_writer(log: EventLog, conversation_id: str) -> bool:

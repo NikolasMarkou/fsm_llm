@@ -27,13 +27,14 @@ often a turn resolves the definition belongs to the pipeline, not to the manager
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 
 import pytest
 
 from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.testing import ScriptedLLM
+from tests.test_fsm_llm.support import before_pass_two
 
 _FSM = {
     "name": "LockOrder",
@@ -115,8 +116,8 @@ class _RecLock:
 def order_problems(events: list[tuple[str, str, int]]) -> list[str]:
     """Every rule the sequence breaks, as text; an empty list means it keeps them all.
 
-    Held locks are tracked per thread (a suspended stream holds its ``conv_lock`` on the
-    thread that opened it; another thread's call is not nested under it).
+    Held locks are tracked per thread (a turn holds its ``conv_lock`` on the thread that runs
+    it; another thread's call is not nested under it).
     """
     problems: list[str] = []
     held: dict[int, list[tuple[str, str]]] = {}  # tid -> (name, how it was acquired)
@@ -161,7 +162,7 @@ def _short(events: list[tuple[str, str, int]], names=("lock", "conv")) -> list[s
 
 
 def _build() -> tuple[FSMManager, str, list[tuple[str, str, int]]]:
-    llm = ScriptedLLM(responses={"chat": "ok", "done": "bye"}, stream_chunks=["o", "k"])
+    llm = ScriptedLLM(responses={"chat": "ok", "done": "bye"})
     manager = FSMManager(
         fsm_loader=lambda fsm_id: FSMDefinition(**_FSM), llm_interface=llm
     )
@@ -175,17 +176,11 @@ def _build() -> tuple[FSMManager, str, list[tuple[str, str, int]]]:
     return manager, conversation_id, events
 
 
-def _drain(stream: Iterator[str]) -> list[str]:
-    return list(stream)
-
-
 # One entry per manager operation that takes a lock: name, the call, and whether it ends
 # the conversation (so the next operation cannot reuse it).
 _OPERATIONS: dict[str, Callable[[FSMManager, str], object]] = {
     "process_message": lambda m, c: m.process_message(c, "hi"),
     "advance": lambda m, c: m.advance(c),
-    "process_message_stream": lambda m, c: _drain(m.process_message_stream(c, "hi")),
-    "advance_stream": lambda m, c: _drain(m.advance_stream(c)),
     "has_conversation_ended": lambda m, c: m.has_conversation_ended(c),
     "get_conversation_data": lambda m, c: m.get_conversation_data(c),
     "get_conversation_state": lambda m, c: m.get_conversation_state(c),
@@ -214,10 +209,6 @@ _PINNED: dict[str, list[str]] = {
     # the turn guard: _lock held while the per-conversation lock is taken without waiting
     "process_message": ["lock+", "conv+nb", "lock-", "conv-"],
     "advance": ["lock+", "conv+nb", "lock-", "conv-"],
-    # the stream claims at its FIRST next(): an eager existence check under _lock, then the
-    # same guard inside the nested closure
-    "process_message_stream": ["lock+", "lock-", "lock+", "conv+nb", "lock-", "conv-"],
-    "advance_stream": ["lock+", "lock-", "lock+", "conv+nb", "lock-", "conv-"],
     # a read: _lock for the lookup only, RELEASED before the blocking conv_lock
     "get_conversation_data": ["lock+", "lock-", "conv+", "conv-"],
     "get_conversation_snapshot": ["lock+", "lock-", "conv+", "conv-"],
@@ -249,8 +240,6 @@ class TestOperationsKeepTheOrder:
 
     def test_a_refused_second_turn_takes_no_lock_it_cannot_release(self):
         manager, conversation_id, events = _build()
-        stream = manager.process_message_stream(conversation_id, "hi")
-        next(stream)  # the stream now holds the turn guard and conv_lock (this thread)
         outcome: list[BaseException | None] = []
 
         def second_turn() -> None:
@@ -260,13 +249,16 @@ class TestOperationsKeepTheOrder:
             except BaseException as e:
                 outcome.append(e)
 
-        thread = threading.Thread(target=second_turn, daemon=True)
-        thread.start()
-        thread.join(5)
-        assert not thread.is_alive()
+        async def race() -> None:  # this thread holds the turn guard and conv_lock
+            thread = threading.Thread(target=second_turn, daemon=True)
+            thread.start()
+            thread.join(5)
+            assert not thread.is_alive()
+
+        with before_pass_two(race):
+            manager.process_message(conversation_id, "hi")
         assert len(outcome) == 1 and isinstance(outcome[0], FSMError)
         assert "already being processed" in str(outcome[0])
-        stream.close()
         assert order_problems(events) == []
 
     def test_the_loader_runs_outside_the_cache_lock(self):
@@ -563,15 +555,20 @@ class TestTheDetach:
 
     def test_a_turn_in_flight_on_this_thread_refuses_too(self):
         """The gate re-enters for its own owner, so the claim set is what refuses here. (No order
-        check: the suspended stream holds the gate on this very thread, so any manager call made
-        here nests ``_lock`` under it; that nesting is the test's, not the detach's.)"""
+        check: the turn holds the gate on this very thread, so any manager call made here nests
+        ``_lock`` under it; that nesting is the test's, not the detach's.)"""
         manager, conversation_id, _ = _build()
-        stream = manager.process_message_stream(conversation_id, "hi")
-        next(stream)  # this thread holds the turn claim and the gate
-        with pytest.raises(FSMError, match="cannot be detached now"):
-            manager.detach_conversations([conversation_id])
+        refused: list[str] = []
+
+        async def detach() -> None:  # this thread holds the turn claim and the gate
+            with pytest.raises(FSMError, match="cannot be detached now"):
+                manager.detach_conversations([conversation_id])
+            refused.append(conversation_id)
+
+        with before_pass_two(detach):
+            manager.process_message(conversation_id, "hi")
+        assert refused == [conversation_id]
         assert conversation_id in manager.instances
-        stream.close()
 
 
 def _leaf_problems(events: list[tuple[str, str, int]], leaf: str) -> list[str]:

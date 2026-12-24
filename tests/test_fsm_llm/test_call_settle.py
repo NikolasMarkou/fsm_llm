@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, ClassVar
 from unittest.mock import patch
@@ -19,7 +18,7 @@ from fsm_llm.core.definitions import (
     LLMResponseError,
     PromptTooLargeError,
 )
-from fsm_llm.engine.api.calls import Settled, settle
+from fsm_llm.engine.api.calls import settle
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.engine.turn.pass2 import Pass2Mixin
 from fsm_llm.runtime import EventLog, EventType
@@ -631,8 +630,7 @@ class TestAFrameTheHostPushed:
         assert flow.depth() == 1 and flow.record()["status"] == "running"
 
         await api.apush_fsm(flow.cid, self._ended())
-        settled = await settle(api, flow.cid)
-        assert not settled.changed
+        assert await settle(api, flow.cid) == []
         assert flow.depth() == 2
         assert flow.record()["status"] == "running"
 
@@ -943,7 +941,7 @@ class TestTwoDrivers:
         assert seen == []
 
 
-class TestStreamsAndReplies:
+class TestTheReplyOfAStepIntoACall:
     async def test_the_reply_of_a_step_into_a_call_is_the_greeting_of_the_child(self):
         flow = await _flow(greeting="Hello.")
         step = await flow.api.aadvance(flow.cid)
@@ -953,28 +951,6 @@ class TestStreamsAndReplies:
         flow = await _flow(greeting="Hello.")
         reply = await flow.api.aconverse("go", flow.cid)
         assert reply == "r" and flow.depth() == 2
-
-    async def test_a_stream_yields_the_greeting_at_its_normal_end(self):
-        flow = await _flow(greeting="Hello.")
-        chunks = [c async for c in flow.api.aadvance_stream(flow.cid)]
-        assert "".join(chunks) == "r" and flow.depth() == 2
-
-    async def test_an_abandoned_stream_defers_the_push_to_the_next_entry(self):
-        """Settle never runs in a stream's ``finally``: the request stays ``running`` and the
-        next entry pushes. Kills: a settle in the ``finally`` of the stream."""
-        flow = await _flow(steps=2)
-
-        async def speaking(*args: Any, **kwargs: Any) -> Any:
-            yield "Working."
-
-        with patch.object(Pass2Mixin, "_stream_response_generation_pass", speaking):
-            async with aclosing(flow.api.aadvance_stream(flow.cid)) as stream:
-                async for _ in stream:
-                    break  # the reader walks away after the first chunk
-        assert flow.depth() == 1 and flow.record()["status"] == "running"
-        assert _gate_is_free(flow.api, flow.cid)
-        await flow.api.aadvance(flow.cid)
-        assert flow.depth() == 2
 
 
 class TestOnePopOneMerge:
@@ -1155,7 +1131,7 @@ class TestTwoCallStates:
 
 async def _leave_running(flow: Flow) -> None:
     """Commit the next step (the request) and cancel its push: the parent holds the ``running``
-    record and no child, as an abandoned stream, a restore or a resume leave it."""
+    record and no child, as a restore or a resume leave it."""
     original = flow.api._apush
 
     async def cancelled(*args: Any, **kwargs: Any) -> str:
@@ -1228,70 +1204,6 @@ class TestArrival:
         assert flow.record()["status"] == "ok"
         assert (await flow.api.aconverse("thanks", flow.cid)) == "r"
         assert flow.parent_state() == "done"
-
-
-class TestStreamEntriesSettleAtTheirStart:
-    async def test_the_sync_stream_settles_at_its_start_too(self):
-        resolver = _Resolver({_TARGET: _child_definition(2, "GREETING", "STEP-REPLY")})
-        api = API.from_definition(
-            _parent(response_instructions=""),
-            llm_interface=_says(("c1", "GREETING"), ("c2", "STEP-REPLY")),
-            targets=resolver,
-        )
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)  # start -> work: request and push in the arriving turn
-        assert api.get_stack_depth(cid) == 2
-        assert "".join(api.advance_stream(cid)) == "STEP-REPLY"
-
-
-class TestAnEmptyStreamChunkSpendsNoLeadNewline:
-    """The lead newline after a start greeting belongs to the first chunk that carries text; an
-    empty delta (a provider keep-alive) must not spend it nor count as text sent (Minor 1). Kills: `yield lead + chunk` for an empty chunk.
-    """
-
-    _FSM: ClassVar[dict[str, Any]] = kc._fsm(
-        "Speak",
-        "s",
-        kc._state(
-            "s",
-            response_instructions="hi",
-            transitions=[
-                kc._go(
-                    "e",
-                    conditions=[{"description": "never", "logic": {"==": [1, 2]}}],
-                )
-            ],
-        ),
-        kc._state("e", response_instructions="bye"),
-    )
-
-    async def _stream(self, chunks: tuple[str, ...], rounds: list[list[str]]):
-        """One stream whose settle answers ``rounds`` in turn (start, then the normal end)."""
-        answers = iter(rounds)
-
-        async def fake_settle(api, conversation_id, **_options):
-            # the END settle passes `wake=True`
-            return Settled(next(answers, []))
-
-        llm = ScriptedLLM(default_response="x", stream_chunks=chunks)
-        api = API.from_definition(self._FSM, llm_interface=llm)
-        cid, _ = await api.astart_conversation()
-        with patch("fsm_llm.engine.api.turn_entries.settle", fake_settle):
-            return [c async for c in api.aconverse_stream("hi", cid)]
-
-    async def test_only_an_empty_chunk_after_a_greeting_adds_no_newline(self):
-        out = await self._stream(("",), [["CHILD"]])
-        assert "".join(out) == "CHILD"
-
-    async def test_an_empty_chunk_then_text_keeps_the_one_newline(self):
-        out = await self._stream(("", "ok"), [["CHILD"]])
-        assert "".join(out) == "CHILD\nok"
-
-    async def test_an_empty_chunk_is_not_text_for_the_end_greeting(self):
-        """No greeting at the start and an empty chunk: the greeting of the end settle is the
-        first text, so it takes no leading newline."""
-        out = await self._stream(("",), [[], ["LATE"]])
-        assert "".join(out) == "LATE"
 
 
 class TestThePostTurnSettleNeverLosesTheTurn:
