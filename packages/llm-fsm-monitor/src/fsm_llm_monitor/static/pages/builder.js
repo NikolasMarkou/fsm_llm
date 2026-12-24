@@ -337,14 +337,10 @@ function _syncSpecNote(artifactType) {
     note.style.display = spec ? 'block' : 'none';
 }
 
-/** Validation warnings and the repair rounds the build used, under the VALID or INVALID line (nothing when neither is present). */
+/** Validation warnings under the VALID or INVALID line. */
 function _renderResultNotes(data) {
     const box = $('builder-result-notes');
-    if (!box) return;
-    const rounds = Number(data.repair_rounds_used);
-    const repaired = Number.isFinite(rounds) && rounds > 0
-        ? `<div>${esc(`Repaired by the model in ${rounds} extra round${rounds === 1 ? '' : 's'}.`)}</div>` : '';
-    box.innerHTML = repaired + findingsHtml('Warnings', data.validation_warnings);
+    if (box) box.innerHTML = findingsHtml('Warnings', data.validation_warnings);
 }
 
 /** Hide the save panel and drop any library lookup or save still in flight for an older artifact. */

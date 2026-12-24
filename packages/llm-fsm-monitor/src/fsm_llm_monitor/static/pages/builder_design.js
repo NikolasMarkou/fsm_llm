@@ -79,7 +79,6 @@ const ICON = {
 let _host = null;
 let _design = null;          // the last `design` object of a reply
 let _mounted = false;
-let _known = false;          // the last reply carried a design object, active or not (a command typed before the first build is answered here)
 let _tab = 'draft';
 let _busy = false;
 let _suggestKey = null;      // the version the chat suggestion cards were drawn for
@@ -174,7 +173,6 @@ export function reset() {
     _stopProgress();
     _pollOff = false;       // a 404 of the old session (deleted, expired) says nothing of the next one
     _design = null;
-    _known = false;
     _busy = false;
     _tab = 'draft';
     _suggestKey = null;
@@ -200,8 +198,7 @@ export function onSessionEnded() {
 /** Take the `design` of a reply: the workspace is on once the session has a draft. */
 export function applyReply(data) {
     const d = data?.design;
-    _known = !!d && typeof d === 'object' && !Array.isArray(d);
-    if (!_known || d.active === false) return;
+    if (!d?.active) return;
     const kept = typeof d.session_name === 'string' ? d.session_name : null;
     if (kept !== _keptName) { _keptName = kept; _sessName = null; }   // the field follows the name the server says, not a stale typed one
     _design = d;
@@ -797,7 +794,7 @@ const NO_DRAFT = 'There is no draft yet: finish the build first. Describe what y
 
 /** A typed /command before the first build is answered here, as the CLI does: never sent to the model as a requirement (review N-1). */
 function _beforeBuild(text) {
-    if (!_known || !text.startsWith('/')) return false;
+    if (!text.startsWith('/')) return false;
     const p = parseCommand(text);
     _host.appendBubble('user', text);
     if (p.help) _host.appendBubble('assistant', HELP);
