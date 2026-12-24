@@ -28,7 +28,6 @@ import pytest
 from loguru import logger
 
 import fsm_llm.agents as agents
-import fsm_llm.agents.constants as agents_constants
 import fsm_llm.agents.tools as agents_tools
 import fsm_llm.policy as policy
 import fsm_llm.policy.constants as policy_constants
@@ -45,20 +44,9 @@ from fsm_llm.tools import ToolCall, ToolRegistry
 from tests.test_fsm_llm_agents.support import _layer_probe_output
 
 SRC = Path(policy.__file__).resolve().parents[1]
-_ATTR_CLASSES = ("Defaults", "LogMessages")
-
-
-def _public_attributes(cls: type) -> dict[str, object]:
-    return {k: v for k, v in vars(cls).items() if not k.startswith("__")}
 
 
 class TestConstantsKeepOneSource:
-    @pytest.mark.parametrize("name", _ATTR_CLASSES)
-    def test_the_agents_class_is_its_own_class_not_a_subclass(self, name: str) -> None:
-        agents_cls = getattr(agents_constants, name)
-        assert agents_cls is not getattr(policy_constants, name)
-        assert agents_cls.__bases__ == (object,)
-
     def test_the_policy_values_are_the_documented_ones(self) -> None:
         # a golden copy of what the manager depends on: a change here is a
         # behaviour change (a default threshold, a log line), not a refactor
@@ -75,7 +63,6 @@ class TestConstantsKeepOneSource:
 
     def test_the_default_threshold_is_what_a_manager_uses(self) -> None:
         assert policy.HumanInTheLoop().confidence_threshold == 0.3
-        assert agents_constants.Defaults.CONFIDENCE_THRESHOLD == 0.3
 
 
 class TestTheAgentsFacadeReexports:

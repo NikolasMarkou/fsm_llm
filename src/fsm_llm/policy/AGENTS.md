@@ -17,7 +17,7 @@ Purpose: The approval vocabulary and `HumanInTheLoop`, the manager that says whe
 | `__init__.py` | The import surface (static `__all__`) |
 | `approval.py` | `ApprovalRequest` (pydantic), `ApprovalCallback`, `ApprovalPolicy`, `ApprovalDeniedError` |
 | `hitl.py` | `HumanInTheLoop` (`requires_approval`, `request_approval`, `escalate`, `should_escalate_on_confidence`, `has_approval_policy`, `has_approval_callback`), `EscalationCallback` |
-| `constants.py` | `Defaults.CONFIDENCE_THRESHOLD` and the `LogMessages` templates, mirrored with the agents classes of the same names |
+| `constants.py` | `Defaults.CONFIDENCE_THRESHOLD` and the `LogMessages` templates |
 
 ## Rules
 
@@ -33,7 +33,6 @@ Purpose: The approval vocabulary and `HumanInTheLoop`, the manager that says whe
 - `call_digest` and `conversation_id` of a request are read-only labels for an out-of-band approver; no decision reads them.
 - The four members `requires_approval`, `request_approval`, `has_approval_policy` and `has_approval_callback` are the duck-typed shape `check_approver` (`engine/kinds/primitives.py`) requires of `API(approver=)`: do not rename one.
 - `agents/outcome.py` reads the parameter names of `HumanInTheLoop.__init__` by signature: a new constructor parameter changes what an agent treats as a misplaced keyword.
-- A constant here is linked to `agents/constants`: add or rename it on both sides.
 - Imports: the kernel, `core` and `fsm_llm.tools` only. Never `llm`, `context`, `okf`, `skills` or any layer above (`.importlinter`, contract `policy-imports-no-sibling-layer` and the layers contract).
 
 ## Failure modes
@@ -47,4 +46,3 @@ Purpose: The approval vocabulary and `HumanInTheLoop`, the manager that says whe
 
 - `pytest tests/test_fsm_llm_agents/test_policy_layer.py tests/test_fsm_llm_agents/test_hitl.py tests/test_fsm_llm_agents/test_hitl_security.py`
 - `pytest tests/test_fsm_llm/test_event_log_approvals.py tests/test_fsm_llm/test_approval_suspension.py`
-- `tests/test_fsm_llm_agents/test_constants_mirror.py` pins the link of the constants.

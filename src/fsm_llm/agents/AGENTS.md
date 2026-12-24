@@ -76,7 +76,7 @@ Outcome and wire strings:
 - A spent budget, a timeout and a cancel are values (`aborted/budget_spent`, `aborted/cancelled`), never exceptions out of `Agent.run`.
 - `StopReason` values, context-key values and state ids are wire strings: never rename one with an identifier. A new `StopReason` needs a row in `_STOP_REASON_CODES` of `core/codes.py`, and an entry in `FORCED_STOP_REASONS` when it is a forced stop. Write `.value` in messages.
 - `forced_stop_reason` stays a public key: `API.get_data` drops internal keys, and a forced pass would then read as success.
-- A value shared with `fsm_llm.tools.constants` or `fsm_llm.policy.constants` is assigned from the lower class (`MirroredConstants`), never typed again.
+- A value shared with `fsm_llm.tools.constants` is inherited from the class there, never typed again.
 - Text variables, prompts and options change the request bytes that the goldens pin. Do not regenerate a golden to make a failure go away: a difference means the pattern now sends something else.
 
 ## Failure modes
@@ -94,5 +94,5 @@ Outcome and wire strings:
 - `.venv/bin/python -m pytest tests/test_fsm_llm_agents/`, then `make lint-imports` after an import change and `make api-snapshot` after a change of `__all__`.
 - Request bytes: `test_pattern_request_bytes.py` (`tests/fixtures/executables/pattern_request_bytes.json`), `test_graph_pattern_bytes.py` (`pattern_graph_request_bytes.json`, `graph_mode_expected.json`), `test_native_fc_golden.py` (`tests/test_fsm_llm_agents/fixtures/native_fc_golden_requests.json`).
 - Documents: `test_pattern_files.py`, `test_pattern_shapes.py` (the shape rules, each proven able to fail), `test_shipped_pattern_findings.py` (`tests/test_fsm_llm_agents/fixtures/shipped_pattern_findings.json`), `test_builtin_pin.py` (`tests/fixtures/executables/builtin_pin.json`), `test_agent_preview_golden.py` (`tests/fixtures/agent_preview_golden.json`).
-- Trust boundary: `test_hitl_security.py`, `test_trust_boundary.py`, `test_secret_hygiene.py`. Wire strings: `test_stop_reason.py`, `test_constants.py`, `test_constants_mirror.py`, `test_public_api.py`.
+- Trust boundary: `test_hitl_security.py`, `test_trust_boundary.py`, `test_secret_hygiene.py`. Wire strings: `test_stop_reason.py`, `test_constants.py`, `test_public_api.py`.
 - A test patch aims at the module that performs the lookup (`fsm_llm.agents.agent_context.API`), never at the package.

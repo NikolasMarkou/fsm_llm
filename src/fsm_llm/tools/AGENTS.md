@@ -25,7 +25,7 @@ Purpose: The tool layer: the tool models, the `ToolRegistry` that runs a tool, s
 | `truncation.py` | `smart_truncate` (head and tail kept, a marker in the middle) |
 | `limits.py` | `require_int_limit`, `bounded_repr` |
 | `errors.py` | `ToolExecutionError`, `ToolArgumentError`, `ToolNotFoundError` |
-| `constants.py` | The constants classes, `ToolRunStatus`, `ToolObservationPrefix`, `OBSERVATION_ENTRY`, `MirroredConstants` |
+| `constants.py` | The constants classes, `ToolRunStatus`, `ToolObservationPrefix`, `OBSERVATION_ENTRY` |
 
 ## Rules
 
@@ -47,7 +47,7 @@ Purpose: The tool layer: the tool models, the `ToolRegistry` that runs a tool, s
 - A tool name follows the provider contract `_TOOL_NAME_PATTERN` (ASCII letters, digits, `_`, `-`, at most 64): never a Unicode-aware check.
 - `redact_secret_entries` returns a copy for display (logs, observations, tool replies). Never feed its output to a tool or to an approver: both get the real input.
 - `memory_tool_definitions` never lists, searches, forgets or writes `memory.hidden_buffers`, and redacts secret-looking values in what it returns.
-- Constants shared with the agents and policy classes are linked by `MirroredConstants` under one module lock. Do not turn the copies into subclasses or properties.
+- `agents/constants` extends `ContextKeys` and `Defaults`: define a shared value here only.
 - Imports: the kernel and `fsm_llm.core` only. Never `llm`, `context`, `okf`, `skills`, `policy`, `engine` or a subpackage (`.importlinter`).
 
 ## Failure modes

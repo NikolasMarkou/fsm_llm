@@ -24,7 +24,7 @@ class TestErrorMessages:
     """Tests for ErrorMessages templates."""
 
     def test_format_strings_work(self):
-        msg = ErrorMessages.TOOL_NOT_FOUND.format(name="search")
+        msg = ErrorMessages.EXECUTE_WITHOUT_GATED.format(registry="search")
         assert "search" in msg
 
 

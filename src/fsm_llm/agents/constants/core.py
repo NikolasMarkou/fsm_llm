@@ -4,36 +4,20 @@ from __future__ import annotations
 
 from fsm_llm.constants import CONTEXT_KEY_AGENT_TRACE, DEFAULT_TEMPERATURE
 from fsm_llm.llm import DEFAULT_MAX_TOKENS
-from fsm_llm.policy.constants import Defaults as _PolicyDefaults
-from fsm_llm.policy.constants import LogMessages as _PolicyLogMessages
 from fsm_llm.tools.constants import ContextKeys as _ToolContextKeys
 from fsm_llm.tools.constants import Defaults as _ToolDefaults
-from fsm_llm.tools.constants import ErrorMessages as _ToolErrorMessages
-from fsm_llm.tools.constants import LogMessages as _ToolLogMessages
-from fsm_llm.tools.constants import MirroredConstants
-
-# Each class below assigns some attributes from a lower layer's class of the same name, and
-# `mirrors=` links them: an override of either class reaches every reader of both
-# (pinned against the assignments by `test_constants_mirror.py`).
 
 
-class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
+class ContextKeys(_ToolContextKeys):
     """Standard context keys used across the agents package."""
 
     # Task
     TASK = "task"
 
-    # Tool selection (extracted by LLM in think state); the tool layer owns
-    # the three tool-call keys, this class assigns them from there.
-    TOOL_NAME = _ToolContextKeys.TOOL_NAME
-    TOOL_INPUT = _ToolContextKeys.TOOL_INPUT
     # ParallelReact: the list of calls one think turn selects.
     TOOL_CALLS = "tool_calls"
     REASONING = "reasoning"
     SHOULD_TERMINATE = "should_terminate"
-
-    # Sentinel value for "no tool selected"
-    NO_TOOL = _ToolContextKeys.NO_TOOL
 
     # Tool execution results
     TOOL_RESULT = "tool_result"
@@ -179,27 +163,16 @@ class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     CURRENT_DEPTH = "current_depth"
 
 
-class Defaults(metaclass=MirroredConstants, mirrors=(_ToolDefaults, _PolicyDefaults)):
+class Defaults(_ToolDefaults):
     """Default configuration values."""
 
     TEMPERATURE = DEFAULT_TEMPERATURE
     MAX_TOKENS = DEFAULT_MAX_TOKENS
     MAX_ITERATIONS = 10
-    # Largest integer an agent limit (``max_*``/``num_*``) or an artifact int
-    # config field may take: 63 bits (defined by the tool layer).
-    MAX_INT_LIMIT = _ToolDefaults.MAX_INT_LIMIT
     TIMEOUT_SECONDS = 300.0
     MCP_TIMEOUT_SECONDS = 30.0
     REMOTE_TOOL_TIMEOUT_SECONDS = 120.0  # RemoteAgentTool's HTTP call
-    MAX_OBSERVATION_LENGTH = _ToolDefaults.MAX_OBSERVATION_LENGTH
-    # Largest per-call tool ``timeout_seconds``: the most a thread wait accepts
-    # (``threading.TIMEOUT_MAX``; a larger wait raises OverflowError).
-    MAX_TOOL_TIMEOUT_S = _ToolDefaults.MAX_TOOL_TIMEOUT_S
     MAX_OBSERVATIONS = 20
-    # Escalate below this confidence (defined by the policy layer).
-    CONFIDENCE_THRESHOLD = _PolicyDefaults.CONFIDENCE_THRESHOLD
-    # Tool-selection classification threshold (``to_classification_schema``).
-    TOOL_CONFIDENCE_THRESHOLD = _ToolDefaults.TOOL_CONFIDENCE_THRESHOLD
     MAX_TASK_PREVIEW_LENGTH = 200
     # Cap on the ``instructions`` setting of an agent. They are prefixed to prompt slots that
     # core caps at 5000 chars; a ReAct think slot grows with the tool list, so
@@ -239,14 +212,9 @@ class Defaults(metaclass=MirroredConstants, mirrors=(_ToolDefaults, _PolicyDefau
     SERVER_MAX_CONCURRENT = 8
 
 
-class ErrorMessages(metaclass=MirroredConstants, mirrors=(_ToolErrorMessages,)):
+class ErrorMessages:
     """Standard error messages."""
 
-    TOOL_NOT_FOUND = _ToolErrorMessages.TOOL_NOT_FOUND
-    TOOL_EXECUTION_FAILED = _ToolErrorMessages.TOOL_EXECUTION_FAILED
-    TOOL_TIMED_OUT = _ToolErrorMessages.TOOL_TIMED_OUT
-    TOOL_BAD_TIMEOUT = _ToolErrorMessages.TOOL_BAD_TIMEOUT
-    TOOL_NOT_LOGGED = _ToolErrorMessages.TOOL_NOT_LOGGED
     EXECUTE_WITHOUT_GATED = (
         "{registry}.execute does not accept the keyword argument 'gated': a "
         "ToolRegistry subclass must keep the signature "
@@ -272,16 +240,10 @@ class ErrorMessages(metaclass=MirroredConstants, mirrors=(_ToolErrorMessages,)):
     )
 
 
-class LogMessages(
-    metaclass=MirroredConstants, mirrors=(_ToolLogMessages, _PolicyLogMessages)
-):
+class LogMessages:
     """Standard log message templates."""
 
     TOOL_SELECTED = "Selected tool: {name} with input: {input}"
     TOOL_EXECUTED = "Tool '{name}' executed successfully"
     TOOL_FAILED = "Tool '{name}' failed: {error}"
-    TOOL_LATE_RESULT = _ToolLogMessages.TOOL_LATE_RESULT
-    APPROVAL_REQUESTED = _PolicyLogMessages.APPROVAL_REQUESTED
-    APPROVAL_RESULT = _PolicyLogMessages.APPROVAL_RESULT
-    ESCALATION = _PolicyLogMessages.ESCALATION
     PLAN_STEP = "Executing plan step {current}/{total}: {description}"
