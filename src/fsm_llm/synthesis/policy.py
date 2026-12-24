@@ -240,7 +240,6 @@ def _expression_names(position: Position, expression: object) -> Iterable[str]:
 #: The positions whose names G5 judges. The rest belong to a ``call`` state, which G5 refuses
 #: whole, but for what its inputs read and name.
 _JUDGED = frozenset(Position) - {
-    Position.COMPLETION_RESULT,
     Position.INPUT_NAME,
     Position.CHOOSE,
     Position.EVAL_READ,
