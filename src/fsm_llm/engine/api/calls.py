@@ -3,10 +3,8 @@ after the turn.
 
 The executor of such a state only DECIDES: it writes a ``running`` record, which rolls back
 with the turn. ``settle`` runs in the turn entries after the manager released the
-conversation: at the START and the END of ``aconverse`` and ``aadvance``, at the START and at
-the NORMAL end of a stream. Never in a stream ``finally``: an abandoned stream defers to the
-next entry's start. A ``BaseException`` leaves the record ``running`` and the next entry
-requests it again.
+conversation: at the START and the END of ``aconverse`` and ``aadvance``. A ``BaseException``
+leaves the record ``running`` and the next entry requests it again.
 """
 
 from __future__ import annotations
@@ -41,7 +39,7 @@ from .frames import (
 from .notices import suspension_of
 from .pop_outcome import _outcome, _pushed_target
 from .primitive_run import awaits_approval, settle_primitive
-from .settle_site import FrameMoved, expecting, frame_is_top
+from .settle_site import FrameMoved, frame_is_top
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -53,16 +51,6 @@ if TYPE_CHECKING:
 _MAX_ROUNDS = 4 * DEFAULT_MAX_STACK_DEPTH
 
 
-class Settled(list[str]):
-    """The greetings ``settle`` collected (a ``list`` of text, empty when it pushed none).
-
-    ``changed`` is true when a round pushed a child, popped one or wrote a record: the entry that
-    called ``settle`` saves the session again only then.
-    """
-
-    changed: bool = False
-
-
 @dataclass
 class CallMarks:
     """What ``settle`` remembers in memory, guarded by ``API._stack_lock`` and never persisted.
@@ -71,16 +59,14 @@ class CallMarks:
     frames whose returns are merged and whose end was refused, so the retry pops them with no
     second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed, the
     source of the identities of the final record (never the public record). ``wake``: root
-    ids whose mark holder must look again before it lets go. ``host``: frames pushed by anyone
-    but settle, which settle never pops. ``charged``: ``(frame id, state id)`` of a call
-    request already counted on the run ledger, so a retry is not counted again.
+    ids whose mark holder must look again before it lets go. ``charged``: ``(frame id, state
+    id)`` of a call request already counted on the run ledger, so a retry is not counted again.
     """
 
     settling: set[str] = field(default_factory=set)
     ending: set[str] = field(default_factory=set)
     pushed: dict[str, ResolvedTarget] = field(default_factory=dict)
     wake: set[str] = field(default_factory=set)
-    host: set[str] = field(default_factory=set)
     charged: set[tuple[str, str]] = field(default_factory=set)
 
     def forget(self, frame_ids: Iterable[str]) -> None:
@@ -89,7 +75,6 @@ class CallMarks:
         for frame_id in gone:
             self.ending.discard(frame_id)
             self.wake.discard(frame_id)
-            self.host.discard(frame_id)
             self.pushed.pop(frame_id, None)
         self.charged.difference_update([key for key in self.charged if key[0] in gone])
 
@@ -97,13 +82,12 @@ class CallMarks:
 # Settle reads target, inputs and budgets from the parent's own definition, never the record; one merge per pop; never catch a cancel or hold a lock across an await.
 async def settle(
     api: _ApiSurface, root_id: str, *, wake: bool = False, waiting_only: bool = False
-) -> Settled:
+) -> list[str]:
     """Apply the record at the top of ``root_id``'s stack, one pop or push per round.
 
     Idempotent. Returns the greetings of the children it pushed. It never waits on the
     conversation gate and does nothing while a turn of the top frame is in flight. A round
-    pops the top frame when it is the child of a ``running`` frame record (never a frame the
-    host pushed) and has ended or spent its budget; else it applies the ``running`` record
+    pops the top frame when it is the child of a ``running`` frame record and has ended or spent its budget; else it applies the ``running`` record
     of the top state (``call_push._try_push``).
 
     A second driver on a root that is being settled is refused with ``FSMError``. With
@@ -112,7 +96,7 @@ async def settle(
     wait, or a pending approval, whose approver is asked again): no pop and no push, so no
     greeting can be lost. An error of the pop propagates and the next settle retries.
     """
-    settled = Settled()
+    settled: list[str] = []
     frames = frame_stacks(api).snapshot(root_id)
     if not any(_call_states(frame) for frame in frames):
         return settled
@@ -138,7 +122,6 @@ async def settle(
                 api, root_id, settled, waiting_only
             ):
                 rounds += 1
-                settled.changed = True
             done = True
         finally:
             # the release and the read of a wake are ONE hold, so a notice queued while
@@ -176,14 +159,12 @@ def _call_states(frame: FSMStackFrame) -> list[State]:
 
 
 async def upkeep_before_turn(
-    api: _ApiSurface, root_id: str, settled: Settled
-) -> Settled:
+    api: _ApiSurface, root_id: str, settled: list[str]
+) -> list[str]:
     """The upkeep of a program frame after the settle of a turn entry: an upkeep that raised
     pops its frame before the turn runs (``frames.before_turn``)."""
     if before_turn(api, root_id):
-        more = await settle(api, root_id)
-        settled.extend(more)
-        settled.changed = settled.changed or more.changed
+        settled.extend(await settle(api, root_id))
     return settled
 
 
@@ -232,8 +213,6 @@ def _pop_request(
     parent_data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}
     record = parent_data.get(state.call.result_key)
     with api._stack_lock:
-        if top.conversation_id in api._call_marks.host:
-            return None  # the host's frame, and the host's to pop
         retry = top.conversation_id in api._call_marks.ending
     if retry or is_running_in_mode(record, state.id, TARGET_MODE_FRAME):
         return state, parent_data, record, retry
@@ -302,12 +281,11 @@ async def _try_pop(
             ended=ended,
             parent_definition=parent.fsm_definition,
         )
-    # the pop takes whatever is on top: a frame pushed since `top` was judged is not this child
+    # nothing is merged when the child moved since it was judged
     if not frame_is_top(api, root_id, top, top_state_id):
         return False
     try:
-        with expecting(root_id, top.conversation_id):
-            api._pop(root_id, merged)
+        api._pop(root_id, merged, frame_id=top.conversation_id)
     except FrameMoved:
         return False  # nothing was merged or ended: a later settle looks again
     except Exception:

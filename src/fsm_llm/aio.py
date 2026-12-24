@@ -1,9 +1,9 @@
 """Write a pipeline once as ``async def`` and run it from sync code with no event loop.
 
 Kernel module (standard library only). A coroutine that never really suspends is stepped
-with ``send(None)`` on the caller's thread: :func:`run_sync` and :func:`iterate_sync` bind the
-``SYNC`` flag while they step, and :func:`acall` reads it. A coroutine that really suspends
-in sync mode is a bug and raises :class:`SuspendedInSyncModeError`.
+with ``send(None)`` on the caller's thread: :func:`run_sync` binds the ``SYNC`` flag while it
+steps, and :func:`acall` reads it. A coroutine that really suspends in sync mode is a bug and
+raises :class:`SuspendedInSyncModeError`.
 
 Known limit: ``SYNC`` is a ``ContextVar``, so whatever copies the current Context while it is
 set takes the sync path: ``asyncio.run`` or ``create_task`` called inside a sync-mode step and
@@ -18,15 +18,10 @@ import contextvars
 import inspect
 import threading
 from collections.abc import (
-    AsyncGenerator,
-    AsyncIterable,
     Callable,
     Coroutine,
-    Iterable,
-    Iterator,
     Sequence,
 )
-from contextlib import AbstractContextManager, aclosing
 from contextvars import ContextVar
 from typing import Any, TypeVar, cast
 
@@ -35,22 +30,16 @@ __all__ = [
     "SYNC",
     "SuspendedInSyncModeError",
     "acall",
-    "acall_stream",
-    "aiterate",
     "aoffload",
     "aoffload_all",
     "async_name",
-    "asteps",
-    "iterate_sync",
     "run_sync",
 ]
 
 T = TypeVar("T")
 
-#: True only while ``run_sync`` or ``iterate_sync`` is stepping, never across a ``yield``.
+#: True only while ``run_sync`` is stepping.
 SYNC: ContextVar[bool] = ContextVar("fsm_llm_sync", default=False)
-
-_DONE = object()
 
 #: The slot of a call ``aoffload_all`` never started (a cancel or an earlier failure).
 NOT_RUN: Any = object()
@@ -198,7 +187,7 @@ def _step(awaitable: Any) -> Any:
         suspended_on = awaitable.send(None)
     except StopIteration as done:
         return done.value
-    # End a suspended step with throw(GeneratorExit), never close() (3.11 and 3.12 leave the generator "already running"); raise after the cleanup.
+    # End it with throw(GeneratorExit), never close(): for a cleanup that awaits again close() raises a RuntimeError in place of the error below.
     try:
         awaitable.throw(GeneratorExit)
     except (GeneratorExit, StopIteration, StopAsyncIteration):
@@ -206,14 +195,6 @@ def _step(awaitable: Any) -> Any:
     raise SuspendedInSyncModeError(
         f"{awaitable!r} suspended on {suspended_on!r} in sync mode"
     )
-
-
-def _drive(awaitable: Any) -> Any:
-    token = SYNC.set(True)
-    try:
-        return _step(awaitable)
-    finally:
-        SYNC.reset(token)
 
 
 def run_sync(work: Coroutine[Any, Any, T]) -> T:
@@ -226,157 +207,10 @@ def run_sync(work: Coroutine[Any, Any, T]) -> T:
     """
     if not inspect.iscoroutine(work):
         return cast(T, work)
+    token = SYNC.set(True)
     try:
-        return cast(T, _drive(work))
+        return cast(T, _step(work))
     finally:
+        SYNC.reset(token)
         if inspect.getcoroutinestate(work) == inspect.CORO_CREATED:
             work.close()  # never started: no "never awaited" warning
-
-
-def iterate_sync(agen: AsyncGenerator[T, None] | Iterator[T]) -> Iterator[T]:
-    """Drive an async generator one ``next()`` at a time on the caller's thread.
-
-    Lazy: nothing runs before the first ``next()``. ``SYNC`` is bound only WHILE a step
-    runs, so a consumer may hop Contexts between steps. ``close()`` (or dropping the
-    iterator) runs the generator's ``GeneratorExit`` arm and ``finally``. Anything that is
-    not an async generator is iterated as is.
-    """
-    if not isinstance(agen, AsyncGenerator):
-        yield from agen
-        return
-    try:
-        while True:
-            try:
-                item = _drive(agen.asend(None))
-            except StopAsyncIteration:
-                return
-            yield item
-    finally:
-        _drive(agen.aclose())
-
-
-class _Stepper:
-    """Steps a sync iterator and closes it once no worker step is inside it.
-
-    ``step()`` returns the next item or the ``_DONE`` marker and may run inline or on a
-    worker thread. ``close()`` runs on any thread, once: a generator cannot be closed while
-    a worker is inside it, so a ``close()`` during a step is deferred to the end of that step.
-    """
-
-    def __init__(self, it: Iterator[Any]) -> None:
-        self._it = it
-        self._lock = threading.Lock()
-        self._running = False
-        self._closing = False
-        self._closed = False
-
-    def step(self) -> Any:
-        with self._lock:
-            if self._closed:
-                return _DONE
-            self._running = True
-        try:
-            return next(self._it, _DONE)
-        finally:
-            with self._lock:
-                self._running = False
-                deferred = self._closing
-            if deferred:
-                self._close_iterator()
-
-    def close(self) -> None:
-        with self._lock:
-            if self._running:
-                self._closing = True
-                return
-            self._closed = True
-        self._close_iterator()
-
-    def _close_iterator(self) -> None:
-        close = getattr(self._it, "close", None)
-        if close is not None:
-            close()
-
-
-async def aiterate(source: Iterable[T] | AsyncIterable[T]) -> AsyncGenerator[T, None]:
-    """Iterate a sync or async iterable from async code, closing a sync source on exit.
-
-    An async iterable is iterated natively and ``aclose``d on exit. A sync one is stepped
-    inline in sync mode and one ``next`` per worker thread in async mode, so the loop is
-    never blocked. A source that is both (litellm's stream wrapper) follows the mode. A
-    cancel or a timeout during a worker step is raised at once; the sync source is closed
-    when that step ends (a worker is never stopped).
-    """
-    if isinstance(source, AsyncIterable) and not (
-        SYNC.get() and isinstance(source, Iterable)
-    ):
-        ait = source.__aiter__()
-        try:
-            async for item in ait:
-                yield item
-        finally:
-            aclose = getattr(ait, "aclose", None)
-            if aclose is not None:
-                await aclose()
-        return
-    # Never close a sync source from the loop thread while a worker step is inside it, and never await that step: `_Stepper` defers the close.
-    stepper = _Stepper(iter(source))
-    try:
-        while True:
-            step = (
-                stepper.step() if SYNC.get() else await asyncio.to_thread(stepper.step)
-            )
-            if step is _DONE:
-                return
-            yield cast(T, step)
-    finally:
-        stepper.close()
-
-
-async def acall_stream(
-    obj: Any, name: str, /, *args: Any, **kwargs: Any
-) -> AsyncGenerator[Any, None]:
-    """The stream form of :func:`acall`: yield the chunks of ``obj.<name>(...)``.
-
-    Sync mode: the SYNC method, iterated inline. Async mode: the ``a`` twin iterated
-    natively, else the sync method on a worker thread, stepped one ``next`` per worker call.
-    Lazy: the call itself runs at the first step. An error of the source propagates
-    unwrapped; a ``break``, a cancel or a close of this generator closes the source.
-    """
-    if SYNC.get():
-        source = getattr(obj, name)(*args, **kwargs)
-    else:
-        twin = getattr(obj, async_name(name), None)
-        source = (
-            twin(*args, **kwargs)
-            if twin is not None
-            else await asyncio.to_thread(getattr(obj, name), *args, **kwargs)
-        )
-    async with aclosing(aiterate(source)) as items:
-        async for item in items:
-            yield item
-
-
-async def asteps(
-    bind: Callable[[], AbstractContextManager[Any]],
-    source: AsyncGenerator[T, None],
-) -> AsyncGenerator[T, None]:
-    """Yield what ``source`` yields, entering ``bind()`` only WHILE ``source`` runs a step.
-
-    ``bind`` makes a context manager (a ``ContextVar`` binding: a logger context, the event log
-    scope), entered and left inside one step and around the final ``aclose``, never across a
-    ``yield``: the asyncgen finalizer runs ``aclose`` in another Context, where a reset of a
-    token set elsewhere raises ``ValueError``. Closing this generator closes ``source``.
-    """
-    # Bind per STEP, never across a ``yield``: a consumer that breaks without ``aclose`` is finalized in a NEW task, where the token reset raises.
-    try:
-        while True:
-            with bind():
-                try:
-                    item = await source.__anext__()
-                except StopAsyncIteration:
-                    return
-            yield item
-    finally:
-        with bind():
-            await source.aclose()

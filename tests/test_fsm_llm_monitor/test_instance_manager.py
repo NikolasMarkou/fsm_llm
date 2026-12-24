@@ -309,14 +309,6 @@ class TestAgentConcurrencyHardening:
         assert rr["status"] == "running"
         assert rr["error"] == "Agent has not completed yet"
 
-    def test_dashboard_config_version_increments_under_lock(self):
-        from fsm_llm_monitor.definitions import DashboardConfig
-
-        mgr = self._make_manager()
-        v0 = mgr.dashboard_config_version
-        mgr.dashboard_config = DashboardConfig()
-        assert mgr.dashboard_config_version == v0 + 1
-
 
 # should_terminate is grounded only by the tool observation, so the scripted
 # run is: think (pick the tool), act (run it), think (conclude), conclude.

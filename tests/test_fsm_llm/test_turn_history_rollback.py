@@ -40,7 +40,7 @@ def _summary(api: API, cid: str) -> str | None:
 
 
 def _api(**kwargs: Any) -> tuple[API, str]:
-    llm = ScriptedLLM(default_response="reply", stream_chunks=["re", "ply"])
+    llm = ScriptedLLM(default_response="reply")
     api = API.from_definition(_CHAT(), llm_interface=llm, **kwargs)
     cid, _ = api.start_conversation()
     return api, cid
@@ -65,7 +65,7 @@ def _signal_after_the_reply(signal: type[BaseException]) -> Iterator[None]:
 
 
 # One signal per row (`KeyboardInterrupt`): dropping `SystemExit` from the driver arms is killed
-# by the retry rows of `test_api_elaborate.py` and the atomic rows of `test_pipeline.py`.
+# by the atomic rows of `test_pipeline.py`.
 
 
 class TestAnInterruptAfterTheReplyIsAdded:

@@ -31,7 +31,7 @@ _PURPOSE: ContextVar[Purpose | None] = ContextVar("fsm_llm_purpose", default=Non
 def purpose_scope(purpose: Purpose) -> Iterator[Purpose]:
     """Make *purpose* the current purpose for the ``with`` body, reset on exit.
 
-    Wrap a non-stream call only, never a ``yield``: a generator that holds the
+    Wrap a call only, never a ``yield``: a generator that holds the
     scope open across a yield would reset a token in the wrong context.
     """
     token = _PURPOSE.set(purpose)
@@ -75,8 +75,7 @@ def role_scope(name: str | None) -> AbstractContextManager[str | None]:
     """Make the role *name* current for the ``with`` body; ``None`` sets nothing.
 
     ``None`` is a state with no role: a shared no-op manager, nothing allocated.
-    As for ``purpose_scope``: wrap a non-stream call, or the single ``await``
-    that opens or reads a stream, never a ``yield``.
+    As for ``purpose_scope``: wrap a call, never a ``yield``.
     """
     return _NO_ROLE_SCOPE if name is None else _named_role_scope(name)
 

@@ -1,4 +1,4 @@
-"""Routes: metrics, conversations, activity, events, logs, the monitor and dashboard
+"""Routes: metrics, conversations, activity, events, logs, the monitor
 configuration, the instance list and the instance detail, events and destroy."""
 
 from __future__ import annotations
@@ -7,15 +7,13 @@ import asyncio
 from typing import Annotated, Any
 
 from fastapi import HTTPException, Query
-from pydantic import ValidationError
 
 from fsm_llm import __version__ as core_version
-from fsm_llm.logging import logger
 
 from .. import eventlog
 from ..__version__ import __version__
 from ..constants import LOG_LEVELS, MAX_EVENTLOG_EVENTS, MAX_QUERY_LIMIT
-from ..definitions import DashboardAlert, DashboardConfig, DashboardPanel, MonitorConfig
+from ..definitions import MonitorConfig
 from ..exceptions import MonitorError
 from .application import app, get_manager
 from .support import _GATED, _bounded, _raise_http
@@ -107,97 +105,6 @@ async def api_config_set(config: MonitorConfig) -> dict[str, str]:
     mgr.config = MonitorConfig.model_validate(
         {**mgr.config.model_dump(), **config.model_dump(exclude_unset=True)}
     )
-    return {"status": "ok"}
-
-
-# --- REST API: Custom Dashboard Config ---
-
-
-@app.get("/api/dashboard/config")
-async def api_dashboard_config_get() -> dict[str, Any]:
-    """Get the active custom dashboard configuration."""
-    mgr = get_manager()
-    cfg = mgr.dashboard_config
-    if cfg is None:
-        return {"active": False, "config": None}
-    return {"active": True, "config": cfg.model_dump()}
-
-
-def _parse_dashboard_config(req: dict[str, Any]) -> Any:
-    """Build a DashboardConfig from MonitorBuilder ``to_dict()`` output.
-
-    Accepts the output itself (``{"name", "panels", "alerts", "config":
-    {refresh_interval_seconds, retention_hours}}``) or that output wrapped as
-    ``{"config": <output>}``. Raises ``ValueError`` on a malformed body.
-    """
-    wrapped = req.get("config")
-    is_wrapped = (
-        isinstance(wrapped, dict)
-        and set(req) <= {"config"}
-        and any(k in wrapped for k in ("name", "panels", "alerts", "description"))
-    )
-    raw = wrapped if is_wrapped else req
-    if not isinstance(raw, dict):
-        raise ValueError("dashboard config must be an object")
-
-    # Only an absent key or null defaults; `[]`, "", false and 0 are refused below.
-    panels_raw, alerts_raw, settings = (
-        {} if raw.get(key) is None else raw[key]
-        for key in ("panels", "alerts", "config")
-    )
-    if not isinstance(panels_raw, dict) or not isinstance(alerts_raw, dict):
-        raise ValueError("'panels' and 'alerts' must be objects keyed by id")
-    if not isinstance(settings, dict) or {"panels", "alerts"} & settings.keys():
-        # The whole GET answer (`{"active", "config": <dashboard>}`) has a
-        # dashboard where the settings go: refuse it, never store it empty.
-        raise ValueError("'config' must be an object of settings, not a dashboard")
-
-    try:
-        # Defaults are the models' own; the id comes from the key.
-        panels = [
-            DashboardPanel.model_validate(
-                {"title": str(pid), **pdata, "panel_id": str(pid)}
-            )
-            for pid, pdata in panels_raw.items()
-        ]
-        alerts = [
-            DashboardAlert.model_validate({**adata, "alert_id": str(aid)})
-            for aid, adata in alerts_raw.items()
-        ]
-        return DashboardConfig(
-            name=raw.get("name", ""),
-            description=raw.get("description", ""),
-            panels=panels,
-            alerts=alerts,
-            refresh_interval_seconds=settings.get("refresh_interval_seconds", 30),
-            retention_hours=settings.get("retention_hours", 24),
-        )
-    except (ValidationError, TypeError) as e:
-        raise ValueError(f"invalid dashboard config: {e}") from e
-
-
-@app.post("/api/dashboard/config", dependencies=_GATED)
-async def api_dashboard_config_set(req: dict[str, Any]) -> dict[str, str]:
-    """Apply a custom dashboard config from MonitorBuilder output (either the
-    ``to_dict()`` output itself or wrapped as ``{"config": ...}``)."""
-    mgr = get_manager()
-    try:
-        cfg = _parse_dashboard_config(req)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    mgr.dashboard_config = cfg
-    logger.info(
-        f"Dashboard config applied: {cfg.name} "
-        f"({len(cfg.panels)} panels, {len(cfg.alerts)} alerts)"
-    )
-    return {"status": "ok"}
-
-
-@app.delete("/api/dashboard/config", dependencies=_GATED)
-async def api_dashboard_config_delete() -> dict[str, str]:
-    """Remove the custom dashboard configuration."""
-    mgr = get_manager()
-    mgr.dashboard_config = None
     return {"status": "ok"}
 
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .frames import OpenFrame, admitted
-from .primitives import ToolSource, frame_targets, narrow_scope
+from .primitives import NoTargets, ToolSource, narrow_scope
 from .targets import EvalScope, TargetResolver
 
 if TYPE_CHECKING:
@@ -75,7 +75,7 @@ class FrameBindings:
         if frame is None:
             scope = targets, tools
         else:
-            scope = frame_targets(frame.tools), frame.tools
+            scope = NoTargets(), frame.tools
         ambient = self.ambient.get(conversation_id) if self.ambient else None
         if ambient is not None and ambient.tools is not None:
             scope = narrow_scope(*scope, admitted(frame, ambient.tools))

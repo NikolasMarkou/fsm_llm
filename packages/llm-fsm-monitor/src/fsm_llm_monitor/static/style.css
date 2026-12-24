@@ -1767,18 +1767,6 @@ kbd {
 
 /* === BUTTON VARIANTS === */
 
-button.btn.btn-outline {
-    background: transparent;
-    border-color: var(--border-bright);
-    color: var(--text-dim);
-}
-
-button.btn.btn-outline:hover {
-    color: var(--text);
-    border-color: var(--text-dim);
-    background: rgba(255, 255, 255, 0.03);
-}
-
 button.btn.btn-danger {
     color: var(--danger);
 }

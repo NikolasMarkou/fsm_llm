@@ -1,8 +1,7 @@
-"""Integration-seam regression tests for the FSM stack lifecycle (`API.push_fsm`/`API.pop_fsm`).
+"""Integration-seam regression tests for the FSM stack lifecycle (`StackMixin._apush` and `_pop`).
 
-T1: `pop_fsm` ends the frame with `_stack_lock` released, so the frame is removed by identity and
-never by position (a concurrent `push_fsm` in that window used to strand the ended frame and
-brick the conversation).
+T1: a pop ends the frame with `_stack_lock` released, so the frame is removed by identity and
+never by position.
 
 Determinism contract for the threaded tests in this file:
 - NO `time.sleep()` anywhere. Ordering is forced purely with `threading.Barrier` /
@@ -23,6 +22,10 @@ from fsm_llm.engine.api import stack as stack_module
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import bind_api_clock
+from tests.test_fsm_llm.support import (
+    pop_frame,
+    push_frame,
+)
 
 # Generous relative to the work being done (all in-process, mocked LLM); small enough that a
 # genuine regression surfaces as a fast failure rather than a CI hang.
@@ -91,7 +94,7 @@ def _frame_ids(api_instance: API, conversation_id: str) -> list[str]:
 class TestPopKeepsTheFrameWhenTheEndIsRefused:
     """A3 (engine audit 2.1, D-050 and D-053 of plan 8a03483a): ``FSMManager.end_conversation``
     refuses with ``ConversationBusyError`` while a turn holds the child's lock, and tears nothing
-    down. ``pop_fsm`` used to drop the frame anyway, so the child was orphaned: no stack entry
+    down. A pop used to drop the frame anyway, so the child was orphaned: no stack entry
     reached it, and ending the root left it alive for good.
     """
 
@@ -102,7 +105,7 @@ class TestPopKeepsTheFrameWhenTheEndIsRefused:
             "fsm_llm.engine.fsm.snapshots.END_CONVERSATION_LOCK_TIMEOUT_SECONDS", 0.2
         )
         conv_id, _ = api.start_conversation()
-        api.push_fsm(conv_id, _make_fsm("sub1"))
+        push_frame(api, conv_id, _make_fsm("sub1"))
         child_id = api.get_sub_conversation_id(conv_id)
         child_lock = api.fsm_manager._conversation_locks[child_id]
         turn_started, turn_may_end = threading.Event(), threading.Event()
@@ -113,20 +116,20 @@ class TestPopKeepsTheFrameWhenTheEndIsRefused:
                 turn_may_end.wait(WAIT_TIMEOUT)
 
         turn = threading.Thread(target=a_turn_on_the_child, name="child-turn")
-        real_read = api._get_frame_context
+        real_end = api.fsm_manager.end_conversation
 
-        def read_then_start_the_turn(frame):
-            context = real_read(
-                frame
-            )  # the pop's context read is done: the turn starts now
-            turn.start()
-            assert turn_started.wait(WAIT_TIMEOUT)
-            return context
+        def start_the_turn_then_end(frame_id, *args, **kwargs):
+            if not turn_started.is_set():
+                turn.start()
+                assert turn_started.wait(WAIT_TIMEOUT)
+            return real_end(frame_id, *args, **kwargs)
 
-        monkeypatch.setattr(api, "_get_frame_context", read_then_start_the_turn)
+        monkeypatch.setattr(
+            api.fsm_manager, "end_conversation", start_the_turn_then_end
+        )
         try:
             with pytest.raises(ConversationBusyError):
-                api.pop_fsm(conv_id)
+                pop_frame(api, conv_id)
         finally:
             turn_may_end.set()
             turn.join(WAIT_TIMEOUT)
@@ -149,7 +152,7 @@ class TestPopKeepsTheFrameWhenTheEndIsRefused:
         frame. An end that tore the child down and then failed drops it, as before, so the stack
         cannot keep a ghost frame."""
         conv_id, _ = api.start_conversation()
-        api.push_fsm(conv_id, _make_fsm("sub1"))
+        push_frame(api, conv_id, _make_fsm("sub1"))
         real_end = api.fsm_manager.end_conversation
 
         def end_then_fail(child_id, *args, **kwargs):
@@ -158,7 +161,7 @@ class TestPopKeepsTheFrameWhenTheEndIsRefused:
 
         api.fsm_manager.end_conversation = end_then_fail
         with pytest.raises(FSMError, match="after the teardown"):
-            api.pop_fsm(conv_id)
+            pop_frame(api, conv_id)
         assert api.get_stack_depth(conv_id) == 1
         assert api.fsm_manager.instances.keys() == {conv_id}
 
@@ -180,9 +183,9 @@ def _marks_of(api, child_id):
 
 class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
     """An end of the child that fails AFTER ``FSMManager.end_conversation`` tore it down.
-    ``pop_fsm`` used to skip the temp-definition release, the ``stack/pop`` event and the
+    A pop used to skip the temp-definition release, the ``stack/pop`` event and the
     run and call marks of that frame (and the log then folded to a depth the live stack no
-    longer had), and a CLEAN hand pop never forgot the call marks of a frame settle had pushed."""
+    longer had)."""
 
     def test_an_end_that_fails_after_the_teardown_leaves_a_consistent_ledger(
         self, tmp_path
@@ -204,12 +207,12 @@ class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
 
         try:
             conv_id, _ = instance.start_conversation()
-            instance.push_fsm(conv_id, _make_fsm("sub1"))
+            push_frame(instance, conv_id, _make_fsm("sub1"))
             child_id = instance.get_sub_conversation_id(conv_id)
             _seed_call_marks(instance, child_id)
             instance.fsm_manager.end_conversation = end_then_fail
             with pytest.raises(FSMError):
-                instance.pop_fsm(conv_id)
+                pop_frame(instance, conv_id)
             instance.fsm_manager.end_conversation = real_end
 
             assert instance.get_stack_depth(conv_id) == 1
@@ -230,7 +233,7 @@ class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
     ):
         """The refused end tore nothing down: the frame, its marks and its definition stay."""
         conv_id, _ = api.start_conversation()
-        api.push_fsm(conv_id, _make_fsm("sub1"))
+        push_frame(api, conv_id, _make_fsm("sub1"))
         child_id = api.get_sub_conversation_id(conv_id)
         _seed_call_marks(api, child_id)
 
@@ -239,7 +242,7 @@ class TestPopFinishesTheBookkeepingWhenTheEndFailsAfterTheTeardown:
 
         monkeypatch.setattr(api.fsm_manager, "end_conversation", refuse)
         with pytest.raises(ConversationBusyError):
-            api.pop_fsm(conv_id)
+            pop_frame(api, conv_id)
         monkeypatch.undo()
         assert api.get_stack_depth(conv_id) == 2
         assert all(_marks_of(api, child_id).values())
@@ -264,7 +267,7 @@ class TestAnInterruptedEndIsJudgedByTheInstance:
         self, api
     ):
         conv_id, _ = api.start_conversation()
-        api.push_fsm(conv_id, _make_fsm("sub1"))
+        push_frame(api, conv_id, _make_fsm("sub1"))
         child_id = api.get_sub_conversation_id(conv_id)
         _seed_call_marks(api, child_id)
         real_end = api.fsm_manager.end_conversation
@@ -275,7 +278,7 @@ class TestAnInterruptedEndIsJudgedByTheInstance:
 
         api.fsm_manager.end_conversation = end_then_interrupt
         with pytest.raises(KeyboardInterrupt):
-            api.pop_fsm(conv_id)
+            pop_frame(api, conv_id)
         api.fsm_manager.end_conversation = real_end
 
         assert api.get_stack_depth(conv_id) == 1
@@ -287,31 +290,19 @@ class TestAnInterruptedEndIsJudgedByTheInstance:
 class TestSingleThreadedStackNonRegression:
     """Ordinary, uncontended push/pop behaviour must be completely unchanged."""
 
-    def test_push_then_pop_resumes_previous_conversation(self, api):
-        conv_id, _ = api.start_conversation()
-        assert api.get_stack_depth(conv_id) == 1
-
-        api.push_fsm(conv_id, _make_fsm("sub1"))
-        assert api.get_stack_depth(conv_id) == 2
-
-        response = api.pop_fsm(conv_id)
-        assert response == "Resumed previous conversation."
-        assert api.get_stack_depth(conv_id) == 1
-        assert _frame_ids(api, conv_id) == [conv_id]
-
     def test_pop_with_only_root_frame_still_raises(self, api):
         from fsm_llm.core.definitions import FSMError
 
         conv_id, _ = api.start_conversation()
-        with pytest.raises(FSMError, match="only one FSM remaining"):
-            api.pop_fsm(conv_id)
+        with pytest.raises(FSMError, match="moved on"):
+            pop_frame(api, conv_id)
         assert api.get_stack_depth(conv_id) == 1
 
 
 # ==========================================================================================
 # H1 — a pushed sub-FSM definition must survive LRU eviction of the FSM cache
 #
-# `push_fsm` used to pop `_temp_fsm_definitions[processed_fsm_id]` right after
+# A push used to pop `_temp_fsm_definitions[processed_fsm_id]` right after
 # starting the sub-conversation, so the sub-FSM survived ONLY in the 64-entry LRU
 # `fsm_cache`. Once ~65 distinct FSM ids were loaded, the pushed def was evicted
 # and `custom_fsm_loader` fell through to `load_fsm_definition`, which raises
@@ -324,13 +315,13 @@ class TestPushedFsmSurvivesLruEviction:
     def test_temp_definitions_empty_after_full_teardown(self, api):
         """No leak: every pushed def is released once its frames are gone."""
         conv_id, _ = api.start_conversation()
-        api.push_fsm(conv_id, _make_fsm("sub1"))
-        api.push_fsm(conv_id, _make_fsm("sub2"))
+        push_frame(api, conv_id, _make_fsm("sub1"))
+        push_frame(api, conv_id, _make_fsm("sub2"))
         with api._stack_lock:
             assert api._temp_fsm_definitions, "pushed defs should be registered"
 
         # Pop one frame: its def is released, the other pushed def stays.
-        api.pop_fsm(conv_id)
+        pop_frame(api, conv_id)
         with api._stack_lock:
             assert len(api._temp_fsm_definitions) == 1
 
@@ -344,10 +335,10 @@ class TestPushedFsmSurvivesLruEviction:
 # H1 (race) — a concurrent cleanup during a push's register->append window must NOT
 # evict the in-flight pushed def.
 #
-# `push_fsm` registers the temp def under `_stack_lock`, RELEASES the lock to run
+# A push registers the temp def under `_stack_lock`, RELEASES the lock to run
 # `start_conversation` (which may do a greeting LLM call), then re-acquires the lock
 # to append the referencing frame. In that window the def is registered but NO frame
-# references it, so a concurrent `pop_fsm`/`end_conversation` on ANOTHER conversation
+# references it, so a concurrent pop or `end_conversation` on ANOTHER conversation
 # runs `_release_unreferenced_temp_definitions`, sees the id as unreferenced, and
 # evicts it -> the in-flight sub-conversation bricks with `ValueError: Unknown FSM ID`.
 # The `_pending_push_ids` guard treats in-flight pushes as referenced. See D-011 / D-013.
@@ -387,7 +378,7 @@ class TestPushRegisterAppendRace:
 
             def push_b():
                 try:
-                    instance.push_fsm(root_b, sub)
+                    push_frame(instance, root_b, sub)
                     rec["B"] = "ok"
                 except Exception as e:  # recorded, asserted by the caller
                     rec["B"] = f"{type(e).__name__}: {e}"
@@ -413,14 +404,14 @@ class TestPushRegisterAppendRace:
                 stack_module._require_target_resolver = refuse
                 try:
                     with pytest.raises(FSMError, match="refused before"):
-                        instance.push_fsm(root_a, sub)
+                        push_frame(instance, root_a, sub)
                 finally:
                     stack_module._require_target_resolver = real_require
                 look("after_a_failed")
             else:
-                instance.push_fsm(root_a, sub)  # A: the same content-hash id
+                push_frame(instance, root_a, sub)  # A: the same content-hash id
                 look("after_a_push")
-                instance.pop_fsm(root_a)  # A pops: a cleanup runs
+                pop_frame(instance, root_a)  # A pops: a cleanup runs
                 look("after_a_pop")
                 if squeeze == "cache of one":
                     instance.start_conversation()  # a load that evicts the sub definition
@@ -431,7 +422,7 @@ class TestPushRegisterAppendRace:
             if squeeze == "70 other ids":
                 for i in range(70):
                     other, _ = instance.start_conversation()
-                    instance.push_fsm(other, _make_fsm(f"other{i}"))
+                    push_frame(instance, other, _make_fsm(f"other{i}"))
             rec["converse"] = instance.converse("hello there", root_b)
             return rec
         finally:
@@ -451,7 +442,7 @@ class TestPushRegisterAppendRace:
         """No leak: a completed push must leave `_pending_push_ids` empty so the
         def stays releasable by ordinary reference counting afterwards."""
         conv_id, _ = api.start_conversation()
-        api.push_fsm(conv_id, _make_fsm("sub1"))
+        push_frame(api, conv_id, _make_fsm("sub1"))
         with api._stack_lock:
             assert api._pending_push_ids == {}, "push left a leaked pending-id entry"
         api.end_conversation(conv_id)

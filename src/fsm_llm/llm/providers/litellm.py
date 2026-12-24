@@ -14,8 +14,6 @@ import json
 import os
 import threading
 import time
-from collections.abc import AsyncGenerator, Iterator
-from contextlib import aclosing
 from typing import Any
 
 # Import litellm with LITELLM_MODE=PRODUCTION (it loads a `.env` otherwise) and restore the environment after; keep this at the one import site.
@@ -39,7 +37,7 @@ finally:
         os.environ.pop("LITELLM_MODE", None)
 del _LITELLM_MODE_PREVIOUS
 
-from fsm_llm.aio import SYNC, acall, aiterate, iterate_sync, run_sync
+from fsm_llm.aio import SYNC, acall, run_sync
 from fsm_llm.constants import (
     DEFAULT_TEMPERATURE,
     RESERVED_LLM_CALL_KWARGS,
@@ -71,8 +69,6 @@ from fsm_llm.llm.parsing import (
     cut_off_note,
 )
 from fsm_llm.llm.text import (
-    LeadingThinkStripper,
-    resolve_reasoning_trace,
     strip_think_and_fences,
 )
 from fsm_llm.llm.usage import _Metered
@@ -102,10 +98,10 @@ class LiteLLMInterface(
 ):
     """The LiteLLM implementation of ``LLMInterface``, for any provider litellm routes.
 
-    Each ``a*`` method is the one body and the sync name is ``run_sync`` (a stream:
-    ``iterate_sync``) over it. Every public method raises ``LLMResponseError`` for a
-    provider, network or parse failure, chained from its cause. Each request is
-    counted once on the instance's usage meter (``usage()``, ``reset_usage()``).
+    Each ``a*`` method is the one body and the sync name is ``run_sync`` over it. Every
+    public method raises ``LLMResponseError`` for a provider, network or parse failure,
+    chained from its cause. Each request is counted once on the instance's usage meter
+    (``usage()``, ``reset_usage()``).
     """
 
     # (model, result) of the last successful get_supported_openai_params call.
@@ -255,91 +251,6 @@ class LiteLLMInterface(
             # Broad catch is intentional: wraps any litellm/network/parsing
             # error into LLMResponseError at the system boundary.
             error_msg = f"Response generation failed: {e!s}"
-            logger.error(error_msg)
-            raise LLMResponseError(error_msg) from e
-
-    def generate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> Iterator[str]:
-        """Stream the Pass 2 reply as text chunks.
-
-        Lazy: nothing is sent before the first ``next``; closing the iterator
-        closes the provider stream. Pass 1 is never streamed.
-        """
-        return iterate_sync(self.agenerate_response_stream(request))
-
-    async def agenerate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> AsyncGenerator[str, None]:
-        """The async twin of ``generate_response_stream`` and its one body.
-
-        Closing it (``aclose``) closes the provider stream.
-        """
-        try:
-            messages: list[dict[str, str | None]] = [
-                {"role": "system", "content": request.system_prompt},
-                {"role": "user", "content": request.user_message},
-            ]
-
-            # Build the call params through the shared builder, never a second copy; `stream=True` only adds `"stream": True`.
-            call_params = self._build_call_params(
-                messages,
-                "response_generation",
-                response_format=request.response_format,
-                stream=True,
-                temperature=request.temperature,
-            )
-
-            response = await acall(
-                self, "_send", call_params, call_type="response_generation"
-            )
-
-            accumulated: list[str] = []
-            reasoning_parts: list[str] = []
-            # Inline reasoning in front of the reply is not shown (nor stored in
-            # history), as in `_parse_response_generation_response`.
-            shown = LeadingThinkStripper()
-            async with aclosing(aiterate(response)) as chunks:
-                async for chunk in chunks:
-                    # `getattr(..., None)` is safe here: an absent and a present-but-falsy `choices` both skip the chunk.
-                    choices = getattr(chunk, "choices", None)
-                    if not choices:
-                        continue
-                    delta = getattr(choices[0], "delta", None)
-                    if delta is None:
-                        continue
-                    # Read a Delta through the shared resolver (the field precedence
-                    # of a Message); never hand-roll the `thinking` lookup here.
-                    frag = resolve_reasoning_trace(delta)
-                    if frag:
-                        reasoning_parts.append(frag)
-                    content = getattr(delta, "content", None)
-                    if content is not None:
-                        accumulated.append(content)
-                        for text in shown.feed(content):
-                            yield text
-
-            held = shown.close()
-            if held:
-                yield held
-
-            # A stream whose every delta.content is "" is a FAILURE, never a silent
-            # empty reply. Recover from the reasoning trace ACCUMULATED across all
-            # chunks, never the final delta alone: a provider may stream the
-            # reasoning one fragment per chunk.
-            if not "".join(accumulated):
-                full_trace = "".join(reasoning_parts)
-                recovered = (
-                    self._recover_content_from_trace(full_trace) if full_trace else None
-                )
-                if not recovered:
-                    raise LLMResponseError("LLM returned empty content")
-                yield recovered
-
-        except LLMResponseError:
-            raise
-        except Exception as e:
-            error_msg = f"Streaming response generation failed: {e!s}"
             logger.error(error_msg)
             raise LLMResponseError(error_msg) from e
 
@@ -542,10 +453,9 @@ class LiteLLMInterface(
     async def _asend(self, call_params: dict[str, Any], *, call_type: str) -> Any:
         """Send one built request to the provider: the one provider call.
 
-        Returns the raw provider reply (a stream iterator when streaming); errors
-        propagate unchanged. The request is counted once on the usage meter under
-        the kind of ``call_type`` (``stream`` for a streamed call): a raising one as a
-        call and an error, a streamed one as a call with usage missing.
+        Returns the raw provider reply; errors propagate unchanged. The request is
+        counted once on the usage meter under the kind of ``call_type``: a raising one
+        as a call and an error.
         """
         # One send body, two transports (`completion` in sync mode); never write a second send path or count in a public method.
         kind, meter, token = await self._abegin_send(call_params, call_type)

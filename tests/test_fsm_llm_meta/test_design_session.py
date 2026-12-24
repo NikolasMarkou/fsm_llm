@@ -24,20 +24,18 @@ REQUEST = "a bot that asks a size"
 class CountingLLM(ScriptedMetaLLM):
     """A scripted model that counts every call of any model entry point.
 
-    ``calls`` rises on ``complete``, ``generate_response``, the streaming and extraction
-    methods and every async twin; a test that must make no model call asserts it did not move.
+    ``calls`` rises on ``complete``, ``generate_response``, the extraction methods and
+    every async twin; a test that must make no model call asserts it did not move.
     """
 
     _ENTRY = frozenset(
         {
             "complete",
             "generate_response",
-            "generate_response_stream",
             "extract_field",
             "extract_bulk_data",
             "acomplete",
             "agenerate_response",
-            "agenerate_response_stream",
             "aextract_field",
             "aextract_bulk_data",
         }

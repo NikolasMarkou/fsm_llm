@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING
 
 from fsm_llm.context.layout import (
@@ -64,16 +63,6 @@ class _PipelineSurface(_Services):
             previous_state: str | None,
             conversation_id: str,
         ) -> str | None: ...
-
-        def _stream_response_generation_pass(
-            self,
-            instance: FSMInstance,
-            user_message: str | None,
-            extraction_response: DataExtractionResponse,
-            transition_occurred: bool,
-            previous_state: str | None,
-            conversation_id: str,
-        ) -> AsyncGenerator[str, None]: ...
 
         def apply_arrival(
             self, instance: FSMInstance, conversation_id: str

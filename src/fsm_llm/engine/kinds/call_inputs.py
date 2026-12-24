@@ -119,7 +119,7 @@ class InputSide(str, Enum):
 
 # One filter, three sides, and `side` has no default: one union of refusals would drop the approval-policy inputs an in-process host seeds.
 # Caller context never carries the approval grant or a run output; a forged remote key is dropped and logged, never a 400, and in-process internal keys stay.
-# FRAME side: a caller entry named like the child's result key or declared output is dropped (it would skip the child's call); a host push too, never tool inputs.
+# FRAME side: a caller entry named like the child's result key or declared output is dropped (it would skip the child's call); never tool inputs.
 # A name the callee declares as input AND output is a pass-through and is kept; never extend that to a result key, an internal-prefixed or a secret-looking name.
 # Secrecy is judged by the name, never the value; a `handler_only_keys` name the child does not declare as input is dropped; the caller checks missing inputs after.
 def filter_caller_inputs(
@@ -141,7 +141,7 @@ def filter_caller_inputs(
     - ``IN_PROCESS`` (a host seeding its own agent run): nothing else. Internal-prefixed and
       secret-looking names pass, because the host's approval policy reads them.
     - ``REMOTE`` (a client of ``AgentServer``): also every internal-prefixed name.
-    - ``FRAME`` (a child graph, a host push included; not the inputs of a tool): also an
+    - ``FRAME`` (a child graph; not the inputs of a tool): also an
       internal-prefixed name, a secret-looking NAME, a result key of ``definition`` (the
       callee) and the first dot segment of a dotted one, and, unless named in
       ``declared_inputs``, a name in ``outputs`` or in ``definition.handler_only_keys``.

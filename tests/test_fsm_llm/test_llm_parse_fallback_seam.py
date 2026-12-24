@@ -50,7 +50,6 @@ from tests.test_fsm_llm.support import (
     _classifier,
     _d3_walkers,
     _fake_response,
-    _stream_chunks,
 )
 
 
@@ -503,16 +502,12 @@ class _ReplyProv:
     consumes the next item of ``replies`` (the last one repeats). Records the
     number of non-extraction calls in ``pass2_calls``."""
 
-    def __init__(self, replies, stream_parts=None):
+    def __init__(self, replies):
         self.replies = list(replies)
-        self.stream_parts = stream_parts
         self.pass2_calls = 0
         self._stack = ExitStack()
 
     def _completion(self, **kwargs):
-        rf = kwargs.get("response_format")
-        if kwargs.get("stream"):
-            return iter(_stream_chunks(self.stream_parts or ["x"]))
         system = kwargs["messages"][0]["content"]
         if "Extract the field 'animal'" in system:
             return _fake_response(
@@ -522,7 +517,6 @@ class _ReplyProv:
             )
         if '"extracted_data"' in system:
             return _fake_response(json.dumps({"extracted_data": {}, "confidence": 0.9}))
-        del rf
         self.pass2_calls += 1
         i = min(self.pass2_calls - 1, len(self.replies) - 1)
         return _fake_response(self.replies[i])

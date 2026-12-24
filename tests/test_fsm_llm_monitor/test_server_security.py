@@ -1,7 +1,7 @@
 """
 Server-level regression tests for the 2026-09-28 fsm_llm_monitor audit:
 origin/host checks, API-key gating of sensitive reads and the WebSocket,
-error mapping, request bounds, dashboard config parsing and builder guards.
+error mapping, request bounds and builder guards.
 """
 
 from __future__ import annotations
@@ -238,32 +238,6 @@ class TestRequestBounds:
         assert "x" * 65 not in resp.text
 
 
-class TestDashboardConfig:
-    def test_unwrapped_builder_output_is_applied(self):
-        client = _client()
-        resp = client.post(
-            "/api/dashboard/config",
-            json={
-                "name": "Ops",
-                "panels": {"p1": {"title": "Errors", "metric": "total_errors"}},
-                "alerts": {},
-                "config": {"refresh_interval_seconds": 15, "retention_hours": 2},
-            },
-        )
-        assert resp.status_code == 200
-        cfg = client.get("/api/dashboard/config").json()["config"]
-        assert cfg["name"] == "Ops"
-        assert cfg["refresh_interval_seconds"] == 15
-        assert cfg["panels"][0]["title"] == "Errors"
-
-    def test_malformed_body_is_400(self):
-        client = _client()
-        resp = client.post(
-            "/api/dashboard/config", json={"panels": ["not", "a", "map"]}
-        )
-        assert resp.status_code == 400
-
-
 class TestBuilderGuards:
     def test_busy_session_reports_busy_and_refuses_delete(self):
         client = _client()
@@ -313,85 +287,6 @@ class TestBuilderGuards:
             builder_sessions._builder_store.busy.discard("busy")
             for sid in ("idle", "busy", "fresh"):
                 builder_sessions._builder_store.sessions.pop(sid, None)
-
-
-_GOOD_DASHBOARD = {
-    "name": "Ops",
-    "panels": {"p1": {"title": "Errors", "metric": "total_errors"}},
-    "alerts": {"a1": {"metric": "total_errors", "threshold": 3}},
-    "config": {"refresh_interval_seconds": 15, "retention_hours": 2},
-}
-
-
-class TestDashboardConfigRefusesWhatItWouldDrop:
-    """F8 (monitor audit 2.2): a panel or alert that is not an object, and a
-    body that is the whole ``GET`` answer, are refused with 400 and leave the
-    applied config alone, instead of dropping the item (or the whole config)
-    silently behind a 200."""
-
-    def _applied(self, client):
-        assert (
-            client.post("/api/dashboard/config", json=_GOOD_DASHBOARD).status_code
-            == 200
-        )
-        return client.get("/api/dashboard/config").json()
-
-    def test_posting_the_whole_get_answer_is_400_and_does_not_wipe_the_config(self):
-        client = _client()
-        before = self._applied(client)
-
-        resp = client.post("/api/dashboard/config", json=before)
-
-        assert resp.status_code == 400
-        assert client.get("/api/dashboard/config").json() == before
-
-    def test_the_config_member_of_the_get_answer_is_still_400(self):
-        client = _client()
-        before = self._applied(client)
-
-        for body in (before["config"], {"config": before["config"]}):
-            assert client.post("/api/dashboard/config", json=body).status_code == 400
-        assert client.get("/api/dashboard/config").json() == before
-
-    def test_a_good_body_still_applies_and_replaces(self):
-        client = _client()
-        self._applied(client)
-
-        resp = client.post(
-            "/api/dashboard/config",
-            json={"name": "Two", "panels": {"p9": {"title": "T", "metric": "m"}}},
-        )
-
-        assert resp.status_code == 200
-        cfg = client.get("/api/dashboard/config").json()["config"]
-        assert cfg["name"] == "Two" and [p["panel_id"] for p in cfg["panels"]] == ["p9"]
-
-
-class TestDashboardConfigFalsyNonObjects:
-    """Step 1, G1: ``panels``, ``alerts`` and ``config`` default only when the
-    key is absent or null; ``[]``, ``""``, ``false`` and ``0`` are 400 and the
-    applied dashboard (and its version) stay.
-    """
-
-    def _applied(self, client):
-        assert (
-            client.post("/api/dashboard/config", json=_GOOD_DASHBOARD).status_code
-            == 200
-        )
-        return client.get("/api/dashboard/config").json()
-
-    def test_the_get_answer_of_a_dashboard_with_no_panels_posts_back_as_400(self):
-        client = _client()
-        assert (
-            client.post("/api/dashboard/config", json={"name": "Empty"}).status_code
-            == 200
-        )
-        before = client.get("/api/dashboard/config").json()
-        assert before["config"]["panels"] == []
-
-        for body in (before, before["config"], {"config": before["config"]}):
-            assert client.post("/api/dashboard/config", json=body).status_code == 400
-        assert client.get("/api/dashboard/config").json() == before
 
 
 class _GatedAgent(AgentDouble):

@@ -121,7 +121,7 @@ class TestFailClosedAndNeverBreak:
         assert failing.names() == ["begin", "fail"]
 
 
-class TestStreamingAndRetry:
+class TestTheRetry:
     def test_the_apology_retry_is_its_own_request_pair(self) -> None:
         replies = iter([_reply('{"message": ""}'), _reply("Hello")])
         recorder, llm = _Recorder(), _llm()

@@ -13,11 +13,11 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm import API
 from fsm_llm.runtime import EventLog, EventType, LogWriteError, emit
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
+from tests.test_fsm_llm.support import push_child
 from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play
 
@@ -35,14 +35,10 @@ class TestTheFold:
     def test_a_late_resolve_event_at_frame_zero_after_a_push_keeps_the_child(
         self, log: EventLog
     ):
-        api = API(
-            child.chat_fsm(),
-            llm_interface=ScriptedLLM(default_response="reply"),
-            event_log=log,
-        )
+        api = child.chat_api(ScriptedLLM(default_response="reply"), log)
         cid, _ = api.start_conversation()
         late = api.event_scope(cid)  # bound to frame 0 now
-        api.push_fsm(cid, child.tool_fsm())
+        push_child(api, cid)
         with late:
             emit(EventType.EXECUTABLE_RESOLVE, target="t", mode="frame")
         stack = fold_stack(log.read(cid), log.get_json)

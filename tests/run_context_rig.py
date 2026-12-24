@@ -181,6 +181,7 @@ class HookSpy:
             max_seconds: float | None,
             before_step: Callable[[int], Any] | None,
             *rest: Any,
+            **named: Any,
         ) -> Any:
             entry: dict[str, Any] = {
                 "max_steps": max_steps,
@@ -197,7 +198,9 @@ class HookSpy:
                     return before_step(step)
 
                 hook = recording
-            return original(api, conversation_id, max_steps, max_seconds, hook, *rest)
+            return original(
+                api, conversation_id, max_steps, max_seconds, hook, *rest, **named
+            )
 
         self._patch = mock.patch.object(run_module, "_run_rounds", spied)
         self._patch.start()

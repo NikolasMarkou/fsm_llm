@@ -145,7 +145,7 @@ class TurnGate:
 
     def release(self, ticket: GateTicket | None = None) -> None:
         """Release one hold: the current Context's, or that of *ticket* from any Context and
-        any thread (a stream's ``finally`` may run in an asyncgen finalizer).
+        any thread (a turn's ``finally`` may run where its coroutine is closed).
 
         ``RuntimeError`` when the Context (or the ticket) is not the owner. The LAST release
         hands the gate to the oldest waiter directly, so the releaser cannot retake it first.

@@ -13,16 +13,15 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fsm_llm.core.definitions.executable import (
     Capability,
     ExecutableEnvelope,
     adapter_label,
 )
-from fsm_llm.core.names import NameCollisionError, NameRegistry
+from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.kinds.primitives import check_tools
 from fsm_llm.logging import logger
 
 from .namespaces import (
@@ -47,9 +46,6 @@ from .reading import (
     _version_key,
 )
 from .resolution import ResolutionMixin
-
-if TYPE_CHECKING:  # lazy at run time: the module set a registry import loads is pinned
-    from .primitives import ToolMount
 
 # `MAX_DOCUMENT_BYTES` is defined in `reading` (the file reader needs it) and stays importable here.
 __all__ = [
@@ -116,9 +112,6 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         self._retained: OrderedDict[str, Any] = OrderedDict()
         self._pins: dict[str, int] = {}
         self._called: set[str] = set()
-        # The mounted tool source (one attribute swap, read lock-free like the snapshot; never
-        # under `_lock`): the lazy overlay of `get` and `resolve_primitive`.
-        self._mount: ToolMount | None = None
         # Serializes `load_sources` (a factory runs outside `_lock`); order `_load_lock -> _lock`
         # only, re-entrant so a factory may call `load_sources()` or `reload()` itself.
         self._load_lock = threading.RLock()
@@ -148,15 +141,6 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
     def register(self, executable: Executable) -> Executable:
         """Add a built executable under the same collision rule; returns it."""
         key = (executable.id, executable.version)
-        mount = self._mount
-        if mount is not None and (tool := mount.clash(executable.id)) is not None:
-            raise NameCollisionError(
-                f"cannot add executable {executable.id!r}: the mounted tool {tool!r} "
-                "shares its name (one namespace)",
-                namespace="executables",
-                name=tool,
-                details={"executable": executable.id, "tool": tool},
-            )
         with self._lock:
             candidates = [
                 (e.executable, e.source) for e in self._snapshot.entries.values()
@@ -202,41 +186,6 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         """
         return _as_base(self._snapshot.latest.get(id))
 
-    @property
-    def mounted_tools(self) -> Any:
-        """The tool source mounted by ``mount_tools``, or ``None`` (what a ``call`` state runs a
-        primitive on when the host gave no ``tools=``)."""
-        mount = self._mount
-        return None if mount is None else mount.tools
-
-    def mount_tools(self, tools: Any) -> ToolMount:
-        """Mount a ``ToolRegistry`` as a LAZY OVERLAY and return the mount.
-
-        ``get(id)`` then answers a ``ToolExecutable`` for a tool name the registry does
-        not hold. One source: another registry is a ``ValueError``. A tool name that is
-        also a held executable (or differs only in case) raises ``NameCollisionError``
-        at the mount, at ``register`` and at the next ``get``. ``list`` does not show
-        mounted tools.
-        """
-        source = check_tools(tools)
-        if source is None:
-            raise TypeError("mount_tools needs a ToolRegistry, got None")
-        current = self._mount
-        if current is not None:
-            if current.tools is not source:
-                raise ValueError(
-                    "a tool source is already mounted: one registry, one source"
-                )
-            return current
-        from .primitives import (
-            ToolMount,  # lazy: loads the tool executable on first mount
-        )
-
-        mount = ToolMount(source)
-        mount.verify(self._snapshot.latest)
-        self._mount = mount
-        return mount
-
     # ---- reading ------------------------------------------------------------------------
 
     def get(self, id: str, version: str | None = None) -> Executable:
@@ -247,12 +196,6 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
             if version is None
             else getattr(snapshot.entries.get((id, version)), "executable", None)
         )
-        if (
-            self._mount is not None
-        ):  # the overlay: one lookup rule, collision redone here
-            tool = self._mount.overlay(id, version, found, snapshot.latest)
-            if tool is not None:
-                return tool  # type: ignore[return-value]
         if found is None:
             raise ExecutableNotFoundError(
                 f"no executable {id!r}"

@@ -122,7 +122,7 @@ def declared_returns(
     answer_key: str | None = None,
 ) -> dict[str, Any] | None:
     """The values *returns* (``{parent_key: child_key}``) give the parent, or ``None`` when
-    one is missing: every entry is required. The one rule of a ``call`` state and a host pop."""
+    one is missing: every entry is required."""
     merged: dict[str, Any] = {}
     for parent_key, child_key in returns.items():
         # The target's declared answer key wins over a child key that happens to be named `answer` (else a child's own `answer` replaces a strategy's solution).

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from litellm.types.utils import Choices, Message, ModelResponse
@@ -89,7 +89,7 @@ class TestOneCallOneCount:
         assert llm.usage().by_kind["generate"].calls == 2
 
 
-class TestErrorsAndStreams:
+class TestErrors:
     def test_a_raising_call_counts_as_a_call_and_an_error(self):
         llm = LiteLLMInterface(model="gpt-4o")
 
@@ -109,48 +109,6 @@ class TestErrorsAndStreams:
             "total_tokens": 0,
         }
         assert usage.by_kind["complete"].errors == 1
-
-    def test_a_stream_counts_as_a_call_with_usage_missing(self):
-        chunk = MagicMock()
-        chunk.choices = [MagicMock()]
-        chunk.choices[0].delta.content = "Hi"
-        chunk.choices[0].delta.reasoning_content = None
-        llm = LiteLLMInterface(model="gpt-4o")
-        request = ResponseGenerationRequest(system_prompt="Greet.", user_message="hi")
-
-        class _Stream:
-            """A stream wrapper that exposes a ``usage`` attribute: the send
-            path must not read it (no stream carries usage before it is
-            consumed)."""
-
-            usage = _usage(9, 9)
-
-            def __iter__(self) -> Any:
-                return iter([chunk])
-
-        assert _run(
-            llm,
-            lambda **kw: _Stream(),
-            lambda llm: list(llm.generate_response_stream(request)),
-        ) == ["Hi"]
-        usage = llm.usage()
-        assert list(usage.by_kind) == ["stream"]
-        assert usage.calls == 1
-        assert usage.usage_missing == 1
-        assert usage.errors == 0
-        assert usage.total_tokens == 0
-
-    def test_a_stream_that_fails_to_start_is_an_error(self):
-        llm = LiteLLMInterface(model="gpt-4o")
-        request = ResponseGenerationRequest(system_prompt="Greet.", user_message="hi")
-
-        def provider(**kwargs: Any) -> Any:
-            raise TimeoutError("slow")
-
-        with pytest.raises(LLMResponseError):
-            _run(llm, provider, lambda llm: list(llm.generate_response_stream(request)))
-        stream = llm.usage().by_kind["stream"]
-        assert (stream.calls, stream.errors, stream.usage_missing) == (1, 1, 0)
 
 
 class TestUsageShapes:

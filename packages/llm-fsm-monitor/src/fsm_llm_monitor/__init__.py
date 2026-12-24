@@ -50,9 +50,6 @@ from .constants import (
 from .definitions import (
     ActivityItem,
     ConversationSnapshot,
-    DashboardAlert,
-    DashboardConfig,
-    DashboardPanel,
     EndConversationRequest,
     FSMSnapshot,
     InstanceInfo,
@@ -110,9 +107,6 @@ __all__ = [
     "EndConversationRequest",
     "StubToolConfig",
     "LaunchAgentRequest",
-    "DashboardConfig",
-    "DashboardPanel",
-    "DashboardAlert",
     "model_to_dict",
     # Constants
     "DEFAULT_REFRESH_INTERVAL",

@@ -1,9 +1,4 @@
-"""Core paths exercised from the agents suite: partial streams, restore seed.
-
-These classes test core code (``API.converse_stream``, ``FSMManager.seed_restored_conversation``), not
-agents code. They stay in this suite because a move to the core suite would change their pinned
-(suite, class::test) ids; relocating them is a separate, deliberate step.
-"""
+"""The restore seed (``FSMManager.seed_restored_conversation``), exercised from the agents suite."""
 
 from __future__ import annotations
 

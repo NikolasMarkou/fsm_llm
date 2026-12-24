@@ -2,20 +2,14 @@
 fsm_llm.API class
   def __init__(self, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], llm_interface: LLMInterface | None = None, model: str | None = None, api_key: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None, approver: Any = None, event_log: EventLog | str | os.PathLike[str] | None = None, max_steps: int | None = None, max_seconds: float | None = None, context: Any = None, **llm_kwargs)
   def aadvance(self, conversation_id: str) -> AdvanceResult
-  def aadvance_stream(self, conversation_id: str) -> AsyncGenerator[str, None]
   def aconverse(self, user_message: str, conversation_id: str) -> str
-  def aconverse_stream(self, user_message: str, conversation_id: str) -> AsyncGenerator[str, None]
   def advance(self, conversation_id: str) -> AdvanceResult
-  def advance_stream(self, conversation_id: str) -> Iterator[str]
   def anotify(self, conversation_id: str, notice: str, payload: Any = None, *, correlation: str | int | None = None, source: MessageSource | str = MessageSource.USER) -> None
-  def apush_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], *, inputs: list[str] | dict[str, Any] | str | None = None, max_steps: int | None = None, max_seconds: float | None = None) -> str
   def arun_until_terminal(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], Awaitable[None] | None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3, stop_at_conversation: bool = False) -> tuple[AdvanceResult, ...]
-  def arun_until_terminal_stream(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], Awaitable[None] | None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3, stop_at_conversation: bool = False) -> AsyncGenerator[str, None]
   def astart_conversation(self, initial_context: dict[str, Any] | None = None, *, max_steps: int | None = None, max_seconds: float | None = None, _suppress_start: bool = False, _conversation_id: str | None = None) -> tuple[str, str]
   def cleanup_stale_conversations(self, max_idle_seconds: float = 3600.0) -> list[str]
   def close(self) -> None
   def converse(self, user_message: str, conversation_id: str) -> str
-  def converse_stream(self, user_message: str, conversation_id: str) -> Iterator[str]
   def detach(self, conversation_id: str) -> None
   def end_conversation(self, conversation_id: str) -> None
   property event_log
@@ -33,12 +27,9 @@ fsm_llm.API class
   def has_conversation_ended(self, conversation_id: str) -> bool
   def list_active_conversations(self) -> list[str]
   def notify(self, conversation_id: str, notice: str, payload: Any = None, *, correlation: str | int | None = None, source: MessageSource | str = MessageSource.USER) -> None
-  def pop_fsm(self, conversation_id: str, *, returns: dict[str, str] | None = None) -> str
   classmethod def process_fsm_definition(cls, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str]) -> tuple[FSMDefinition, str]
-  def push_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], *, inputs: list[str] | dict[str, Any] | str | None = None, max_steps: int | None = None, max_seconds: float | None = None) -> str
   def resume(self, conversation_id: str) -> tuple[str, SessionProjection]
   def run_until_terminal(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3, stop_at_conversation: bool = False) -> tuple[AdvanceResult, ...]
-  def run_until_terminal_stream(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3, stop_at_conversation: bool = False) -> Iterator[str]
   def start_conversation(self, initial_context: dict[str, Any] | None = None, *, max_steps: int | None = None, max_seconds: float | None = None, _suppress_start: bool = False, _conversation_id: str | None = None) -> tuple[str, str]
   def update_context(self, conversation_id: str, context_update: dict[str, Any]) -> None
 fsm_llm.AdvanceResult class(BaseModel)
@@ -193,11 +184,8 @@ fsm_llm.FSMInstance class(BaseModel)
 fsm_llm.FSMManager class
   def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None, response_generation_prompt_builder: ResponseGenerationPromptBuilder | None = None, field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None)
   def aadvance(self, conversation_id: str, log: Any = None) -> AdvanceResult
-  def aadvance_stream(self, conversation_id: str, log: Any = None) -> AsyncGenerator[str, None]
   def advance(self, conversation_id: str, log: Any = None) -> AdvanceResult
-  def advance_stream(self, conversation_id: str, log: Any = None) -> Iterator[str]
   def aprocess_message(self, conversation_id: str, message: str, log: Any = None) -> str
-  def aprocess_message_stream(self, conversation_id: str, message: str, log: Any = None) -> AsyncGenerator[str, None]
   def astart_conversation(self, fsm_id: str, initial_context: dict[str, Any] | None = None, *, suppress_start: bool = False, conversation_id: str | None = None, nested: bool = False, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, str]
   def copy_raw_context_data(self, conversation_id: str) -> dict[str, Any] | None
   def detach_conversations(self, conversation_ids: Sequence[str]) -> None
@@ -213,7 +201,6 @@ fsm_llm.FSMManager class
   def has_instance(self, conversation_id: str) -> bool
   def peek_turn(self, conversation_id: str) -> tuple[str, bool] | None
   def process_message(self, conversation_id: str, message: str, log: Any = None) -> str
-  def process_message_stream(self, conversation_id: str, message: str, log: Any = None) -> Iterator[str]
   def resolve_state_definition(self, instance: FSMInstance, conversation_id: str | None = None) -> State
   def seed_restored_conversation(self, conversation_id: str, *, summary: str | None, history: list[dict[str, str]], provenance: dict[str, Any] | None, working_memory: Any, internal_context: Mapping[str, Any] | None = None) -> None
   def set_conversation_state(self, conversation_id: str, state_name: str) -> None
@@ -280,12 +267,10 @@ fsm_llm.LLMInterface class(ABC)
   def aextract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def aextract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def agenerate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def agenerate_response_stream(self, request: ResponseGenerationRequest) -> AsyncGenerator[str, None]
   def complete(self, request: CompletionRequest) -> CompletionResponse
   def extract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def generate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def generate_response_stream(self, request: ResponseGenerationRequest) -> Iterator[str]
 fsm_llm.LLMResponseError class(FSMError)
 fsm_llm.LLMStateConfig class(BaseModel)
   field tools: list[dict[str, Any]] | None = None
@@ -321,12 +306,10 @@ fsm_llm.LiteLLMInterface class(LLMInterface)
   def aextract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def aextract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def agenerate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def agenerate_response_stream(self, request: ResponseGenerationRequest) -> AsyncGenerator[str, None]
   def complete(self, request: CompletionRequest) -> CompletionResponse
   def extract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def generate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def generate_response_stream(self, request: ResponseGenerationRequest) -> Iterator[str]
   def reset_usage(self) -> LLMUsage
   def usage(self) -> LLMUsage
 fsm_llm.MissingExecutorError class(FSMError, ValueError)
@@ -342,7 +325,7 @@ fsm_llm.MultiClassificationResult class(BaseModel)
   field intents: list[IntentScore] required
   property primary
 fsm_llm.ResponseGenerationPromptBuilder class(BasePromptBuilder)
-  def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', plain_text_response: bool = False, context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False, nested_frame: bool = False, role: Role | None = None) -> str
+  def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False, nested_frame: bool = False, role: Role | None = None) -> str
 fsm_llm.ResponseGenerationRequest class(BaseModel)
   field system_prompt: str required
   field user_message: str | None required
@@ -633,13 +616,10 @@ fsm_llm.engine.executables.ExecutableRegistry class
   def get_by_template(self, template_identity: str) -> Executable
   def list(self, kind: str | None = None, capability: Capability | str | None = None, launchable: bool | None = None) -> builtins.list[Executable]
   def load_sources(self) -> ReloadReport
-  def mount_tools(self, tools: Any) -> ToolMount
-  property mounted_tools
   def non_frame_kind(self, target_id: str) -> str | None
   def pin(self, executable: Executable) -> None
   def register(self, executable: Executable) -> Executable
   def reload(self) -> ReloadReport
-  def resolve_primitive(self, target_id: str, *, conversation_id: str | None = None) -> ResolvedPrimitive | None
   def resolve_target(self, target_id: str, *, conversation_id: str | None = None) -> ResolvedTarget | None
   def source_of(self, id: str) -> str | None
   def unpin(self, executable: Executable) -> None
@@ -1229,7 +1209,6 @@ fsm_llm.testing.MockLLM2Interface class(LLMInterface)
   def aextract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def aextract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def agenerate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def agenerate_response_stream(self, request: ResponseGenerationRequest) -> AsyncGenerator[str, None]
   def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def generate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
 fsm_llm.testing.PathRecorder class
@@ -1243,26 +1222,23 @@ fsm_llm.testing.PromptGroundedLLM class(LLMInterface)
   def aextract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def aextract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def agenerate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def agenerate_response_stream(self, request: ResponseGenerationRequest) -> AsyncGenerator[str, None]
   def calls(self, kind: str) -> list
   def complete(self, request: CompletionRequest) -> CompletionResponse
   def extract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def generate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
 fsm_llm.testing.ScriptedLLM class(LLMInterface)
-  def __init__(self, replies: Iterable[ScriptedReply] = (), *, extraction_data: dict[str, object] | None = None, responses: dict[str, str] | None = None, default_response: str | None = None, stream_chunks: Iterable[str] = (), model: str | None = None) -> None
+  def __init__(self, replies: Iterable[ScriptedReply] = (), *, extraction_data: dict[str, object] | None = None, responses: dict[str, str] | None = None, default_response: str | None = None, model: str | None = None) -> None
   def acomplete(self, request: CompletionRequest) -> CompletionResponse
   def aextract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def aextract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def agenerate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def agenerate_response_stream(self, request: ResponseGenerationRequest) -> AsyncGenerator[str, None]
   def assert_exhausted(self) -> None
   def calls(self, method_name: str) -> list
   def complete(self, request: CompletionRequest) -> CompletionResponse
   def extract_bulk_data(self, request: BulkExtractionRequest) -> DataExtractionResponse
   def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse
   def generate_response(self, request: ResponseGenerationRequest) -> ResponseGenerationResponse
-  def generate_response_stream(self, request: ResponseGenerationRequest) -> Iterator[str]
   def reset_usage(self) -> LLMUsage
   def usage(self) -> LLMUsage
 fsm_llm.testing.ScriptedUser class
@@ -1469,25 +1445,6 @@ fsm_llm_monitor.DEFAULT_LOG_LEVEL = 'INFO'
 fsm_llm_monitor.DEFAULT_MAX_EVENTS = 1000
 fsm_llm_monitor.DEFAULT_MAX_LOG_LINES = 5000
 fsm_llm_monitor.DEFAULT_REFRESH_INTERVAL = 1.0
-fsm_llm_monitor.DashboardAlert class(BaseModel)
-  field alert_id: str required
-  field metric: str = ''
-  field condition: str = '>'
-  field threshold: float = 0.0
-  field description: str = ''
-fsm_llm_monitor.DashboardConfig class(BaseModel)
-  field name: str = ''
-  field description: str = ''
-  field panels: list[DashboardPanel] = factory
-  field alerts: list[DashboardAlert] = factory
-  field refresh_interval_seconds: int = 30
-  field retention_hours: int = 24
-fsm_llm_monitor.DashboardPanel class(BaseModel)
-  field panel_id: str required
-  field title: str required
-  field panel_type: str = 'metric'
-  field metric: str = ''
-  field description: str = ''
 fsm_llm_monitor.EVENT_AGENT_CANCELLED = 'agent_cancelled'
 fsm_llm_monitor.EVENT_AGENT_COMPLETED = 'agent_completed'
 fsm_llm_monitor.EVENT_AGENT_FAILED = 'agent_failed'
@@ -1562,8 +1519,6 @@ fsm_llm_monitor.InstanceManager class
   def close(self) -> None
   property closed
   property config
-  property dashboard_config
-  property dashboard_config_version
   def end_conversation(self, instance_id: str, conversation_id: str) -> None
   def end_instance(self, instance_id: str) -> None
   property event_log

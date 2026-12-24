@@ -183,19 +183,6 @@ class TestTheRunLoopSuspends:
         assert approver.asks == 3 and h.CALLS == [("mail", "why")]
         assert results[-1].ended and results[-1].state_after == "done"
 
-    async def test_a_stream_just_ends_and_get_suspension_names_why(self):
-        approver = _Answers()
-        api, cid, _frame, _ = await h._api(approver=approver.approver.hitl)
-        chunks = [
-            chunk
-            async for chunk in api.arun_until_terminal_stream(
-                cid, max_steps=3, dwell_steps=None
-            )
-        ]
-        assert chunks == [] and h.CALLS == []
-        assert api.get_suspension(cid) is PENDING
-        assert not api.has_conversation_ended(cid)
-
     def test_the_sync_names_suspend_with_no_event_loop(self):
         import asyncio
 

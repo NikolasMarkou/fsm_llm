@@ -21,11 +21,9 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.constants import has_internal_prefix
-from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.engine.api.primitive_approval import ApprovalGrant, call_digest
 from fsm_llm.engine.context import CancelToken, RunContext
-from fsm_llm.engine.executables.registry import ExecutableRegistry
 from fsm_llm.engine.kinds.primitives import check_approver
 from fsm_llm.policy import ApprovalDeniedError, ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog
@@ -854,22 +852,6 @@ class TestAModelWritesNoApproval:
 
         source = Path(policy_module.__file__).read_text(encoding="utf-8")
         assert "call-state" in source
-
-    async def test_the_direct_executable_path_refuses_a_flagged_tool_even_with_an_approver(
-        self,
-    ):
-        approver = _Approver(True)
-        registry = ExecutableRegistry()
-        registry.mount_tools(_tools())
-        result = await registry.get("mail").arun({"topic": "why"})
-        assert (result.status, result.reason) == (
-            Status.FAILED,
-            Reason.APPROVAL_REQUIRED,
-        )
-        # a context (and an approver beside it) grants nothing on this path either
-        result = await registry.get("mail").arun({"topic": "why"}, context=RunContext())
-        assert result.reason is Reason.APPROVAL_REQUIRED
-        assert CALLS == [] and approver.asks == []
 
     async def test_the_approval_error_of_a_policy_without_a_callback_is_the_documented_one(
         self,

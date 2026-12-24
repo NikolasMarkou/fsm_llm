@@ -33,17 +33,13 @@ class Out(BaseModel):
 
 
 class _JsonAnswer(runs.ScriptedModel):
-    """A scripted model whose reply (and stream) is the JSON of ``Out``: the answer is parseable."""
+    """A scripted model whose reply is the JSON of ``Out``: the answer is parseable."""
 
     def generate_response(self, request: Any) -> Any:
         response = super().generate_response(request)
         return response.model_copy(
             update={"message": json.dumps({"value": "from-answer"})}
         )
-
-    def generate_response_stream(self, request: Any) -> Any:
-        self._note("generate_response", request)
-        yield json.dumps({"value": "from-answer"})
 
 
 @contextmanager
@@ -480,9 +476,6 @@ class TestStopReasons:
             def generate_response(self, request: Any) -> Any:
                 response = super().generate_response(request)
                 return response.model_copy(update={"truncated": True})
-
-            def generate_response_stream(self, request: Any) -> Any:
-                yield from super().generate_response_stream(request)
 
         cell, (graph, _) = _pair("react", schema=Out, model=lambda: Cutting("search"))
         assert graph.detail["stop_reason"] == StopReason.TRUNCATED

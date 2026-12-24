@@ -1,17 +1,17 @@
 """The turn path of ``FSMManager`` (``TurnsMixin``): the turn guard, the locked turn (an
-``async def`` body, the sync names drive it through ``run_sync``), the lazy locked stream and
-the error arms. ``conv_lock`` is only ever taken non-blocking here.
+``async def`` body, the sync names drive it through ``run_sync``) and the error arms.
+``conv_lock`` is only ever taken non-blocking here.
 """
 
 from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
-from contextlib import aclosing, contextmanager
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from fsm_llm.aio import iterate_sync, run_sync
+from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import (
     AdvanceResult,
     FSMError,
@@ -50,9 +50,8 @@ def _claim_turn(
 ) -> tuple[TurnGate, GateTicket | None]:
     """Claim ``conversation_id`` for one turn under ``manager._lock``; return ``(conv_lock, ticket)``.
 
-    The one claim of a turn and of a stream's first step. ``_lock`` is held for the claim
-    only. The ticket goes to ``_release_turn``, so the release does not depend on the
-    Context it runs in. A turn the lifetime budget refuses leaves nothing claimed and
+    ``_lock`` is held for the claim only. The ticket goes to ``_release_turn``, so the
+    release does not depend on the Context it runs in. A turn the lifetime budget refuses leaves nothing claimed and
     writes one ``decision`` event outside every manager lock.
     """
     try:
@@ -81,7 +80,7 @@ def _release_turn(
 def _turn_arms(
     manager: TurnsMixin, conversation_id: str, message: str | None, log: Any
 ) -> Iterator[FSMInstance]:
-    """The terminal check, the user message and the error arms of one locked turn or stream.
+    """The terminal check, the user message and the error arms of one locked turn.
 
     The caller holds ``conv_lock`` and runs its pipeline entry in the block. A terminal state
     raises ``FSMError`` before anything is added. ``message`` is added as the user exchange
@@ -108,7 +107,7 @@ def _turn_arms(
         GeneratorExit,
         asyncio.CancelledError,
     ):
-        # Stay before `except Exception` and re-raise bare (never wrap in FSMError); the pop removes a trailing user message only, a kept partial reply stays.
+        # Stay before `except Exception` and re-raise bare (never wrap in FSMError); the pop removes a trailing user message only.
         manager._rollback_user_message(instance, message, log)
         raise
     except Exception as e:
@@ -118,8 +117,7 @@ def _turn_arms(
 
 
 class TurnsMixin:
-    """The turn path of ``FSMManager``: claim the conversation, run one turn or streamed turn,
-    release it."""
+    """The turn path of ``FSMManager``: claim the conversation, run one turn, release it."""
 
     if TYPE_CHECKING:
         # Provided by ``FSMManager`` (declared for mypy only).
@@ -247,102 +245,6 @@ class TurnsMixin:
                     await aend_turn(turn, error)
             finally:
                 _release_turn(self, conversation_id, conv_lock, ticket)
-
-    @with_conversation_context
-    def process_message_stream(
-        self, conversation_id: str, message: str, log: Any = None
-    ) -> Iterator[str]:
-        """Process a user message, streaming the Pass 2 response.
-
-        Pass 1 (extraction and transitions) runs fully, then Pass 2 yields reply chunks
-        as they arrive. Raises ``FSMError`` at CALL time for an unknown conversation;
-        the returned lazy iterator claims the conversation at its first ``next()`` and
-        raises there for a turn already in flight, a terminal state or a failed turn.
-        """
-        return iterate_sync(
-            self.aprocess_message_stream(conversation_id, message, log=log)
-        )
-
-    @with_conversation_context
-    def aprocess_message_stream(
-        self, conversation_id: str, message: str, log: Any = None
-    ) -> AsyncGenerator[str, None]:
-        """The async twin of ``process_message_stream``: the same eager existence check,
-        a lazy async generator, the claim at its first step."""
-        return self._open_locked_stream(
-            conversation_id,
-            message,
-            log,
-            lambda instance: self._pipeline.aprocess_stream(
-                instance, message, conversation_id
-            ),
-        )
-
-    @with_conversation_context
-    def advance_stream(self, conversation_id: str, log: Any = None) -> Iterator[str]:
-        """Run one turn of the current state with no user message, streaming
-        the Pass 2 reply.
-
-        The same locked stream turn as ``process_message_stream`` (it raises the same
-        way). A silent state yields no chunk.
-        """
-        return iterate_sync(self.aadvance_stream(conversation_id, log=log))
-
-    @with_conversation_context
-    def aadvance_stream(
-        self, conversation_id: str, log: Any = None
-    ) -> AsyncGenerator[str, None]:
-        """The async twin of ``advance_stream`` (see ``aprocess_message_stream``)."""
-        return self._open_locked_stream(
-            conversation_id,
-            None,
-            log,
-            lambda instance: self._pipeline.aadvance_stream(instance, conversation_id),
-        )
-
-    def _open_locked_stream(
-        self,
-        conversation_id: str,
-        message: str | None,
-        log: Any,
-        run: Callable[[FSMInstance], AsyncGenerator[str, None]],
-    ) -> AsyncGenerator[str, None]:
-        """Validate the conversation now, return the lazy locked stream turn (an async generator).
-
-        Raises ``FSMError`` at CALL time for an unknown conversation. The generator claims
-        the turn guard and ``conv_lock`` at its first step and releases both when it
-        finishes, fails or is closed. A never-iterated generator holds nothing.
-        """
-        # One locked stream turn for a message turn and a message-free step; never copy the closure below for the no-message case.
-        with self._lock:
-            if conversation_id not in self.instances:
-                raise FSMError(f"Conversation {conversation_id} not found")
-
-        # The prologue above never touches `conv_lock`: it is taken inside this nested closure so an abandoned generator leaks no lock; never a `self.`-attribute generator.
-        async def _stream() -> AsyncGenerator[str, None]:
-            # The claim repeats the existence check under ``self._lock``, so a
-            # conversation that vanished between the call and the first step is caught.
-            conv_lock, ticket = _claim_turn(self, conversation_id)
-            # The event log's turn boundary, as in `_run_locked_turn` (see the comment there).
-            turn = None
-            error: type[BaseException] | None = None
-            try:
-                turn = open_turn(self, conversation_id, message)
-                await abegin_turn(turn)
-                with _turn_arms(self, conversation_id, message, log) as instance:
-                    async with aclosing(run(instance)) as chunks:
-                        async for chunk in chunks:
-                            yield chunk
-            except BaseException as exc:
-                error = type(exc)
-                raise
-            finally:
-                try:
-                    await aend_turn(turn, error)
-                finally:
-                    _release_turn(self, conversation_id, conv_lock, ticket)
-
-        return _stream()
 
     async def _process_message_locked(
         self,

@@ -38,6 +38,7 @@ from fsm_llm.tools import (
 from fsm_llm.tools.constants import Defaults, ErrorMessages
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import event_log_child as child
+from tests.test_fsm_llm.support import push_child
 from tests.test_fsm_llm_agents.test_hitl_security import (
     _config,
     _ForgingLLM,
@@ -579,11 +580,11 @@ class TestTheFoldNeverMovesOnAToolResult:
         self, log: EventLog
     ):
         llm = child.stack_llm([])
-        api = API(child.chat_fsm(), llm_interface=llm, event_log=log)
+        api = child.chat_api(llm, log)
         cid, _ = api.start_conversation()
         api.converse("Ann", cid)
         log.tool_begin(cid, name="slow", call_id="late", arguments={}, frame=0)
-        api.push_fsm(cid, child.tool_fsm())
+        push_child(api, cid)
         stack = fold_stack(log.read(cid), log.get_json)
         assert stack is not None and len(stack.frames) == 1
         # the straggler thread of the frame-0 tool returns after the push

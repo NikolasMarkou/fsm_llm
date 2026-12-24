@@ -8,21 +8,15 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import InstantiationError
-from fsm_llm.engine.kinds.targets import ResolvedPrimitive, ResolvedTarget
+from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.logging import logger
 
 from .protocol import Executable, ExecutableNotFoundError
 
-if TYPE_CHECKING:  # lazy at run time: the module set a registry import loads is pinned
-    from .primitives import ToolMount
-
 __all__ = ["ResolutionMixin"]
 
-#: The code-backed kinds a ``call`` names and refuses (``non_frame_kind``).
+#: The code-backed kinds a ``call`` names and refuses: never a frame, their code would not run.
 _REFUSED_CALL_KINDS = ("pattern",)
-#: The kinds that are never a frame: their code and per-run objects would not run. A
-#: mounted tool (``primitive``) has no body at all: it is applied in place.
-_NEVER_A_FRAME_KINDS = ("pattern", "primitive")
 
 
 def _program_target(
@@ -53,7 +47,6 @@ class ResolutionMixin:
     if TYPE_CHECKING:
         # Provided by ``ExecutableRegistry`` (declared for mypy only).
         _lock: threading.Lock
-        _mount: ToolMount | None
         _snapshot: Any
 
         def get(self, id: str, version: str | None = None) -> Executable: ...
@@ -81,7 +74,7 @@ class ResolutionMixin:
         program = getattr(executable, "frame_program", None)
         if program is not None:
             return _program_target(target_id, executable, program)
-        if getattr(executable, "kind", None) in _NEVER_A_FRAME_KINDS:
+        if getattr(executable, "kind", None) in _REFUSED_CALL_KINDS:
             return None
         try:
             instance = executable.instantiate()
@@ -123,16 +116,3 @@ class ResolutionMixin:
         except ExecutableNotFoundError:
             return None
         return kind if kind in _REFUSED_CALL_KINDS else None
-
-    def resolve_primitive(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> ResolvedPrimitive | None:
-        """The mounted tool *target_id* names, or ``None`` (``NameCollisionError`` when
-        the name is also an executable of the registry, or differs from one only in
-        case)."""
-        mount = self._mount
-        if mount is None:
-            return None
-        latest = self._snapshot.latest
-        tool = mount.overlay(target_id, None, latest.get(target_id), latest)
-        return None if tool is None else tool.resolved()

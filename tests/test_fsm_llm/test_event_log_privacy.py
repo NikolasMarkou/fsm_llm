@@ -45,9 +45,14 @@ from tests.test_fsm_llm.event_log_support import (
     tree_bytes,
     tree_files,
 )
-from tests.test_fsm_llm.support import _c_log_capture
+from tests.test_fsm_llm.support import (
+    _c_log_capture,
+    pop_frame,
+    push_frame,
+)
 from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play as _call_play
+from tests.test_fsm_llm.test_event_log_engine import _FSM_PARTIAL
 from tests.test_fsm_llm.test_event_log_extraction import _llm as extraction_llm
 from tests.test_fsm_llm.test_event_log_extraction import _turn as extraction_turn
 from tests.test_fsm_llm.test_event_log_producers import (
@@ -288,16 +293,24 @@ class TestAShapeLog:
         self, tmp_path: Path
     ):
         with _shape(tmp_path) as log:
-            llm = ScriptedLLM(responses={"chat": "ok"})
-            api = _chat_api(log, llm)
+            llm = ScriptedLLM(
+                extraction_data={"name": "Bo"}, responses={"chat": "ok", "done": "bye"}
+            )
+            api = API(
+                copy.deepcopy(_FSM_PARTIAL),
+                llm_interface=llm,
+                event_log=log,
+            )
             cid, _ = api.start_conversation()
-            llm.responses.clear()  # the next Pass 2 is an unscripted call
+            del llm.responses["done"]  # the next Pass 2 is an unscripted call
             with pytest.raises(FSMError):
                 api.converse("hi", cid)
-            llm.responses["chat"] = "ok"
-            stream = api.converse_stream("again", cid)
-            next(stream)
-            stream.close()
+            llm.responses["done"] = "bye"
+            arrival = patch.object(
+                api.fsm_manager._pipeline, "apply_arrival", side_effect=RuntimeError
+            )
+            with arrival, pytest.raises(FSMError):
+                api.converse("again", cid)  # Pass 1 keeps the name it extracted
             api.converse("last", cid)
             outcomes = [e["outcome"] for e in _events(log, cid, "turn/end")]
         assert outcomes == ["rolled_back", "abandoned", "committed"]
@@ -306,9 +319,9 @@ class TestAShapeLog:
         with _shape(tmp_path) as log, _c_log_capture() as messages:
             api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
             cid, _ = api.start_conversation({"k": "TOPSECRET"})
-            api.push_fsm(cid, copy.deepcopy(_CHILD), inputs=["k"])
+            push_frame(api, cid, _CHILD, handed={"k": "TOPSECRET"})
             child = api.get_sub_conversation_id(cid)
-            api.pop_fsm(cid, returns={"result": "k"})
+            pop_frame(api, cid, {"result": "TOPSECRET"})
             push, pop = _events(log, cid, "stack/push", "stack/pop")
         # no producer even tried a blob: a refused put would be a swallowed WARNING
         assert [m for m in messages if "event log" in m] == []

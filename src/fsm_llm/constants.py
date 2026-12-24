@@ -63,11 +63,9 @@ RESERVED_LLM_CALL_KWARGS = frozenset(
 RESERVED_EMBEDDING_CALL_KWARGS = RESERVED_LLM_CALL_KWARGS | {"input"}
 
 # Usage-counter kinds (``LLMUsage.by_kind`` keys), one per call path of
-# ``LiteLLMInterface``: a streamed call is ``stream``; any other call takes the
-# ``usage_kind`` of its call type's profile (``fsm_llm.llm.call_types``), and a
-# call type with no profile (a ``complete`` request of the caller's own type)
-# is ``complete``.
-USAGE_KIND_STREAM = "stream"
+# ``LiteLLMInterface``: a call takes the ``usage_kind`` of its call type's profile
+# (``fsm_llm.llm.call_types``), and a call type with no profile (a ``complete`` request
+# of the caller's own type) is ``complete``.
 USAGE_KIND_COMPLETE = "complete"
 # The one kind of ``LiteLLMEmbedder``: an embedding request (any batch size).
 USAGE_KIND_EMBED = "embed"
@@ -250,7 +248,7 @@ RESERVED_PUBLIC_CONTEXT_KEYS: frozenset[str] = frozenset({CONTEXT_KEY_VISITS})
 METADATA_KEY_CLASSIFICATION_RESULTS = "classification_results"
 METADATA_KEY_TRANSITION_CLASSIFICATION = "transition_classification"
 
-# `context.metadata` key of a conversation that is a PUSHED frame (a `push_fsm` child, a `call` or
+# `context.metadata` key of a conversation that is a PUSHED frame (a `call` or
 # `synthesize` child, a frame rebuilt by `fork` or `resume`): its terminal reply is not the last one
 # of the conversation, because the parent goes on after the pop.
 METADATA_KEY_NESTED_FRAME = "nested_frame"
@@ -265,7 +263,7 @@ CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT = "_output_response_format"
 
 # Context key holding a conversation's Pass-2 sampling temperature (a number
 # in [0, 2], not a bool); every response-generation request of the
-# conversation (sync, stream, greeting) carries it as
+# conversation (a turn, the greeting) carries it as
 # `ResponseGenerationRequest.temperature`, so it applies through any interface,
 # an injected one included. Absent or None: the interface's own temperature.
 # Internal-prefixed: never extracted, never in a prompt or `get_data`.

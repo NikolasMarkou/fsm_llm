@@ -22,7 +22,6 @@ from ..collector import EventCollector
 from ..constants import MAX_RETIRED_ROLE_CATALOGS
 from ..definitions import (
     ConversationSnapshot,
-    DashboardConfig,
     InstanceInfo,
     MetricSnapshot,
     MonitorConfig,
@@ -109,28 +108,6 @@ class InstanceManager(
             False  # True: `attach_executables` gave it, never dropped
         )
         self._agent_rows: list[dict[str, Any]] | None = None
-
-        # Custom dashboard configuration from MonitorBuilder
-        self._dashboard_config: DashboardConfig | None = None
-        self._dashboard_config_version: int = 0
-
-    @property
-    def dashboard_config(self) -> DashboardConfig | None:
-        """Get the active custom dashboard config, if any."""
-        return self._dashboard_config
-
-    @dashboard_config.setter
-    def dashboard_config(self, config: DashboardConfig | None) -> None:
-        # version is a read-modify-write compound op; lock so concurrent setters do not lose an increment.
-        with self._lock:
-            self._dashboard_config = config
-            self._dashboard_config_version += 1
-
-    @property
-    def dashboard_config_version(self) -> int:
-        """Monotonic counter incremented on every dashboard config change."""
-        with self._lock:
-            return self._dashboard_config_version
 
     def _setup_loguru_sink(self, level: str | None = None) -> int:
         """Register a loguru sink that feeds the global collector at ``level``
@@ -434,8 +411,6 @@ class InstanceManager(
             okf=self.okf_root,
             skills=self.skills_root,
         )
-        if self.dashboard_config is not None:
-            fresh.dashboard_config = self.dashboard_config
         return fresh
 
     def _new_collector(self) -> EventCollector:

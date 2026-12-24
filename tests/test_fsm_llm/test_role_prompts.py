@@ -10,6 +10,7 @@ from fsm_llm.core.definitions import FSMDefinition, FSMInstance
 from tests.state_shapes import raw_state
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import role_overlay_corpus as roc
+from tests.test_fsm_llm.support import push_frame
 
 _Echo = roc._echo_class()
 _NEVER = [{"description": "never", "logic": {"==": [1, 2]}}]
@@ -30,8 +31,8 @@ def _dump(request: Any) -> str:
 
 
 def _prompts(llm: Any, *methods: str) -> list[str]:
-    """The system prompts of the replies (``generate_response`` and the stream) of a double."""
-    wanted = methods or ("generate_response", "generate_response_stream")
+    """The system prompts of the replies (``generate_response``) of a double."""
+    wanted = methods or ("generate_response",)
     return [r.system_prompt for m, r in llm.call_history if m in wanted]
 
 
@@ -229,7 +230,7 @@ class TestAPushedChildUsesItsOwnRoleText:
         api = _api(self._parent(), llm)
         cid, _ = api.start_conversation()
         llm.call_history.clear()
-        api.push_fsm(cid, self._child(None))
+        push_frame(api, cid, self._child(None))
         api.converse("hi", cid)
         prompts = _prompts(llm)
         assert len(prompts) == 2

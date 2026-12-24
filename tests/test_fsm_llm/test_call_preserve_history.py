@@ -1,7 +1,6 @@
 """``call.preserve_history``: the call form hands the caller's history over.
 
-``preserve_history`` (default false) makes the pushed child frame what ``push_fsm(preserve_history=
-True)`` makes it: the child STARTS with the caller's exchanges as its conversation history (its
+``preserve_history`` (default false) makes the pushed child frame one that STARTS with the caller's exchanges as its conversation history (its
 prompts render them in the normal history section, under the history cap; no internal key holds
 them) and the pop adds ``_sub_conversation_summary`` to the caller. A frame target takes it (a ``choose`` target
 too); a tool has no history to receive, so a call that resolves to one ends ``failed/push_failed``
@@ -18,6 +17,7 @@ from fsm_llm import API
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.test_fsm_llm.support import calling_api, push_child
 from tests.test_fsm_llm.test_call_settle import (
     _TARGET,
     _answering,
@@ -73,19 +73,20 @@ def _speaking(name: str) -> dict[str, Any]:
     }
 
 
-class TestAHostPushHandsOverNoHistory:
-    """The history is handed over by the ``call`` form only: a host push has no such option."""
-
+class TestACallWithoutTheFieldHandsOverNoHistory:
     def _run(self):
         llm = ScriptedLLM(default_response="noted")
-        api = API.from_definition(_speaking("Root"), llm_interface=llm)
+        parent = _speaking("Root")
+        api = calling_api(
+            _speaking("Sub"), llm=llm, parent=parent, at=parent["initial_state"]
+        )
         cid, _ = api.start_conversation({})
         root = api.conversation_stacks[cid][0].conversation_id
         conversation = api.fsm_manager.instances[root].context.conversation
         conversation.add_user_message("my order is 4711")
         conversation.add_system_message("I will look at order 4711")
         llm.call_history.clear()
-        api.push_fsm(cid, _speaking("Sub"))
+        push_child(api, cid)
         child = api.conversation_stacks[cid][1].conversation_id
         return api, cid, llm, child
 

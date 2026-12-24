@@ -7,8 +7,6 @@ Pass-2 LLM call for a silent state, and prompts without a user message.
 
 from __future__ import annotations
 
-import copy
-import gc
 import threading
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -18,7 +16,7 @@ from pydantic import ValidationError
 
 import fsm_llm
 from fsm_llm import API, AdvanceResult, FSMError
-from fsm_llm.aio import iterate_sync, run_sync
+from fsm_llm.aio import run_sync
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -36,7 +34,7 @@ from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import MockLLM2Interface
 from tests.state_shapes import raw_state
-from tests.test_fsm_llm.support import _TWO_STATE
+from tests.test_fsm_llm.support import _TWO_STATE, calling_api, push_child
 
 _REPLY = "Here is the plan for your trip."
 
@@ -674,13 +672,18 @@ class TestAdvanceGuards:
 
 
 class TestAdvanceStack:
-    def test_step_runs_the_pushed_sub_fsm(self):
-        llm = _ScriptedLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
+    def test_step_runs_the_child_of_a_call(self):
+        api = calling_api(
+            _ambiguous_fsm(),
+            llm=_ScriptedLLM({"city": "Paris"}),
+            parent=_trip_fsm(),
+            at="plan",
+        )
+        conv_id, _ = api.start_conversation()
         api.advance(conv_id)
         assert api.get_current_state(conv_id) == "plan"
 
-        api.push_fsm(conv_id, _ambiguous_fsm())
+        push_child(api, conv_id)
         with patch("fsm_llm.engine.turn.transitions.Classifier") as classifier_cls:
             classifier_cls.return_value = _classifier_choosing("billing")
             result = api.advance(conv_id)
@@ -688,10 +691,9 @@ class TestAdvanceStack:
         assert (result.state_before, result.state_after) == ("route", "billing")
         assert result.ended is True
 
-        api.pop_fsm(conv_id)
-        assert api.get_current_state(conv_id) == "plan"
-        result = api.advance(conv_id)
-        assert (result.state_before, result.state_after) == ("plan", "done")
+        assert api.get_stack_depth(conv_id) == 1  # the call popped it
+        path = [api.advance(conv_id).state_after for _ in range(2)]
+        assert path == ["plan", "done"]
 
 
 class TestConverseOnASilentState:
@@ -768,473 +770,6 @@ class TestStepResponsePrompt:
         assert "No user message was sent" not in request.system_prompt
 
 
-# ---------------------------------------------------------------------------
-# advance_stream
-# ---------------------------------------------------------------------------
-
-_CHUNKS = ["Here is ", "the plan ", "for your trip."]
-
-
-class _StreamingLLM(_ScriptedLLM):
-    """``_ScriptedLLM`` whose Pass-2 stream yields ``_CHUNKS`` one by one.
-
-    ``fail_after`` raises ``LLMResponseError`` after that many chunks.
-    """
-
-    def __init__(
-        self,
-        fields: dict[str, Any] | None = None,
-        *,
-        fail_after: int | None = None,
-    ) -> None:
-        super().__init__(fields)
-        self.fail_after = fail_after
-        self.stream_requests: list[ResponseGenerationRequest] = []
-
-    def generate_response_stream(self, request: ResponseGenerationRequest):
-        self.stream_requests.append(request)
-        for index, chunk in enumerate(_CHUNKS):
-            if self.fail_after is not None and index == self.fail_after:
-                raise LLMResponseError("stream broke")
-            yield chunk
-
-
-def _full_snapshot(api: API, conv_id: str) -> dict[str, Any]:
-    instance = _instance(api, conv_id)
-    return {
-        "state": instance.current_state,
-        "data": copy.deepcopy(instance.context.data),
-        "metadata": copy.deepcopy(instance.context.metadata),
-        "memory": instance.context.working_memory.to_dict(),
-        "history": list(instance.context.conversation.exchanges),
-    }
-
-
-def _prepared_stream(llm: _StreamingLLM, **api_kwargs: Any) -> tuple[API, str]:
-    """Trip FSM with a speaking ``plan`` state, working memory, and a step out of
-    ``collect`` that writes data, metadata and working memory (``_touching``)."""
-    return _touching(_trip_fsm(plan_speaks=True), llm, **api_kwargs)
-
-
-class TestAdvanceStream:
-    # -- lazy lock ---------------------------------------------------------
-
-    def test_no_lock_and_no_work_before_the_first_next(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        manager = api.fsm_manager
-
-        stream = api.advance_stream(conv_id)
-
-        assert conv_id not in manager._active_turns
-        assert llm.field_requests == []
-        assert api.get_current_state(conv_id) == "collect"
-        # Another thread can take the conversation lock: nobody holds it.
-        acquired: list[bool] = []
-        lock = manager._conversation_locks[conv_id]
-        worker = threading.Thread(
-            target=lambda: (
-                acquired.append(lock.acquire(blocking=False))
-                or (acquired[-1] and lock.release())
-            )
-        )
-        worker.start()
-        worker.join(timeout=10)
-        assert acquired == [True]
-        # A never-iterated stream does not block a later step.
-        assert api.advance(conv_id).state_after == "plan"
-        stream.close()
-
-    def test_manager_stream_takes_no_lock_before_the_first_next(self):
-        # `API.advance_stream` defers the manager call to its own closure, so
-        # the manager's laziness is pinned on the manager entry itself.
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        manager = api.fsm_manager
-
-        stream = manager.advance_stream(conv_id)
-
-        assert conv_id not in manager._active_turns
-        assert llm.field_requests == []
-        assert api.advance(conv_id).state_after == "plan"
-        del stream
-        gc.collect()
-        assert api.advance(conv_id).state_after == "done"
-
-    def test_open_stream_refuses_every_other_turn(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        stream = api.advance_stream(conv_id)
-
-        assert next(stream) == _CHUNKS[0]
-
-        assert conv_id in api.fsm_manager._active_turns
-        with pytest.raises(FSMError, match="already being processed"):
-            api.advance(conv_id)
-        with pytest.raises(FSMError, match="already being processed"):
-            api.converse("hello", conv_id)
-        with pytest.raises(FSMError, match="already being processed"):
-            next(api.advance_stream(conv_id))
-        with pytest.raises(FSMError, match="already being processed"):
-            next(api.converse_stream("hello", conv_id))
-
-        assert list(stream) == _CHUNKS[1:]
-        assert conv_id not in api.fsm_manager._active_turns
-        assert api.advance(conv_id).state_after == "done"
-
-    def test_concurrent_thread_is_refused_during_an_open_stream(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        stream = api.advance_stream(conv_id)
-        next(stream)
-        errors: list[BaseException] = []
-
-        def _other_thread() -> None:
-            try:
-                api.advance(conv_id)
-            except FSMError as e:
-                errors.append(e)
-
-        worker = threading.Thread(target=_other_thread)
-        worker.start()
-        worker.join(timeout=10)
-        assert len(errors) == 1
-        assert "already being processed" in str(errors[0])
-        stream.close()
-
-    # -- abandonment -------------------------------------------------------
-
-    def test_closed_stream_releases_the_lock_and_keeps_the_partial_reply(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        before = api.get_conversation_history(conv_id)
-        stream = api.advance_stream(conv_id)
-        assert next(stream) == _CHUNKS[0]
-
-        stream.close()
-
-        assert conv_id not in api.fsm_manager._active_turns
-        assert api.get_current_state(conv_id) == "plan"
-        assert api.get_conversation_history(conv_id) == [
-            *before,
-            {"system": _CHUNKS[0]},
-        ]
-        result = api.advance(conv_id)
-        assert (result.state_before, result.state_after) == ("plan", "done")
-
-    def test_garbage_collected_stream_releases_the_lock(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-        stream = api.advance_stream(conv_id)
-        next(stream)
-        assert conv_id in api.fsm_manager._active_turns
-
-        del stream
-        gc.collect()
-
-        assert conv_id not in api.fsm_manager._active_turns
-        assert api.advance(conv_id).state_after == "done"
-
-    # -- atomicity ---------------------------------------------------------
-
-    def test_mid_stream_failure_restores_the_whole_step(self):
-        llm = _StreamingLLM({"city": "Paris"}, fail_after=1)
-        api, conv_id = _prepared_stream(llm)
-        before = _full_snapshot(api, conv_id)
-        assert before["state"] == "collect"
-        seen: list[str] = []
-        stream = api.advance_stream(conv_id)
-
-        with pytest.raises(LLMResponseError, match="stream broke"):
-            for chunk in stream:
-                seen.append(chunk)
-
-        assert seen == _CHUNKS[:1]
-        assert _full_snapshot(api, conv_id) == before
-        assert conv_id not in api.fsm_manager._active_turns
-
-        llm.fail_after = None
-        assert list(api.advance_stream(conv_id)) == _CHUNKS
-        assert api.get_current_state(conv_id) == "plan"
-        after = _full_snapshot(api, conv_id)
-        assert after["data"]["entered_plan"] is True
-        assert after["metadata"]["touched"] is True
-        assert after["memory"] != before["memory"]
-
-    def test_failed_stream_pops_no_unrelated_history_entry(self):
-        llm = _StreamingLLM({"city": "Paris"}, fail_after=0)
-        api, conv_id = _prepared_stream(llm)
-        _instance(api, conv_id).context.conversation.add_user_message("earlier")
-        before = _full_snapshot(api, conv_id)
-        assert before["history"][-1] == {"user": "earlier"}
-
-        with pytest.raises(LLMResponseError):
-            list(api.advance_stream(conv_id))
-
-        assert _full_snapshot(api, conv_id)["history"] == before["history"]
-
-    def test_closed_stream_pops_no_unrelated_history_entry(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        _instance(api, conv_id).context.conversation.add_user_message("earlier")
-        calls: list[str] = []
-        original = api.fsm_manager._pipeline.aadvance_stream
-
-        async def _yield_then_run(instance: Any, conversation_id: str):
-            calls.append(conversation_id)
-            yield "early"
-            async for chunk in original(instance, conversation_id):
-                yield chunk
-
-        with patch.object(
-            api.fsm_manager._pipeline, "aadvance_stream", _yield_then_run
-        ):
-            stream = api.advance_stream(conv_id)
-            assert next(stream) == "early"
-            stream.close()
-
-        assert len(calls) == 1
-        assert api.get_conversation_history(conv_id)[-1] == {"user": "earlier"}
-
-    def test_failed_stream_is_logged_with_the_error_type(self):
-        llm = _StreamingLLM({"city": "Paris"}, fail_after=1)
-        log = EventLog()
-        api, conv_id = _prepared_stream(llm, event_log=log)
-
-        with pytest.raises(LLMResponseError):
-            list(api.advance_stream(conv_id))
-
-        (end,) = log.query(conv_id, types=["turn/end"])
-        assert end["error_type"] == "LLMResponseError"
-        assert "stream broke" not in str(end)
-
-    def test_closed_stream_is_logged_as_abandoned_with_no_error_type(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        log = EventLog()
-        api, conv_id = _prepared_stream(llm, event_log=log)
-        stream = api.advance_stream(conv_id)
-        next(stream)
-        stream.close()
-        (end,) = log.query(conv_id, types=["turn/end"])
-        assert "error_type" not in end
-        assert end["outcome"] == "abandoned"
-
-    def test_unexpected_error_is_wrapped_as_fsm_error(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        with patch.object(
-            api.fsm_manager._pipeline,
-            "aadvance_stream",
-            side_effect=RuntimeError("bug"),
-        ):
-            with pytest.raises(FSMError, match="Failed to advance conversation: bug"):
-                list(api.advance_stream(conv_id))
-        assert list(api.advance_stream(conv_id)) == []
-        assert api.get_current_state(conv_id) == "plan"
-
-    # -- silent state ------------------------------------------------------
-
-    def test_silent_state_yields_nothing_and_calls_no_llm(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        before = api.get_conversation_history(conv_id)
-
-        chunks = list(api.advance_stream(conv_id))
-
-        assert chunks == []
-        assert api.get_current_state(conv_id) == "plan"
-        assert api.has_conversation_ended(conv_id) is False
-        assert llm.stream_requests == []
-        assert llm.response_requests == []
-        assert api.get_conversation_history(conv_id) == before
-        assert len(llm.field_requests) == 1
-
-    def test_converse_stream_on_a_silent_state_yields_nothing(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        before = api.get_conversation_history(conv_id)
-
-        chunks = list(api.converse_stream("Paris please", conv_id))
-
-        assert api.get_current_state(conv_id) == "plan"
-        assert chunks == []
-        assert api.get_conversation_history(conv_id)[len(before) :] == [
-            {"user": "Paris please"},
-        ]
-        assert llm.stream_requests == []
-        assert llm.response_requests == []
-
-    # -- event parity ------------------------------------------------------
-
-    def _events(self, *, step: bool) -> tuple[list[str], str, list[str]]:
-        api, log = _logged(
-            _trip_fsm(plan_speaks=True), _StreamingLLM({"city": "Paris"})
-        )
-        conv_id, _ = api.start_conversation()
-        started = _last_seq(log, conv_id)
-        if step:
-            chunks = list(api.advance_stream(conv_id))
-        else:
-            chunks = list(api.converse_stream("go on", conv_id))
-        events = _turn_events(log, conv_id, started)
-        return events, api.get_current_state(conv_id), chunks
-
-    def test_event_sequence_equals_converse_stream(self):
-        step, step_state, step_chunks = self._events(step=True)
-        turn, turn_state, turn_chunks = self._events(step=False)
-        assert step == turn
-        assert step_state == turn_state == "plan"
-        assert step_chunks == turn_chunks == _CHUNKS
-        assert step == [
-            "turn/start",
-            "executor/start",
-            "executor/result",
-            "extraction",
-            "moved",
-            "turn/end",
-        ]
-
-    def test_event_sequence_equals_advance(self):
-        api, log = _logged(
-            _trip_fsm(plan_speaks=True), _StreamingLLM({"city": "Paris"})
-        )
-        conv_id, _ = api.start_conversation()
-        started = _last_seq(log, conv_id)
-        api.advance(conv_id)
-        assert _turn_events(log, conv_id, started) == self._events(step=True)[0]
-
-    # -- history and prompts -----------------------------------------------
-
-    def test_whole_run_by_streamed_steps(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        before = api.get_conversation_history(conv_id)
-
-        assert list(api.advance_stream(conv_id)) == []
-        assert api.has_conversation_ended(conv_id) is False
-        assert list(api.advance_stream(conv_id)) == _CHUNKS
-        assert api.has_conversation_ended(conv_id) is True
-
-        assert api.get_conversation_history(conv_id) == [
-            *before,
-            {"system": "".join(_CHUNKS)},
-        ]
-
-    # -- guards ------------------------------------------------------------
-
-    def test_unknown_conversation_raises_at_call_time(self):
-        api, _ = _start(_trip_fsm(), _StreamingLLM())
-        with pytest.raises(ValueError, match="Unknown conversation ID"):
-            api.advance_stream("nope")
-
-    def test_manager_unknown_conversation_raises_at_call_time(self):
-        api, _ = _start(_trip_fsm(), _StreamingLLM())
-        with pytest.raises(FSMError, match="not found"):
-            api.fsm_manager.advance_stream("nope")
-
-    def test_terminal_state_raises_at_first_next(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        list(api.advance_stream(conv_id))
-        list(api.advance_stream(conv_id))
-        assert api.has_conversation_ended(conv_id) is True
-        history = api.get_conversation_history(conv_id)
-
-        stream = api.advance_stream(conv_id)
-        with pytest.raises(FSMError, match="Conversation has ended"):
-            next(stream)
-
-        assert api.get_conversation_history(conv_id) == history
-        assert conv_id not in api.fsm_manager._active_turns
-
-    def test_pipeline_entry_refuses_a_terminal_state(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        api.advance(conv_id)
-        api.advance(conv_id)
-        llm.reset()
-        pipeline = api.fsm_manager._pipeline
-        with pytest.raises(FSMError, match="Cannot advance from terminal state"):
-            list(
-                iterate_sync(pipeline.aadvance_stream(_instance(api, conv_id), conv_id))
-            )
-        assert llm.field_requests == []
-
-    def test_reentrant_stream_from_inside_the_step_raises(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(plan_speaks=True), llm)
-        caught: list[BaseException] = []
-
-        def _reenter() -> None:
-            try:
-                list(api.advance_stream(conv_id))
-            except FSMError as e:
-                caught.append(e)
-
-        llm.on_extract = _reenter
-
-        assert list(api.advance_stream(conv_id)) == _CHUNKS
-
-        assert len(caught) == 1
-        assert "already being processed" in str(caught[0])
-        assert len(llm.field_requests) == 1
-        assert len(llm.stream_requests) == 1
-
-    # -- stack -------------------------------------------------------------
-
-    def test_stream_runs_the_pushed_sub_fsm(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        api.advance(conv_id)
-        api.push_fsm(conv_id, _ambiguous_fsm())
-
-        with patch("fsm_llm.engine.turn.transitions.Classifier") as classifier_cls:
-            classifier_cls.return_value = _classifier_choosing("support")
-            chunks = list(api.advance_stream(conv_id))
-
-        assert chunks == _CHUNKS
-        sub_id = api.get_sub_conversation_id(conv_id)
-        assert api.fsm_manager.get_conversation_state(sub_id) == "support"
-        api.pop_fsm(conv_id)
-        assert api.get_current_state(conv_id) == "plan"
-
-    def test_top_of_stack_is_resolved_at_call_time(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        stream = api.advance_stream(conv_id)
-        api.push_fsm(conv_id, _ambiguous_fsm())
-
-        assert list(stream) == []
-
-        assert api.fsm_manager.get_conversation_state(conv_id) == "plan"
-        sub_id = api.get_sub_conversation_id(conv_id)
-        assert api.fsm_manager.get_conversation_state(sub_id) == "route"
-
-    def test_streamed_step_prompt_asks_for_no_acknowledgement(self):
-        # Step 13: the stream site passes the same "no message" value.
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-
-        assert list(api.advance_stream(conv_id)) == _CHUNKS
-
-        (request,) = llm.stream_requests
-        assert "No user message was sent on this step." in request.system_prompt
-        assert "Respond with plain text only: the output itself." in (
-            request.system_prompt
-        )
-        assert "cknowledge" not in request.system_prompt
-
-    def test_streamed_converse_prompt_keeps_the_conversational_wording(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _prepared_stream(llm)
-
-        assert list(api.converse_stream("Paris please", conv_id)) == _CHUNKS
-
-        (request,) = llm.stream_requests
-        assert "Acknowledge this transition naturally." in request.system_prompt
-        assert "No user message was sent" not in request.system_prompt
-
-
 class TestAdvanceOnATerminalStateIsRefusedBeforeAnyWork:
     """F-PI-05: sync ``advance`` used to run the whole turn, then raise."""
 
@@ -1256,12 +791,3 @@ class TestAdvanceOnATerminalStateIsRefusedBeforeAnyWork:
             run_sync(pipeline.aadvance(instance, cid))
         assert len(llm.call_history) == calls
         assert len(instance.context.conversation.exchanges) == exchanges
-
-    def test_stream_twin_agrees(self):
-        api, llm, cid = self._terminal()
-        pipeline = api.fsm_manager._pipeline
-        instance = api.fsm_manager.instances[cid]
-        calls = len(llm.call_history)
-        with pytest.raises(FSMError, match="Cannot advance from terminal state 'e'"):
-            list(iterate_sync(pipeline.aadvance_stream(instance, cid)))
-        assert len(llm.call_history) == calls

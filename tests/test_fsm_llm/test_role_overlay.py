@@ -44,10 +44,6 @@ class _Seen(_Echo):  # type: ignore[misc, valid-type]
         self._note("generate_response")
         return super().generate_response(request)
 
-    def generate_response_stream(self, request):  # type: ignore[no-untyped-def]
-        self._note("generate_response_stream")
-        return super().generate_response_stream(request)
-
     def methods(self) -> list[str]:
         return sorted(m for m, _ in self.seen)
 
@@ -156,26 +152,6 @@ def _walk(api: API) -> str:
     for message in ("I am Ada", "tea", "happy"):
         api.converse(message, cid)
     return cid
-
-
-def _kid(model: str, state: str = "kid") -> dict[str, Any]:
-    return {
-        "name": "Kid",
-        "description": "A child with its own roles table",
-        "initial_state": state,
-        "roles": {"r1": {"model": model}},
-        "states": {
-            state: _state(
-                state,
-                role="r1",
-                response_instructions="Kid reply",
-                transitions=[
-                    {"target_state": "done", "description": "x", "conditions": _NEVER}
-                ],
-            ),
-            "done": _state("done", response_instructions="Done"),
-        },
-    }
 
 
 def _parent() -> dict[str, Any]:

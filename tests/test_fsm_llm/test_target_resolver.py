@@ -24,6 +24,7 @@ from fsm_llm.engine.kinds.targets import (
 )
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
+from tests.test_fsm_llm.support import push_frame
 from tests.test_fsm_llm.test_call_state import _parent
 from tests.test_fsm_llm.test_executable_adapters import _doc, _fsm
 
@@ -212,7 +213,7 @@ class TestAnApiNeedsAResolverForACallState:
         api = API.from_definition(_child(), llm_interface=_llm())
         cid, _ = api.start_conversation()
         with pytest.raises(MissingExecutorError):
-            api.push_fsm(cid, _call_definition())
+            push_frame(api, cid, _call_definition())
         assert api.get_stack_depth(cid) == 1
         assert not api._pending_push_ids and not api._temp_fsm_definitions
         assert set(api.fsm_manager.instances) == {cid}
@@ -220,7 +221,7 @@ class TestAnApiNeedsAResolverForACallState:
     def test_push_with_a_resolver_works(self):
         api = API.from_definition(_child(), llm_interface=_llm(), targets=_Fixed())
         cid, _ = api.start_conversation()
-        api.push_fsm(cid, _call_definition())
+        push_frame(api, cid, _call_definition())
         assert api.get_stack_depth(cid) == 2
 
     def test_the_manager_and_the_pipeline_take_the_resolver_by_keyword(self):
@@ -246,7 +247,7 @@ class TestAnApiNeedsAResolverForACallState:
         )
         cid, _ = with_resolver.start_conversation()
         with_resolver.converse("hello", cid)
-        with_resolver.push_fsm(cid, _call_definition())
+        push_frame(with_resolver, cid, _call_definition())
         with_resolver.converse("again", cid)
         bare = API.from_definition(_child(), llm_interface=_llm(), event_log=log)
         with pytest.raises(MissingExecutorError):

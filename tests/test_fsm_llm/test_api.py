@@ -35,6 +35,7 @@ from tests.test_fsm_llm.support import (
     _mock_llm,
     _reentry_fsm,
     _Session,
+    push_frame,
 )
 from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
 from tests.test_fsm_llm.test_llm_state import _tool_fsm
@@ -198,34 +199,6 @@ class TestSameConversationReentrancyIsBounded:
             s.provider.down = False
             assert s.api.converse("again", s.cid)
 
-    def test_abandoned_stream_releases_the_guard(self):
-        with _Session(_reentry_fsm()) as s:
-            gen = s.api.converse_stream("hello", s.cid)
-            next(gen)
-            gen.close()
-            assert s.api.converse("after close", s.cid)
-            gen2 = s.api.converse_stream("hello", s.cid)
-            next(gen2)
-            del gen2  # CPython closes an unreferenced generator
-            assert s.api.converse("after del", s.cid)
-
-    def test_never_iterated_stream_does_not_hold_the_guard(self):
-        with _Session(_reentry_fsm()) as s:
-            _unused = s.api.converse_stream("hello", s.cid)
-            assert s.api.converse("meanwhile", s.cid)
-            del _unused
-
-    def test_converse_between_stream_iterations_raises(self):
-        """Documented D-018 cost: an open stream owns its conversation."""
-        from fsm_llm.core.definitions import FSMError
-
-        with _Session(_reentry_fsm()) as s:
-            gen = s.api.converse_stream("hello", s.cid)
-            next(gen)
-            with pytest.raises(FSMError, match="already being processed"):
-                s.api.converse("interleaved", s.cid)
-            gen.close()
-
 
 @contextmanager
 def _c12_turn_holding(api: API, frame_id: str, max_hold: float | None = None):
@@ -314,7 +287,7 @@ class TestStep14_1:
         api, ends = _c12_api()
         conv_id, _ = api.start_conversation(initial_context={"note": "n"})
         child_def = _c3_fsm().model_copy(update={"name": "child"})
-        api.push_fsm(conv_id, child_def, inputs=["note"])
+        push_frame(api, conv_id, child_def, handed={"note": "n"})
         child_id = api._get_current_fsm_conversation_id(conv_id)
         assert child_id != conv_id
         for held in (child_id, conv_id):
@@ -675,9 +648,7 @@ class TestStartConversationErrorContract:
             api.start_conversation()
 
 
-class TestStreamFailureIsLoggedLikeTheSyncTurn:
-    """F-AF-09: a failing stream turn left no ERROR line, the sync turn did."""
-
+class TestAFailedTurnIsLogged:
     def _failing_api(self, monkeypatch):
         api = API.from_definition(
             _TWO_STATE, llm_interface=MockLLM2Interface(response_text="x")
@@ -688,7 +659,6 @@ class TestStreamFailureIsLoggedLikeTheSyncTurn:
             raise RuntimeError("pipeline exploded")
 
         monkeypatch.setattr(api.fsm_manager._pipeline, "aprocess", boom)
-        monkeypatch.setattr(api.fsm_manager._pipeline, "aprocess_stream", boom)
         return api, cid
 
     def _error_records(self, run):
@@ -703,14 +673,9 @@ class TestStreamFailureIsLoggedLikeTheSyncTurn:
             logger.disable("fsm_llm")
         return records
 
-    def test_sync_turn_logs_the_failure(self, monkeypatch):
+    def test_the_turn_logs_the_failure(self, monkeypatch):
         api, cid = self._failing_api(monkeypatch)
         records = self._error_records(lambda: api.converse("hi", cid))
-        assert any("pipeline exploded" in r for r in records)
-
-    def test_stream_turn_logs_the_failure(self, monkeypatch):
-        api, cid = self._failing_api(monkeypatch)
-        records = self._error_records(lambda: list(api.converse_stream("hi", cid)))
         assert any("pipeline exploded" in r for r in records)
 
 

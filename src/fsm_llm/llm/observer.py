@@ -11,8 +11,7 @@ that implements ``RequestObserver``.
 - The observer gets a NEW dict of the keys in ``OBSERVED_CALL_KEYS`` (values shared with the
   request: treat them read-only).
 - An exception from ``RequestObserver.begin_send`` PROPAGATES: the call is not made.
-  ``end_send`` and ``fail_send`` never raise (a WARNING with the type name only). A
-  streamed call gets ``end_send`` with the iterator, never read.
+  ``end_send`` and ``fail_send`` never raise (a WARNING with the type name only).
 """
 
 from __future__ import annotations
@@ -28,7 +27,6 @@ OBSERVED_CALL_KEYS: tuple[str, ...] = (
     "messages",
     "temperature",
     "max_tokens",
-    "stream",
     "response_format",
     "tools",
     "tool_choice",
@@ -97,8 +95,8 @@ async def abegin_send(
 
 
 async def aend_send(handle: SendHandle | None, response: Any) -> None:
-    """Hand the provider reply (a stream iterator when streaming) to the observer: its
-    ``aend_send`` when its class has one, else its ``end_send``."""
+    """Hand the provider reply to the observer: its ``aend_send`` when its class has one, else
+    its ``end_send``."""
     if handle is None:
         return
     try:

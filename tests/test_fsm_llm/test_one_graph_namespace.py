@@ -8,19 +8,15 @@ from typing import Any
 import pytest
 
 from fsm_llm import API, FSMManager, RoleCatalog
-from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import MissingExecutorError
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
-from fsm_llm.engine.executables.protocol import (
-    ExecutableCollisionError,
-    ExecutableNotFoundError,
-)
 from fsm_llm.engine.kinds.primitives import (
-    ToolTargets,
+    NoTargets,
     check_tools,
+    primitive_of,
     resolve_primitive,
     tool_id_problem,
 )
@@ -79,7 +75,7 @@ class TestAToolResolvesByName:
     def test_an_unknown_name_resolves_to_nothing(self):
         tools = _registry()
         assert resolve_primitive(None, tools, "nope") is None
-        assert resolve_primitive(ToolTargets(tools), tools, "nope") is None
+        assert resolve_primitive(NoTargets(), tools, "nope") is None
         assert resolve_primitive(None, None, "add") is None
 
     async def test_a_call_to_an_unknown_name_fails_closed_with_unknown_target(self):
@@ -99,7 +95,7 @@ class TestAToolResolvesByName:
         tools.register_function(
             _ping, name="mail", description="send", requires_approval=True
         )
-        assert ToolTargets(tools).resolve_primitive("mail").requires_approval is True
+        assert primitive_of(tools, "mail").requires_approval is True
 
     def test_a_value_that_is_not_a_tool_source_is_refused(self):
         with pytest.raises(TypeError, match="tools must be"):
@@ -133,102 +129,14 @@ class TestOneSourceWithTheRoleCatalog:
         assert adopt_context_tools(None, "x") == "x"
 
 
-class TestTheMountIsALazyOverlay:
-    def test_an_unknown_id_is_still_not_found(self):
-        registry = ExecutableRegistry()
-        registry.mount_tools(_registry())
-        with pytest.raises(ExecutableNotFoundError):
-            registry.get("nope")
-
-    def test_mounting_twice_the_same_source_is_a_no_op_and_another_is_refused(self):
-        tools = _registry()
-        registry = ExecutableRegistry()
-        first = registry.mount_tools(tools)
-        assert registry.mount_tools(tools) is first
-        with pytest.raises(ValueError, match="already mounted"):
-            registry.mount_tools(_registry())
-        with pytest.raises(TypeError):
-            registry.mount_tools(None)
-        with pytest.raises(TypeError):
-            registry.mount_tools(object())
-
-    async def test_a_failed_tool_is_failed_unexpected_error(self):
-        def boom(a: int) -> int:
-            """Boom."""
-            raise RuntimeError("no")
-
-        tools = ToolRegistry()
-        tools.register_function(boom, name="boom", description="boom")
-        registry = ExecutableRegistry()
-        registry.mount_tools(tools)
-        result = await registry.get("boom").arun({"a": 1})
-        assert (result.status, result.reason) == (
-            Status.FAILED,
-            Reason.UNEXPECTED_ERROR,
-        )
-        assert result.detail["tool_status"] == "failed"
-
-    async def test_a_flagged_tool_is_refused_not_run(self):
-        ran: list[int] = []
-
-        def mail() -> str:
-            """Mail."""
-            ran.append(1)
-            return "sent"
-
-        tools = ToolRegistry()
-        tools.register_function(
-            mail, name="mail", description="send", requires_approval=True
-        )
-        registry = ExecutableRegistry()
-        registry.mount_tools(tools)
-        result = await registry.get("mail").arun({})
-        assert (result.status, result.reason) == (
-            Status.FAILED,
-            Reason.APPROVAL_REQUIRED,
-        )
-        assert ran == []
-
-
 class TestCollisionsFailClosed:
-    def test_a_mount_refuses_a_name_held_by_an_executable(self):
+    def test_a_name_an_executable_of_the_registry_holds_is_refused(self):
         registry = ExecutableRegistry()
         registry.register(_Executable("add"))
         with pytest.raises(NameCollisionError) as caught:
-            registry.mount_tools(_registry())
+            resolve_primitive(registry, _registry(), "add")
         assert caught.value.namespace == "executables" and caught.value.name == "add"
-        assert registry.resolve_primitive("ping") is None  # nothing was mounted
-
-    def test_an_executable_registered_after_the_mount_is_refused(self):
-        registry = ExecutableRegistry()
-        registry.mount_tools(_registry())
-        with pytest.raises(NameCollisionError):
-            registry.register(_Executable("add"))
-        with pytest.raises(NameCollisionError):
-            registry.register(_Executable("ADD"))
-        registry.register(_Executable("other"))  # a free name still registers
-
-    def test_a_collision_made_later_raises_at_the_next_lookup(self):
-        tools = _registry("ping")
-        registry = ExecutableRegistry()
-        registry.mount_tools(tools)
-        registry.register(_Executable("add"))
-        tools.register_function(_add, name="add", description="late clash")
-        with pytest.raises(NameCollisionError):
-            registry.get("add")
-        with pytest.raises(NameCollisionError):
-            registry.resolve_primitive("add")
-        with pytest.raises(NameCollisionError):
-            registry.resolve_target("add")
-
-    def test_a_tool_that_differs_only_in_case_from_a_held_id_is_refused_at_lookup(self):
-        tools = _registry("ping")
-        registry = ExecutableRegistry()
-        registry.mount_tools(tools)
-        registry.register(_Executable("add"))
-        tools.register_function(_add, name="Add", description="late clash")
-        with pytest.raises(NameCollisionError):
-            registry.get("Add")
+        assert resolve_primitive(registry, _registry(), "ping").name == "ping"
 
     def test_the_api_seam_refuses_a_name_that_is_a_tool_and_a_frame_target(self):
         class _Frames:
@@ -257,29 +165,9 @@ class TestCollisionsFailClosed:
         with pytest.raises(NameCollisionError):
             resolve_primitive(_Frames(), _registry(), "add")
 
-    def test_the_collision_error_is_a_name_collision_and_not_an_executable_one(self):
-        registry = ExecutableRegistry()
-        registry.register(_Executable("add"))
-        with pytest.raises(NameCollisionError) as caught:
-            registry.mount_tools(_registry())
-        assert not isinstance(caught.value, ExecutableCollisionError)
 
-
-class TestInvalidToolIdsAreRefusedAtMount:
+class TestInvalidToolIdsAreRefused:
     def test_a_name_with_a_character_the_id_rule_refuses_is_named(self):
         assert tool_id_problem("ok-tool_1") is None
         assert "'_x'" in tool_id_problem("_x")
         assert tool_id_problem("") is not None
-
-    def test_a_tool_with_more_parameters_than_a_contract_holds_is_refused(self):
-        schema = {
-            "type": "object",
-            "properties": {f"p{i}": {"type": "string"} for i in range(300)},
-            "required": [f"p{i}" for i in range(300)],
-        }
-        tools = ToolRegistry()
-        tools.register_function(
-            _ping, name="wide", description="wide", parameter_schema=schema
-        )
-        with pytest.raises(ValueError, match="'wide'"):
-            ExecutableRegistry().mount_tools(tools)

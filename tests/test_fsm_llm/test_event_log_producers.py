@@ -1,6 +1,5 @@
-"""The engine producers of the event log: the seven model call sites, the
-streamed reply, the executor and transition events, the stack events and the out-of-turn context
-record.
+"""The engine producers of the event log: the six model call sites, the
+executor and transition events, the stack events and the out-of-turn context record.
 
 Two model paths: ``ScriptedLLM`` (an engine-path double that never reaches
 ``LiteLLMInterface._send``, so the engine writes the request and reply) and a real
@@ -12,10 +11,8 @@ nothing here opens a file itself (the files are ``stores.jsonl``'s and ``blobs``
 from __future__ import annotations
 
 import ast
-import contextvars
 import copy
-import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -51,14 +48,17 @@ from fsm_llm.testing import ScriptedLLM, final_reply
 from fsm_llm.tools import ToolCall
 from tests.test_fsm_llm import event_log_child as crash_child
 from tests.test_fsm_llm.event_log_support import (
-    _chunk,
     _reply,
     _Wrapper,
     llm_call,
-    sync_stream,
     tree_files,
 )
-from tests.test_fsm_llm.support import _state
+from tests.test_fsm_llm.support import (
+    _state,
+    apush_frame,
+    pop_frame,
+    push_frame,
+)
 from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play as _call_play
 from tests.test_fsm_llm.test_event_log_extraction import (
@@ -103,7 +103,7 @@ _FINAL_KIND = [
 ]
 _FSM: dict[str, Any] = {
     "name": "Producers",
-    "description": "Every producer: field and bulk extraction, a tie, a stream, a completion",
+    "description": "Every producer: field and bulk extraction, a tie, a completion",
     "initial_state": "intake",
     "states": {
         "intake": _state(
@@ -213,7 +213,7 @@ _TABLE: dict[str, list[tuple[int, str]]] = {
         (1, "turn/end"),
     ],
     "pop": [(0, "stack/pop")],
-    "stream": [
+    "second_turn": [
         (0, "turn/start"),
         (0, "executor/start"),
         (0, "llm/request"),
@@ -260,7 +260,6 @@ def _script() -> ScriptedLLM:
             "hello": "child hello",
             "bye": "child bye",
         },
-        stream_chunks=["wor", "king"],
     )
 
 
@@ -300,14 +299,14 @@ def _run(
     mark("start", cid)
     assert api.converse("Ann", cid) == "left reply"
     mark("turn", cid)
-    api.push_fsm(cid, copy.deepcopy(_CHILD))
+    push_frame(api, cid, _CHILD)
     mark("push", cid)
     assert api.converse("hello child", cid) == "child bye"
     mark("child_turn", cid)
-    api.pop_fsm(cid)
+    pop_frame(api, cid)
     mark("pop", cid)
-    assert "".join(api.converse_stream("go", cid)) == "working"
-    mark("stream", cid)
+    assert api.converse("go", cid) == "working"
+    mark("second_turn", cid)
     api.update_context(
         cid,
         {
@@ -359,7 +358,6 @@ class TestTheExpectedTable:
             "response_generation",
             "greeting",
             "data_extraction",
-            "response_stream",
             "completion",
         }
 
@@ -455,10 +453,10 @@ class TestTheProducers:
     def test_the_stack_events_name_the_child_and_the_frame(self, log: EventLog):
         api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
         cid, _ = api.start_conversation()
-        api.push_fsm(cid, copy.deepcopy(_CHILD))
+        push_frame(api, cid, _CHILD)
         child_id = api.get_sub_conversation_id(cid)
         api.update_context(cid, {"note": 1})
-        api.pop_fsm(cid, returns={"result": "note"})
+        pop_frame(api, cid, {"result": 1})
         push, pop = _events(log, cid, "stack/push", "stack/pop")
         assert (push["frame"], push["depth"], push["child_conversation_id"]) == (
             0,
@@ -509,8 +507,8 @@ def _types_of(log: EventLog, cid: str, after: int = 0) -> set[str]:
 
 
 def _scenario_turns(log: EventLog) -> set[str]:
-    """``start_conversation``, ``converse``, ``push_fsm``, ``pop_fsm``, a stream, ``update_context``
-    and ``advance`` on a scripted engine."""
+    """``start_conversation``, ``converse``, a push, a pop, ``update_context`` and ``advance`` on a
+    scripted engine."""
     _, cid, _ = _run(log)
     return _types_of(log, cid)
 
@@ -805,7 +803,7 @@ class TestFailClosedAtTheSites:
             patch.object(jsonl, "_write", side_effect=OSError("disk full")),
             patch("fsm_llm.runtime.log.logger") as warned,
         ):
-            api.push_fsm(cid, copy.deepcopy(_SILENT_CHILD))
+            push_frame(api, cid, _SILENT_CHILD)
         assert api.get_stack_depth(cid) == 2
         assert warned.warning.called
 
@@ -822,7 +820,7 @@ class TestFailClosedAtTheSites:
             patch.object(jsonl, "_write", side_effect=OSError("disk full")),
             patch("fsm_llm.runtime.log.logger") as warned,
         ):
-            await api.apush_fsm(cid, copy.deepcopy(_SILENT_CHILD))
+            await apush_frame(api, cid, _SILENT_CHILD)
             log.release(cid)  # the drain: the job has run when it returns
         assert api.get_stack_depth(cid) == 2
         assert "stack/push not written" in warned.warning.call_args.args[0]
@@ -846,7 +844,7 @@ class TestFailClosedAtTheSites:
             patch.object(log, "put_json", side_effect=failing),
             patch("fsm_llm.engine.api.events.logger") as warned,
         ):
-            await api.apush_fsm(cid, copy.deepcopy(_SILENT_CHILD))
+            await apush_frame(api, cid, _SILENT_CHILD)
             log.release(cid)
         (push,) = _events(log, cid, "stack/push")
         assert push["definition_unrecorded"] is True and "definition_ref" not in push
@@ -877,7 +875,7 @@ class TestAFrameEndedBeforeItsRecordIsAnFsmError:
     ):
         api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
         cid, _ = api.start_conversation()
-        api.push_fsm(cid, copy.deepcopy(_CHILD))
+        push_frame(api, cid, _CHILD)
         child = api.get_sub_conversation_id(cid)
         real = api.fsm_manager.update_conversation_context
 
@@ -929,8 +927,8 @@ class TestTheProviderPath:
         assert not [e for e in log.read(cid) if e.get("source") == "engine"]
 
     def test_a_failing_provider_call_is_one_provider_error_not_two(self, log: EventLog):
-        """`_send` already writes the error of a non-streamed observed call; the engine wrapper
-        must not write a second one."""
+        """`_send` already writes the error of an observed call; the engine wrapper must not
+        write a second one."""
         api = API(
             self._chat(),
             llm_interface=LiteLLMInterface(model="gpt-4o"),
@@ -959,105 +957,19 @@ def _request() -> ResponseGenerationRequest:
     return ResponseGenerationRequest(system_prompt="Greet.", user_message="hi")
 
 
-class TestTheStreamRecorder:
-    def test_a_consumed_stream_writes_one_response_not_abandoned(self, log: EventLog):
-        llm = ScriptedLLM(stream_chunks=["a", "b"])
-        with bind(log, "root-1"):
-            with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                got = list(sync_stream(call, llm.generate_response_stream(_request())))
-                call.stream_done("".join(got))
-        request, response = list(log.read("root-1"))
-        assert (request["type"], request["stream"]) == ("llm/request", True)
-        assert (
-            response["abandoned"] is False and response["request_seq"] == request["seq"]
-        )
-
-    def test_an_unfinished_stream_is_abandoned_without_being_told(self, log: EventLog):
-        llm = ScriptedLLM(stream_chunks=["a", "b"])
-        with bind(log, "root-1"):
-            with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                chunks = iter(
-                    sync_stream(call, llm.generate_response_stream(_request()))
-                )
-                assert next(chunks) == "a"
-                call.stream_done("a")
-        assert list(log.read("root-1"))[-1]["abandoned"] is True
-
-    def test_a_stream_that_raised_writes_a_provider_error_and_no_response(
-        self, log: EventLog
-    ):
-        def _broken() -> Iterator[str]:
-            yield "a"
-            raise RuntimeError("PRIVATE")
-
-        llm = ScriptedLLM()
-        with bind(log, "root-1"):
-            with pytest.raises(RuntimeError):
-                with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                    try:
-                        list(sync_stream(call, _broken()))
-                    finally:
-                        call.stream_done("a")
-        assert [e["type"] for e in log.read("root-1")] == [
-            "llm/request",
-            "provider/error",
-        ]
-
-    def test_a_wrapper_around_a_real_interface_logs_one_stream_request(
-        self, log: EventLog
-    ):
+class TestAWrapperIsLoggedOnce:
+    def test_a_wrapper_around_a_real_interface_logs_one_request(self, log: EventLog):
         wrapper = _Wrapper()
-        stream = iter([_chunk("a"), _chunk("b")])
         with bind(log, "root-1"):
-            with patch(COMPLETION, return_value=stream) as completion:
-                with llm_call(
-                    wrapper, "response_stream", _request(), stream=True
-                ) as call:
-                    got = list(
-                        sync_stream(call, wrapper.generate_response_stream(_request()))
-                    )
-                    call.stream_done("".join(got))
+            with patch(COMPLETION, return_value=_reply("ab")) as completion:
+                with llm_call(wrapper, "response_generation", _request()) as call:
+                    call.response(wrapper.generate_response(_request()))
         assert completion.call_count == 1
         assert [e["type"] for e in log.read("root-1")] == [
             "llm/request",
             "llm/response",
         ]
         assert {e["source"] for e in log.read("root-1")} == {"engine"}
-
-    def test_a_stream_consumed_on_another_thread_leaves_no_observer_behind(
-        self, log: EventLog
-    ):
-        """The suppression is bound per chunk and reset in the context that set it, so a stream
-        read from a thread of its own raises nothing and the observer of this context is intact."""
-        from fsm_llm.llm.observer import _ACTIVE
-
-        llm = ScriptedLLM(stream_chunks=["a", "b"])
-        errors: list[BaseException] = []
-        with bind(log, "root-1") as scope:
-            with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                chunks = iter(
-                    sync_stream(call, llm.generate_response_stream(_request()))
-                )
-                assert next(chunks) == "a"  # the first chunk is read in THIS context
-
-                def read() -> None:
-                    try:
-                        list(chunks)
-                    except BaseException as exc:  # pragma: no cover - reported below
-                        errors.append(exc)
-
-                thread = threading.Thread(
-                    target=contextvars.Context().run, args=(read,)
-                )
-                thread.start()
-                thread.join()
-                assert _ACTIVE.get() is scope.observer
-                call.stream_done("ab")
-        assert errors == []
-        assert [e["type"] for e in log.read("root-1")] == [
-            "llm/request",
-            "llm/response",
-        ]
 
 
 class TestThePrivacyOfTheRequestBlob:
@@ -1104,7 +1016,6 @@ class TestThePrivacyOfTheRequestBlob:
 
 _CALLS = {
     "generate_response",
-    "generate_response_stream",
     "extract_field",
     "extract_bulk_data",
     "complete",
@@ -1131,17 +1042,14 @@ class TestEverySiteIsWrapped:
 
     @staticmethod
     def _called(node: ast.AST) -> str | None:
-        """The model method a call node calls: ``x.<name>(...)``, ``acall(x, "<name>", ...)`` or
-        ``acall_stream(x, "<name>", ...)``.
-        """
+        """The model method a call node calls: ``x.<name>(...)`` or ``acall(x, "<name>", ...)``."""
         if not isinstance(node, ast.Call):
             return None
         if isinstance(node.func, ast.Attribute):
             return node.func.attr if node.func.attr in _CALLS else None
         named = (
             getattr(node.args[1], "value", None)
-            if getattr(node.func, "id", None) in ("acall", "acall_stream")
-            and len(node.args) > 1
+            if getattr(node.func, "id", None) == "acall" and len(node.args) > 1
             else None
         )
         return named if named in _CALLS else None
@@ -1162,45 +1070,20 @@ class TestEverySiteIsWrapped:
             node = parents[node]
             if node is function:
                 return False
-            if isinstance(node, ast.AsyncWith) and (
-                TestEverySiteIsWrapped._opens_allm_call(node)
-                or any(
-                    isinstance(item.context_expr, ast.Call)
-                    and getattr(item.context_expr.func, "id", None) == "allm_call"
-                    for item in node.items
-                )
+            if isinstance(node, ast.AsyncWith) and any(
+                isinstance(item.context_expr, ast.Call)
+                and getattr(item.context_expr.func, "id", None) == "allm_call"
+                for item in node.items
             ):
                 return True
         return False
-
-    @staticmethod
-    def _opens_allm_call(node: ast.AsyncWith) -> bool:
-        """True for ``async with AsyncExitStack() as s:`` whose body opens the recording block
-        with ``s.enter_async_context(allm_call(...))``: the form of the stream site of
-        ``engine/turn/pass2.py``, which must set the role scope for the
-        one await that opens the block and never across its ``yield``, so it cannot be an
-        ``async with allm_call`` statement. The stack closes the block on every exit.
-        """
-        is_stack = any(
-            isinstance(item.context_expr, ast.Call)
-            and getattr(item.context_expr.func, "id", None) == "AsyncExitStack"
-            for item in node.items
-        )
-        return is_stack and any(
-            isinstance(call, ast.Call)
-            and getattr(call.func, "attr", None) == "enter_async_context"
-            and call.args
-            and isinstance(call.args[0], ast.Call)
-            and getattr(call.args[0].func, "id", None) == "allm_call"
-            for call in ast.walk(node)
-        )
 
     def test_every_model_call_of_the_engine_is_inside_its_recording_block(self):
         sites = self._sites()
         unlogged = [(p.name, line) for p, line, wrapped in sites if not wrapped]
         assert unlogged == []
 
-    def test_the_sweep_finds_the_seven_sites(self):
+    def test_the_sweep_finds_the_six_sites(self):
         names = sorted(p.name for p, _, _ in self._sites())
         assert names == [
             "bulk.py",
@@ -1209,16 +1092,11 @@ class TestEverySiteIsWrapped:
             "llm.py",
             "pass2.py",
             "pass2.py",
-            "pass2.py",
         ]
 
     def test_the_sweep_sees_a_call_through_acall_and_flags_it_unwrapped(self):
         for source, name in [
             ('async def f(x):\n    return await acall(x, "complete", 1)\n', "complete"),
-            (
-                'async def f(x):\n    return acall_stream(x, "generate_response_stream")\n',
-                "generate_response_stream",
-            ),
             ('async def f(x):\n    return await acall(x, "_send", 1)\n', None),
             ("async def f(x):\n    return await acall(x)\n", None),
         ]:
@@ -1226,45 +1104,13 @@ class TestEverySiteIsWrapped:
             call = next(
                 n
                 for n in ast.walk(tree)
-                if isinstance(n, ast.Call)
-                and getattr(n.func, "id", "") in ("acall", "acall_stream")
+                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "acall"
             )
             assert self._called(call) == name
         tree = ast.parse('async def f(x):\n    return await acall(x, "complete", 1)\n')
         call = next(n for n in ast.walk(tree) if isinstance(n, ast.Call))
         parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
         assert self._inside_llm_call(call, parents) is False
-
-    def test_the_sweep_accepts_the_exit_stack_form_of_the_stream_site_only_with_allm_call(
-        self,
-    ):
-        def inside(source: str) -> bool:
-            tree = ast.parse(source)
-            call = next(
-                n
-                for n in ast.walk(tree)
-                if isinstance(n, ast.Call)
-                and getattr(n.func, "id", "") == "acall_stream"
-            )
-            parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
-            return self._inside_llm_call(call, parents)
-
-        stacked = (
-            "async def f(x):\n"
-            "    async with AsyncExitStack() as opened:\n"
-            "        call = await opened.enter_async_context(allm_call(x, 'a', 1))\n"
-            "        return acall_stream(x, 'generate_response_stream', 1)\n"
-        )
-        assert inside(stacked) is True
-        # a stack that opens something else is no recording block
-        assert inside(stacked.replace("allm_call(", "other(")) is False
-        # and a bare call opened outside any stack or block is flagged as before
-        assert (
-            inside(
-                "async def f(x):\n    return acall_stream(x, 'generate_response_stream', 1)\n"
-            )
-            is False
-        )
 
     def test_the_sweep_flags_the_sync_block_inside_an_async_body(self):
         """The hop is the point: ``with llm_call`` in an ``async def`` is still unwrapped."""
@@ -1341,24 +1187,14 @@ class TestTheRoleLabel:
     """
 
     @staticmethod
-    def _logged_call(
-        log: EventLog, role: str | None, *, stream: bool = False
-    ) -> list[dict[str, Any]]:
+    def _logged_call(log: EventLog, role: str | None) -> list[dict[str, Any]]:
         from fsm_llm.llm.purpose import role_scope
 
-        llm = ScriptedLLM(stream_chunks=["a", "b"], default_response="ok")
+        llm = ScriptedLLM(default_response="ok")
         root = f"root-{len(list(log.conversation_ids()))}"
         with bind(log, root), role_scope(role):
-            if stream:
-                with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                    call.stream_done(
-                        "".join(
-                            sync_stream(call, llm.generate_response_stream(_request()))
-                        )
-                    )
-            else:
-                with llm_call(llm, "response_generation", _request()) as call:
-                    call.response(llm.generate_response(_request()))
+            with llm_call(llm, "response_generation", _request()) as call:
+                call.response(llm.generate_response(_request()))
         return list(log.read(root))
 
     def test_a_long_underscored_role_name_the_loader_accepts_is_written(

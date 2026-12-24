@@ -9,7 +9,6 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -18,7 +17,7 @@ import pytest
 import fsm_llm.testing as public
 import tests.conftest as conftest
 from fsm_llm import API
-from fsm_llm.aio import iterate_sync, run_sync
+from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     CompletionRequest,
@@ -506,7 +505,6 @@ class _SyncOnly(LLMInterface):
 
     def __init__(self) -> None:
         self.threads: dict[str, int] = {}
-        self.closed = threading.Event()
 
     def complete(self, request: CompletionRequest) -> Any:
         self.threads["complete"] = threading.get_ident()
@@ -524,26 +522,15 @@ class _SyncOnly(LLMInterface):
         self.threads["extract_bulk_data"] = threading.get_ident()
         return DataExtractionResponse(extracted_data={"k": 1})
 
-    def generate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> Iterator[str]:
-        try:
-            for chunk in "abc":
-                self.threads["stream"] = threading.get_ident()
-                yield chunk
-        finally:
-            self.closed.set()
-
 
 class _Blocking(_SyncOnly):
-    """Every sync method blocks until ``release`` is set (the stream blocks in its second step)."""
+    """Every sync method blocks until ``release`` is set."""
 
     def __init__(self) -> None:
         super().__init__()
         self.entered, self.release = threading.Event(), threading.Event()
         self.finished = threading.Event()
         self.inside = 0
-        self.held: Iterator[str] | None = None
 
     def _block(self) -> None:
         self.inside += 1
@@ -567,20 +554,6 @@ class _Blocking(_SyncOnly):
         self._block()
         return super().extract_bulk_data(request)
 
-    def generate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> Iterator[str]:
-        self.held = self._stream()  # held here, so only an explicit close() ends it
-        return self.held
-
-    def _stream(self) -> Iterator[str]:
-        try:
-            yield "a"
-            self._block()
-            yield "b"
-        finally:
-            self.closed.set()
-
 
 def _outcome(call: Any) -> tuple[Any, ...]:
     try:
@@ -600,20 +573,6 @@ class TestAsyncDefaults:
                 assert llm.threads[name] != threading.get_ident()
                 assert result == getattr(_SyncOnly(), name)(request)
 
-    async def test_the_stream_default_steps_on_workers_and_closes_on_early_exit(
-        self,
-    ) -> None:
-        llm, request = _SyncOnly(), _reply()
-        assert [c async for c in llm.agenerate_response_stream(request)] == list("abc")
-        assert llm.threads["stream"] != threading.get_ident()
-        assert llm.closed.is_set()
-        llm = _SyncOnly()
-        stream = llm.agenerate_response_stream(request)
-        assert await anext(stream) == "a"
-        assert not llm.closed.is_set()
-        await stream.aclose()
-        assert llm.closed.is_set()  # the sync generator ran its finally
-
     def test_in_sync_mode_a_default_runs_the_sync_method_inline(self, subtests) -> None:
         for name in sorted(_TWINS):
             with subtests.test(name=name):
@@ -623,14 +582,6 @@ class TestAsyncDefaults:
                 )  # no event loop here
                 assert llm.threads[name] == threading.get_ident()
                 assert result == getattr(_SyncOnly(), name)(request)
-
-    def test_in_sync_mode_the_stream_default_is_read_inline_and_closed(self) -> None:
-        llm = _SyncOnly()
-        assert list(iterate_sync(llm.agenerate_response_stream(_reply()))) == list(
-            "abc"
-        )
-        assert llm.threads["stream"] == threading.get_ident()
-        assert llm.closed.is_set()
 
     async def test_sync_mode_on_a_loop_thread_starts_no_worker_and_runs_once(
         self,
@@ -661,30 +612,6 @@ class TestAsyncDefaults:
         )  # the documented hazard: the call is not stopped
         llm.release.set()
         assert await asyncio.to_thread(llm.finished.wait, 5)  # a late result lands
-
-    @pytest.mark.parametrize("how", ["cancel", "timeout"])
-    async def test_a_cancel_or_timeout_during_a_stream_step_is_not_a_value_error(
-        self, how: str
-    ) -> None:
-        llm = _Blocking()
-
-        async def read() -> None:
-            async for _ in llm.agenerate_response_stream(_reply()):
-                pass
-
-        if how == "cancel":
-            task = asyncio.ensure_future(read())
-            assert await asyncio.to_thread(llm.entered.wait, 5)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-        else:
-            with pytest.raises(TimeoutError):
-                async with asyncio.timeout(0.2):
-                    await read()
-        assert not llm.closed.is_set()  # a worker is still inside the generator
-        llm.release.set()
-        assert await asyncio.to_thread(llm.closed.wait, 5)  # closed when the step ended
 
     async def test_concurrent_awaits_run_the_sync_method_on_several_threads(
         self,
@@ -760,27 +687,6 @@ class TestAsyncMirror:
         monkeypatch.setattr(type(llm), name, spy)
         await _outcome_async(llm, name, _TWINS[name]())
         assert seen == [threading.get_ident()]
-
-    async def test_the_stream_twin_is_lazy_and_inline(self) -> None:
-        threads: list[int] = []
-
-        class Probe(ScriptedLLM):
-            def generate_response_stream(self, request: Any) -> Iterator[str]:
-                for chunk in super().generate_response_stream(request):
-                    threads.append(threading.get_ident())
-                    yield chunk
-
-        llm = Probe(stream_chunks=["a", "b", "c"])
-        stream = llm.agenerate_response_stream(_reply())
-        assert llm.call_history == []  # lazy, like the sync generator
-        assert await anext(stream) == "a"
-        await stream.aclose()
-        assert [name for name, _ in llm.call_history] == ["generate_response_stream"]
-        assert llm.usage().by_kind["stream"].calls == 1
-        assert threads == [threading.get_ident()]
-        rest = [c async for c in llm.agenerate_response_stream(_reply())]
-        assert rest == ["a", "b", "c"]
-        assert set(threads) == {threading.get_ident()}
 
 
 async def _outcome_async(llm: Any, name: str, request: Any) -> tuple[Any, ...]:

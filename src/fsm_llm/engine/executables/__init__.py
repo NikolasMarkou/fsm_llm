@@ -1,8 +1,6 @@
 """Executables by id: the protocol, the graph adapter, the registry and the ``Runner``.
 
-Imported by name; ``import fsm_llm`` loads none of it. The tool mount is imported by
-module, ``fsm_llm.engine.executables.primitives``, so this package keeps its pinned
-module set.
+Imported by name; ``import fsm_llm`` loads none of it.
 """
 
 from .adapters import FsmInstance, GraphExecutable

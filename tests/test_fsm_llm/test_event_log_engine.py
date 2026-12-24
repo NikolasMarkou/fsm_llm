@@ -31,9 +31,9 @@ from fsm_llm.runtime import (
     current_scope,
 )
 from fsm_llm.runtime.stores import jsonl
-from fsm_llm.runtime.usage import usage_from_events
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm.event_log_support import _chunk, _reply, _Wrapper, tree_bytes
+from tests.test_fsm_llm.event_log_support import tree_bytes
+from tests.test_fsm_llm.support import push_frame
 from tests.test_fsm_llm.test_fsm_lock_order import (
     _PINNED,
     _short,
@@ -86,9 +86,7 @@ RECORD = EventType.CONTEXT_RECORD.value
 
 
 def _llm() -> ScriptedLLM:
-    return ScriptedLLM(
-        responses={"chat": "ok", "done": "bye"}, stream_chunks=["o", "k"]
-    )
+    return ScriptedLLM(responses={"chat": "ok", "done": "bye"})
 
 
 def _api(log: EventLog, llm: Any = None, definition: Any = _FSM, **kwargs: Any) -> API:
@@ -160,15 +158,6 @@ class TestTurnBoundary:
         assert record["source"] == "start" and record["state"] == "chat"
         assert _state(log, record)["conversation_history"] == [{"system": "ok"}]
 
-    def test_a_consumed_stream_is_one_committed_turn(self, log: EventLog):
-        api = _api(log)
-        cid, _ = api.start_conversation()
-        assert "".join(api.converse_stream("hi", cid)) == "ok"
-        assert _boundary(log, cid) == [RECORD, START, END]
-        assert _of(log, cid, END)[0]["outcome"] == "committed"
-        assert "".join(api.advance_stream(cid)) == "ok"
-        assert _boundary(log, cid)[-2:] == [START, END]
-
     def test_a_turn_run_inside_an_except_block_is_still_committed(self, log: EventLog):
         """``sys.exc_info()`` in a ``finally`` would answer with the CALLER's exception here."""
         api = _api(log)
@@ -177,7 +166,7 @@ class TestTurnBoundary:
             raise ValueError("handled by the caller")
         except ValueError:
             api.converse("hi", cid)
-            "".join(api.converse_stream("again", cid))
+            api.advance(cid)
         assert [e["outcome"] for e in _of(log, cid, END)] == ["committed", "committed"]
 
     def test_a_pass2_failure_is_rolled_back_to_the_pre_turn_state(self, log: EventLog):
@@ -194,17 +183,6 @@ class TestTurnBoundary:
             api.get_conversation_history(cid)
             == _state(log, start)["conversation_history"]
         )
-
-    def test_an_abandoned_stream_is_abandoned(self, log: EventLog):
-        api = _api(log)
-        cid, _ = api.start_conversation()
-        stream = api.converse_stream("hi", cid)
-        assert next(stream) == "o"
-        stream.close()
-        assert _boundary(log, cid) == [RECORD, START, END]
-        start, end = _of(log, cid, START, END)
-        assert end["outcome"] == "abandoned"
-        assert end["state_ref"] != start["state_ref"]  # the partial reply is kept
 
     def test_an_interrupt_is_interrupted(self, log: EventLog):
         llm = _Interrupting(responses={"chat": "ok"})
@@ -343,12 +321,11 @@ class TestStrangler:
                 seen.append(current_scope())
                 return super().generate_response(request)
 
-        llm = Spy(responses={"chat": "ok", "done": "bye"}, stream_chunks=["o", "k"])
+        llm = Spy(responses={"chat": "ok", "done": "bye"})
         api = API(_FSM, llm_interface=llm)
         cid, _ = api.start_conversation()
         api.converse("a", cid)
         api.advance(cid)
-        "".join(api.converse_stream("b", cid))
         assert seen and all(scope.log is api.event_log for scope in seen)
         assert all((scope.root_id, scope.frame) == (cid, 0) for scope in seen)
         assert api.event_log.root is None
@@ -360,12 +337,7 @@ class TestStrangler:
     ):
         def run(api: API) -> tuple[Any, ...]:
             cid, greeting = api.start_conversation()
-            replies = [
-                api.converse("a", cid),
-                api.advance(cid).response,
-                "".join(api.converse_stream("b", cid)),
-                "".join(api.advance_stream(cid)),
-            ]
+            replies = [api.converse("a", cid), api.advance(cid).response]
             return (
                 greeting,
                 replies,
@@ -382,12 +354,7 @@ class TestStrangler:
     def test_the_lock_order_holds_with_the_log_on(self, log: EventLog):
         from tests.test_fsm_llm.test_fsm_lock_order import _OPERATIONS, _build
 
-        for operation in (
-            "process_message",
-            "advance",
-            "process_message_stream",
-            "advance_stream",
-        ):
+        for operation in ("process_message", "advance"):
             manager, cid, events = _build()
             with bind(log, f"lock-order-{operation.replace('_', '-')}"):
                 _OPERATIONS[operation](manager, cid)
@@ -398,7 +365,7 @@ class TestStrangler:
             for n in log.conversation_ids()
             if n.startswith("lock-order-")
         }
-        assert len(written) == 4
+        assert len(written) == 2
         assert all(
             kinds[:1] == [START] and kinds[-1:] == [END] for kinds in written.values()
         )
@@ -467,7 +434,7 @@ class TestOptIn:
     def test_a_pushed_child_turn_carries_the_root_id_and_a_frame(self, log: EventLog):
         api = _api(log)
         cid, _ = api.start_conversation()
-        api.push_fsm(cid, FSMDefinition(**_FSM))
+        push_frame(api, cid, FSMDefinition(**_FSM))
         api.converse("inside the child", cid)
         starts = _of(log, cid, START)
         assert [e["frame"] for e in starts] == [1]
@@ -497,55 +464,3 @@ class TestThreads:
             kinds = _types(log, cid)
             assert _boundary(log, cid) == [RECORD, *[START, END] * 3]
             assert [e["seq"] for e in log.read(cid)] == list(range(1, len(kinds) + 1))
-
-
-class _RaisesBeforeItsIterator(ScriptedLLM):
-    """A plain ``def``: it opens the connection eagerly and fails before any iterator exists."""
-
-    def generate_response_stream(self, request: Any) -> Any:
-        raise ConnectionError("connect failed before the first chunk")
-
-
-class _EagerWrapper(_Wrapper):
-    """A custom interface around a real one that reads the whole provider stream up front."""
-
-    def generate_response_stream(self, request: Any) -> Any:
-        return iter(list(self.inner.generate_response_stream(request)))
-
-
-def _streamed_provider(**kwargs: Any) -> Any:
-    return iter([_chunk("o"), _chunk("k")]) if kwargs.get("stream") else _reply("ok")
-
-
-class TestAStreamThroughTheEngine:
-    """D3 and D5 (runtime audit 1.2, M1 and 2.4): what a streamed Pass 2 writes."""
-
-    def test_an_eager_wrapper_around_a_real_interface_logs_one_request(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log, _EagerWrapper())
-        with patch("fsm_llm.llm.providers.litellm.completion", _streamed_provider):
-            cid, _ = api.start_conversation()
-            assert "".join(api.converse_stream("hi", cid)) == "ok"
-        streamed = [e for e in _of(log, cid, "llm/request") if e["stream"]]
-        assert [e["source"] for e in streamed] == ["engine"]  # never also "provider"
-        (response,) = [e for e in _of(log, cid, "llm/response") if e.get("stream")]
-        assert response["abandoned"] is False
-        assert response["request_seq"] == streamed[0]["seq"]
-
-    def test_a_plain_def_stream_that_raises_is_a_provider_error_not_an_abandon(
-        self, log: EventLog
-    ) -> None:
-        api = _api(log, _RaisesBeforeItsIterator(responses={"chat": "ok"}))
-        cid, _ = api.start_conversation()
-        with pytest.raises(
-            FSMError
-        ):  # the manager wraps it, chained from the ConnectionError
-            "".join(api.converse_stream("hi", cid))
-        (request,) = [e for e in _of(log, cid, "llm/request") if e["stream"]]
-        (error,) = _of(log, cid, "provider/error")
-        assert error["error_type"] == "ConnectionError" and error["stream"] is True
-        assert error["request_seq"] == request["seq"]
-        assert not [e for e in _of(log, cid, "llm/response") if e.get("stream")]
-        assert usage_from_events(log.read(cid)).errors == 1  # the outage is counted
-        assert _of(log, cid, END)[-1]["outcome"] == "rolled_back"

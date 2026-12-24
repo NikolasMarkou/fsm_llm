@@ -47,7 +47,6 @@ class _Pending(NamedTuple):
 
     request_seq: int
     call_type: str
-    stream: bool
     model: str | None = None
     purpose: str = ""
     tools_sent: bool = False
@@ -273,7 +272,7 @@ async def alog_request(
     **fields: Any,
 ) -> int:
     """The async twin of ``log_request``: ONE lane job. *fields* hold ``source``, ``call_type``,
-    ``purpose`` (and ``stream``): a cancelled await queues the request's ``provider/error``."""
+    ``purpose``: a cancelled await queues the request's ``provider/error``."""
     seen: list[int] = []
     body = prebuilt(scope, build)
 
@@ -295,7 +294,7 @@ async def alog_request(
     # async generator awaited on, and `allm_call` is one), and no arm of the model call sees a
     # `GeneratorExit`. So the error is left for `TurnScope.close_requests`, which the closed
     # turn calls before its `turn/end`: first while the write is awaited, then, by `seq`, until
-    # the outcome of the call is recorded. A stream records its own end, and in sync mode the
+    # the outcome of the call is recorded. In sync mode the
     # body runs to its end whoever closes the caller.
     writing = object()
     scope.unfinished[writing] = closed
@@ -310,7 +309,7 @@ async def alog_request(
         scope.settled(writing)
         raise
     scope.settled(writing)
-    if not (fields.get("stream") or SYNC.get()):
+    if not SYNC.get():
         scope.unfinished[seq] = closed
     return seq
 
@@ -332,7 +331,6 @@ def _failed_request(
             call_type=fields["call_type"],
             purpose=fields["purpose"],
             **error_fields(error, tools_sent=tools_sent),
-            **({"stream": True} if fields.get("stream") else {}),
         )
 
 
@@ -341,8 +339,6 @@ class _ScopeObserver:
 
     def __init__(self, scope: TurnScope) -> None:
         self._scope = scope
-        #: ``seq`` of the latest ``llm/request`` this observer wrote (a stream's reply links to it).
-        self.last_request_seq: int | None = None
 
     def begin_send(self, call: dict[str, Any], *, call_type: str) -> object | None:
         return run_sync(self.abegin_send(call, call_type=call_type))
@@ -352,7 +348,7 @@ class _ScopeObserver:
     ) -> object | None:
         """The one body: the request is ONE lane job (``alog_request``), inline in sync mode."""
         purpose = resolve_purpose(call_type).value
-        stream, tools_sent = bool(call.get("stream")), call.get("tools") is not None
+        tools_sent = call.get("tools") is not None
         model = call.get("model")
         seq = await alog_request(
             self._scope,
@@ -362,24 +358,21 @@ class _ScopeObserver:
             call_type=call_type,
             purpose=purpose,
             model=model,
-            stream=stream,
             **role_field(),
         )
-        self.last_request_seq = seq
         model = model if isinstance(model, str) else None
-        return _Pending(seq, call_type, stream, model, purpose, tools_sent)
+        return _Pending(seq, call_type, model, purpose, tools_sent)
 
     async def aend_send(self, token: object | None, response: Any) -> None:
         """The async twin of ``end_send``: the reply blob and line are ONE lane job."""
-        if isinstance(token, _Pending) and not token.stream:
+        if isinstance(token, _Pending):
             self._scope.settled(token.request_seq)
             await self._scope.log.lane_call(
                 self._scope.root_id, self.end_send, token, response
             )
 
     def end_send(self, token: object | None, response: Any) -> None:
-        # A stream is never read here: its one ``llm/response`` is ``LlmCall.stream_done``.
-        if not isinstance(token, _Pending) or token.stream:
+        if not isinstance(token, _Pending):
             return
         scope = self._scope
         scope.settled(token.request_seq)
@@ -395,9 +388,7 @@ class _ScopeObserver:
         )
 
     def fail_send(self, token: object | None, error: BaseException) -> None:
-        # A stream fails while it is read, outside `_send`: `allm_call` writes its one
-        # `provider/error` (as `end_send` leaves its one reply to `stream_done`).
-        if not isinstance(token, _Pending) or token.stream:
+        if not isinstance(token, _Pending):
             return
         self._scope.settled(token.request_seq)
         write_quietly(

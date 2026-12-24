@@ -10,7 +10,6 @@ that need a directory (refused by name). Counts and bytes, never timing.
 from __future__ import annotations
 
 import asyncio
-import copy
 import subprocess
 import sys
 import threading
@@ -37,7 +36,10 @@ from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.runtime.stores.memory import MemoryStore
 from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm.event_log_support import child_env, has_writer
-from tests.test_fsm_llm.support import _state
+from tests.test_fsm_llm.support import (
+    _state,
+    push_frame,
+)
 
 _FSM: dict[str, Any] = {
     "name": "Memory",
@@ -369,7 +371,7 @@ class TestNoHistory:
         api = _api()
         conversation_id, _ = _turns(api, 5)
         api.update_context(conversation_id, {"note": "between turns"})
-        api.push_fsm(conversation_id, copy.deepcopy(_FSM), inputs={"k": 1})
+        push_frame(api, conversation_id, _FSM, handed={"k": 1})
         api.converse("to the child", conversation_id)
         api.update_context(conversation_id, {"child_note": "kept"})
         live = (api.get_data(conversation_id), api.get_stack_depth(conversation_id))
@@ -496,7 +498,7 @@ class TestNoHistory:
     def test_the_log_holds_exactly_what_a_fold_reads(self) -> None:
         api = _api()
         conversation_id, _ = _turns(api, 3)
-        api.push_fsm(conversation_id, copy.deepcopy(_FSM), inputs={"k": 1})
+        push_frame(api, conversation_id, _FSM, handed={"k": 1})
         api.converse("to the child", conversation_id)
         log, read = api.event_log, set()
 

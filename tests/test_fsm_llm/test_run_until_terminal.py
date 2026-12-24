@@ -1,9 +1,8 @@
-"""``API.run_until_terminal`` and ``run_until_terminal_stream``: bounded runs of
-message-free steps.
+"""``API.run_until_terminal``: bounded runs of message-free steps.
 
 Pinned here: both budgets are checked before each step, ``before_step`` runs
 once before each step, the top of the FSM stack is asked again every round,
-and the stream form is lazy and holds no lock between steps.
+and no turn is open between steps.
 """
 
 from __future__ import annotations
@@ -28,14 +27,13 @@ from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResp
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import bind_api_clock
+from tests.test_fsm_llm.support import calling_api
 from tests.test_fsm_llm.test_advance import (
-    _CHUNKS,
     _REPLY,
     _always,
     _ScriptedLLM,
     _start,
     _state,
-    _StreamingLLM,
     _trip_fsm,
     _when_set,
 )
@@ -111,19 +109,6 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> _FakeClock:
 
 class _SlowLLM(_ScriptedLLM):
     """Every field extraction costs ``seconds`` on the fake clock."""
-
-    def __init__(self, clock: _FakeClock, seconds: float, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._clock = clock
-        self._seconds = seconds
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        self._clock.advance(self._seconds)
-        return super().extract_field(request)
-
-
-class _SlowStreamingLLM(_StreamingLLM):
-    """``_StreamingLLM`` whose field extractions cost fake-clock seconds."""
 
     def __init__(self, clock: _FakeClock, seconds: float, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -291,6 +276,17 @@ class TestBeforeStep:
         # Step 1's hook ran before any LLM work of step 1.
         assert calls == [(1, "collect", 0), (2, "plan", 1)]
 
+    def test_no_turn_is_open_between_steps(self):
+        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+        open_turns: list[bool] = []
+
+        def _hook(step: int) -> None:
+            open_turns.append(conv_id in api.fsm_manager._active_turns)
+
+        api.run_until_terminal(conv_id, max_steps=5, before_step=_hook)
+
+        assert open_turns == [False, False]
+
     def test_not_called_for_a_step_the_budget_refuses(self):
         api, conv_id = _start(_loop_fsm(), _ScriptedLLM())
         seen: list[int] = []
@@ -346,271 +342,33 @@ class TestBeforeStep:
 
 
 class TestRunStack:
-    def test_loop_follows_a_sub_fsm_pushed_and_popped_between_steps(self):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        _push_sub_on_entry(api, conv_id, "plan")
-
-        results = api.run_until_terminal(
-            conv_id, max_steps=10, before_step=_PopEndedSub(api, conv_id)
+    def test_the_loop_follows_a_child_that_a_call_pushes_and_pops(self):
+        """The pop is no step: five steps fit a budget of five."""
+        api = calling_api(
+            _sub_fsm(),
+            llm=_ScriptedLLM({"city": "Paris"}),
+            parent=_trip_fsm(),
+            at="plan",
         )
-
-        assert _path(results) == [
-            ("collect", "plan"),
-            ("sub_work", "sub_done"),
-            ("plan", "done"),
-        ]
-        # The sub-FSM's last step reports ``ended``; the run went on because
-        # the top of the stack, asked again, was the parent.
-        assert [r.ended for r in results] == [False, True, True]
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "done"
-
-    def test_stream_loop_follows_the_stack_too(self):
-        api, conv_id = _start(_trip_fsm(), _StreamingLLM({"city": "Paris"}))
-        _push_sub_on_entry(api, conv_id, "plan")
-        states: list[str] = []
-
-        def _hook(step: int) -> None:
-            states.append(api.get_current_state(conv_id))
-
-        chunks = list(
-            api.run_until_terminal_stream(conv_id, max_steps=10, before_step=_hook)
-        )
-
-        # Nobody pops: the hook is offered the ended sub-FSM once and
-        # the run ends when the FSM on top of the stack ends.
-        assert states == ["collect", "sub_work", "sub_done"]
-        assert chunks == []
-        assert api.get_stack_depth(conv_id) == 2
-        assert api.get_current_state(conv_id) == "sub_done"
-        api.pop_fsm(conv_id)
-        assert "".join(api.run_until_terminal_stream(conv_id, max_steps=10)) == "".join(
-            _CHUNKS
-        )
-
-    def test_sub_fsm_pushed_by_before_step_is_run(self):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-
-        def _hook(step: int) -> None:
-            if step == 2:
-                api.push_fsm(conv_id, _sub_fsm())
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=_hook)
-
-        assert _path(results) == [("collect", "plan"), ("sub_work", "sub_done")]
-
-
-def _push_sub_on_entry(api: API, conv_id: str, target: str) -> None:
-    """Make every run of *api* push ``_sub_fsm`` once, before the step that begins with
-    the root standing in ``target`` (nobody pops it on the sub's terminal). The push is the
-    first thing its ``before_step`` does, so a hook of the test sees the pushed frame."""
-    pushed: list[str] = []
-
-    def pushing(hook: Any) -> Any:
-        def before(step: int) -> None:
-            if (
-                not pushed
-                and api.get_stack_depth(conv_id) == 1
-                and api.get_current_state(conv_id) == target
-            ):
-                pushed.append(api.push_fsm(conv_id, _sub_fsm()))
-            if hook is not None:
-                hook(step)
-
-        return before
-
-    for name in ("run_until_terminal", "run_until_terminal_stream"):
-        real = getattr(api, name)
-
-        def run(cid: str, *, _real: Any = real, before_step: Any = None, **kw: Any):
-            # once the sub is pushed a run with no hook of its own gets none
-            hook = None if pushed and before_step is None else pushing(before_step)
-            return _real(cid, before_step=hook, **kw)
-
-        setattr(api, name, run)
-
-
-class _PopEndedSub:
-    """``before_step`` hook: records ``(n, state, depth)`` and pops the top
-    frame when it is an ended pushed frame."""
-
-    def __init__(self, api: API, conv_id: str, *, pops: bool = True) -> None:
-        self.api = api
-        self.conv_id = conv_id
-        self.pops = pops
-        self.calls: list[tuple[int, str, int]] = []
-
-    def __call__(self, step: int) -> None:
-        depth = self.api.get_stack_depth(self.conv_id)
-        self.calls.append((step, self.api.get_current_state(self.conv_id), depth))
-        if self.pops and depth > 1 and self.api.has_conversation_ended(self.conv_id):
-            self.api.pop_fsm(self.conv_id)
-
-
-class TestBeforeStepPopsEndedFrame:
-    """D-052 of plan 944e2692: when the top of the stack is an ended pushed
-    frame, the round offers it to ``before_step`` once; a pop lets the run go
-    on to the parent's terminal. RED on the parent: the run returned at the
-    sub-FSM's terminal without calling the hook.
-    """
-
-    def _api(self, target: str = "plan", llm: Any = None) -> tuple[API, str]:
-        api, conv_id = _start(_trip_fsm(), llm or _ScriptedLLM({"city": "Paris"}))
-        _push_sub_on_entry(api, conv_id, target)
-        return api, conv_id
-
-    def test_a_pop_lets_the_run_continue_to_the_root_terminal(self):
-        api, conv_id = self._api()
-        hook = _PopEndedSub(api, conv_id)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)
-
-        assert _path(results) == [
-            ("collect", "plan"),
-            ("sub_work", "sub_done"),
-            ("plan", "done"),
-        ]
-        # The ended-frame call carries the next step's number, which the
-        # step's own call repeats after the pop.
-        assert hook.calls == [
-            (1, "collect", 1),
-            (2, "sub_work", 2),
-            (3, "sub_done", 2),
-            (3, "plan", 1),
-        ]
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.has_conversation_ended(conv_id)
-
-    def test_the_pop_round_is_not_a_step(self):
-        api, conv_id = self._api()
-
-        results = api.run_until_terminal(
-            conv_id, max_steps=3, before_step=_PopEndedSub(api, conv_id)
-        )
-
-        assert len(results) == 3
-        assert api.get_current_state(conv_id) == "done"
-
-    def test_a_spent_steps_budget_still_lets_the_hook_pop_then_raises(self):
-        api, conv_id = self._api()
-        hook = _PopEndedSub(api, conv_id)
-
-        with pytest.raises(RunBudgetExceededError) as excinfo:
-            api.run_until_terminal(conv_id, max_steps=2, before_step=hook)
-
-        assert (excinfo.value.budget, excinfo.value.steps_done) == ("steps", 2)
-        assert hook.calls[-1] == (3, "sub_done", 2)
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "plan"
-
-    def test_a_hook_that_does_not_pop_returns_at_the_sub_terminal(self):
-        api, conv_id = self._api()
-        hook = _PopEndedSub(api, conv_id, pops=False)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)
-
-        assert _path(results) == [("collect", "plan"), ("sub_work", "sub_done")]
-        assert hook.calls[-1] == (3, "sub_done", 2)
-        assert len(hook.calls) == 3
-        assert api.get_stack_depth(conv_id) == 2
-        assert api.get_current_state(conv_id) == "sub_done"
-
-    def test_without_a_hook_the_run_returns_at_the_sub_terminal(self):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        api.advance(conv_id)  # collect -> plan
-        api.push_fsm(conv_id, _sub_fsm())
-
-        results = api.run_until_terminal(conv_id, max_steps=10)
-
-        assert _path(results) == [("sub_work", "sub_done")]
-        assert api.get_stack_depth(conv_id) == 2
-
-    def test_stream_form_pops_and_continues(self):
-        api, conv_id = self._api(llm=_StreamingLLM({"city": "Paris"}))
-        hook = _PopEndedSub(api, conv_id)
-
-        chunks = list(
-            api.run_until_terminal_stream(conv_id, max_steps=10, before_step=hook)
-        )
-
-        assert "".join(chunks) == "".join(_CHUNKS)
-        assert [state for _, state, _ in hook.calls] == [
-            "collect",
-            "sub_work",
-            "sub_done",
-            "plan",
-        ]
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.has_conversation_ended(conv_id)
-
-    def test_what_the_hook_raises_on_the_ended_frame_propagates(self):
-        llm = _ScriptedLLM({"city": "Paris"})
-        api, conv_id = self._api(llm=llm)
-
-        def _hook(step: int) -> None:
-            if api.has_conversation_ended(conv_id):
-                raise RuntimeError("merge failed")
-
-        with pytest.raises(RuntimeError, match="merge failed"):
-            api.run_until_terminal(conv_id, max_steps=10, before_step=_hook)
-
-        assert api.get_stack_depth(conv_id) == 2
-        assert api.get_current_state(conv_id) == "sub_done"
-        assert conv_id not in api.fsm_manager._active_turns
-
-    def test_a_pop_onto_an_ended_root_returns(self):
-        # The sub-FSM is pushed onto a root that stands in its terminal ``done``.
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
-        api.run_until_terminal(conv_id, max_steps=10)
-        api.push_fsm(conv_id, _sub_fsm())
-        hook = _PopEndedSub(api, conv_id)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=hook)
-
-        assert _path(results) == [("sub_work", "sub_done")]
-        assert hook.calls[-1] == (2, "sub_done", 2)
-        assert api.get_stack_depth(conv_id) == 1
-        assert api.get_current_state(conv_id) == "done"
-
-    def test_closing_the_conversation_from_the_hook_ends_the_run(self):
-        api, conv_id = self._api()
-
-        def _hook(step: int) -> None:
-            if api.has_conversation_ended(conv_id):
-                api.end_conversation(conv_id)
-
-        results = api.run_until_terminal(conv_id, max_steps=10, before_step=_hook)
-
-        assert _path(results) == [("collect", "plan"), ("sub_work", "sub_done")]
-
-    def test_a_run_called_on_an_ended_sub_frame_checks_exempt_ids_below_it(self):
-        api, conv_id = self._api()
-        api.run_until_terminal(conv_id, max_steps=10)  # stops at sub_done
-        assert api.get_stack_depth(conv_id) == 2
-
-        with pytest.raises(ValueError, match="seconds_exempt_states"):
-            api.run_until_terminal(
-                conv_id,
-                max_steps=10,
-                before_step=_PopEndedSub(api, conv_id),
-                seconds_exempt_states={"sub_work"},
-            )
-        # No hook: nothing would run, so nothing is checked.
-        assert (
-            api.run_until_terminal(
-                conv_id, max_steps=10, seconds_exempt_states={"sub_work"}
-            )
-            == ()
-        )
+        conv_id, _ = api.start_conversation({"open_child": True})
+        seen: list[tuple[int, int]] = []
 
         results = api.run_until_terminal(
             conv_id,
-            max_steps=10,
-            before_step=_PopEndedSub(api, conv_id),
-            seconds_exempt_states={"plan"},
+            max_steps=5,
+            before_step=lambda n: seen.append((n, api.get_stack_depth(conv_id))),
         )
 
-        assert _path(results) == [("plan", "done")]
+        assert _path(results) == [
+            ("collect", "plan"),
+            ("plan", "call_child"),
+            ("sub_work", "sub_done"),
+            ("call_child", "plan"),
+            ("plan", "done"),
+        ]
+        assert seen == [(1, 1), (2, 1), (3, 2), (4, 1), (5, 1)]
+        assert api.get_stack_depth(conv_id) == 1
+        assert api.has_conversation_ended(conv_id)
 
 
 class TestRunEnded:
@@ -627,142 +385,12 @@ class TestRunEnded:
         assert seen == []
         assert llm.field_requests == [] and llm.response_requests == []
 
-    def test_terminal_conversation_streams_nothing(self):
-        api, conv_id = _start(_trip_fsm(), _StreamingLLM({"city": "Paris"}))
-        list(api.run_until_terminal_stream(conv_id, max_steps=5))
-
-        assert list(api.run_until_terminal_stream(conv_id, max_steps=1)) == []
-
     def test_conversation_closed_with_end_conversation_returns_an_empty_tuple(self):
         api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
         api.run_until_terminal(conv_id, max_steps=5)
         api.end_conversation(conv_id)
 
         assert api.run_until_terminal(conv_id, max_steps=1) == ()
-        assert list(api.run_until_terminal_stream(conv_id, max_steps=1)) == []
-
-
-class TestRunStream:
-    def test_yields_the_chunks_of_speaking_states_only(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-
-        chunks = list(api.run_until_terminal_stream(conv_id, max_steps=5))
-
-        # ``plan`` is silent: only ``done`` speaks.
-        assert chunks == _CHUNKS
-        assert len(llm.stream_requests) == 1
-        assert api.has_conversation_ended(conv_id)
-
-    def test_every_speaking_state_streams_in_order(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(plan_speaks=True), llm)
-
-        chunks = list(api.run_until_terminal_stream(conv_id, max_steps=5))
-
-        assert chunks == [*_CHUNKS, *_CHUNKS]
-        assert api.get_conversation_history(conv_id)[-2:] == [
-            {"system": "".join(_CHUNKS)},
-            {"system": "".join(_CHUNKS)},
-        ]
-
-    def test_nothing_runs_before_the_first_next(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        seen: list[int] = []
-
-        stream = api.run_until_terminal_stream(
-            conv_id, max_steps=5, before_step=seen.append
-        )
-
-        assert seen == []
-        assert llm.field_requests == []
-        assert api.get_current_state(conv_id) == "collect"
-        assert conv_id not in api.fsm_manager._active_turns
-        # A never-iterated stream does not block another turn.
-        assert api.advance(conv_id).state_after == "plan"
-        stream.close()
-
-    def test_wall_clock_is_measured_from_the_first_next(self, clock):
-        llm = _SlowStreamingLLM(clock, 1.0, fields={"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-        stream = api.run_until_terminal_stream(conv_id, max_steps=5, max_seconds=10.0)
-
-        clock.advance(1000.0)  # time spent before anyone iterates is not counted
-
-        assert list(stream) == _CHUNKS
-
-    def test_closed_stream_releases_the_conversation_and_keeps_the_steps(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(plan_speaks=True), llm)
-        stream = api.run_until_terminal_stream(conv_id, max_steps=5)
-        assert next(stream) == _CHUNKS[0]
-        assert conv_id in api.fsm_manager._active_turns
-
-        stream.close()
-
-        assert conv_id not in api.fsm_manager._active_turns
-        lock = api.fsm_manager._conversation_locks[conv_id]
-        assert lock.acquire(blocking=False)
-        lock.release()
-        assert api.get_current_state(conv_id) == "plan"
-        assert api.get_conversation_history(conv_id)[-1] == {"system": _CHUNKS[0]}
-        assert _path(api.run_until_terminal(conv_id, max_steps=5)) == [("plan", "done")]
-
-    def test_no_turn_is_open_between_steps(self):
-        llm = _StreamingLLM({"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(plan_speaks=True), llm)
-        open_turns: list[bool] = []
-
-        def _hook(step: int) -> None:
-            open_turns.append(conv_id in api.fsm_manager._active_turns)
-
-        list(api.run_until_terminal_stream(conv_id, max_steps=5, before_step=_hook))
-
-        assert open_turns == [False, False]
-
-    def test_step_budget_raises_after_exactly_max_steps(self):
-        api, conv_id = _start(_loop_fsm(), _StreamingLLM())
-        seen: list[int] = []
-        stream = api.run_until_terminal_stream(
-            conv_id, max_steps=4, before_step=seen.append
-        )
-
-        with pytest.raises(RunBudgetExceededError) as excinfo:
-            list(stream)
-
-        assert seen == [1, 2, 3, 4]
-        error = excinfo.value
-        assert (error.budget, error.limit, error.steps_done) == ("steps", 4, 4)
-        assert api.get_current_state(conv_id) == "ping"
-        assert conv_id not in api.fsm_manager._active_turns
-
-    def test_slow_step_trips_max_seconds_before_the_next_step(self, clock):
-        llm = _SlowStreamingLLM(clock, 5.0)
-        api, conv_id = _start(_trip_fsm(), llm)
-        seen: list[int] = []
-        stream = api.run_until_terminal_stream(
-            conv_id, max_steps=100, max_seconds=3.0, before_step=seen.append
-        )
-
-        with pytest.raises(RunBudgetExceededError) as excinfo:
-            list(stream)
-
-        error = excinfo.value
-        assert (error.budget, error.limit, error.steps_done) == ("seconds", 3.0, 1)
-        assert seen == [1]
-        assert len(llm.field_requests) == _blocked_step_calls()
-
-    def test_mid_stream_failure_propagates_and_rolls_back_that_step(self):
-        llm = _StreamingLLM({"city": "Paris"}, fail_after=1)
-        api, conv_id = _start(_trip_fsm(), llm)
-        stream = api.run_until_terminal_stream(conv_id, max_steps=5)
-
-        with pytest.raises(FSMError):
-            list(stream)
-
-        assert api.get_current_state(conv_id) == "plan"
-        assert conv_id not in api.fsm_manager._active_turns
 
 
 class TestRunArguments:
@@ -773,8 +401,6 @@ class TestRunArguments:
 
                 with pytest.raises(ValueError, match="max_steps"):
                     api.run_until_terminal(conv_id, max_steps=max_steps)
-                with pytest.raises(ValueError, match="max_steps"):
-                    api.run_until_terminal_stream(conv_id, max_steps=max_steps)
                 assert api.get_current_state(conv_id) == "collect"
 
     def test_invalid_max_seconds_raises_value_error(self, subtests):
@@ -786,10 +412,6 @@ class TestRunArguments:
                     api.run_until_terminal(
                         conv_id, max_steps=1, max_seconds=max_seconds
                     )
-                with pytest.raises(ValueError, match="max_seconds"):
-                    api.run_until_terminal_stream(
-                        conv_id, max_steps=1, max_seconds=max_seconds
-                    )
                 assert api.get_current_state(conv_id) == "collect"
 
     def test_max_steps_is_required(self):
@@ -797,25 +419,18 @@ class TestRunArguments:
 
         with pytest.raises(TypeError):
             api.run_until_terminal(conv_id)  # type: ignore[call-arg]
-        with pytest.raises(TypeError):
-            api.run_until_terminal_stream(conv_id)  # type: ignore[call-arg]
 
     def test_budgets_and_hook_are_keyword_only(self):
         api, conv_id = _start(_trip_fsm(), _ScriptedLLM())
 
         with pytest.raises(TypeError):
             api.run_until_terminal(conv_id, 5)  # type: ignore[misc]
-        with pytest.raises(TypeError):
-            api.run_until_terminal_stream(conv_id, 5)  # type: ignore[misc]
 
     def test_unknown_conversation_raises_value_error(self):
         api, _ = _start(_trip_fsm(), _ScriptedLLM())
 
         with pytest.raises(ValueError, match="Unknown conversation ID"):
             api.run_until_terminal("nope", max_steps=1)
-        # The stream form refuses at call time, before any ``next()``.
-        with pytest.raises(ValueError, match="Unknown conversation ID"):
-            api.run_until_terminal_stream("nope", max_steps=1)
 
     def test_invalid_arguments_win_over_an_ended_conversation(self):
         api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
@@ -842,19 +457,6 @@ class TestSecondsExemptStates:
         )
 
         assert _path(results) == [("collect", "plan"), ("plan", "done")]
-        assert api.has_conversation_ended(conv_id)
-
-    def test_stream_form_honours_the_exemption(self, clock):
-        llm = _SlowStreamingLLM(clock, 5.0, fields={"city": "Paris"})
-        api, conv_id = _start(_trip_fsm(), llm)
-
-        chunks = list(
-            api.run_until_terminal_stream(
-                conv_id, max_steps=10, max_seconds=3.0, seconds_exempt_states=["plan"]
-            )
-        )
-
-        assert "".join(chunks) == _REPLY
         assert api.has_conversation_ended(conv_id)
 
     def test_a_state_not_named_is_still_stopped(self, clock):
@@ -910,10 +512,6 @@ class TestSecondsExemptStates:
 
                 with pytest.raises(ValueError, match="seconds_exempt_states"):
                     api.run_until_terminal(
-                        conv_id, max_steps=5, seconds_exempt_states=states
-                    )
-                with pytest.raises(ValueError, match="seconds_exempt_states"):
-                    api.run_until_terminal_stream(
                         conv_id, max_steps=5, seconds_exempt_states=states
                     )
                 assert api.get_current_state(conv_id) == "collect"
@@ -1155,20 +753,6 @@ class TestRunEndsWhenTheConversationIsClosed:
         assert [(r.state_before, r.state_after) for r in results] == [("ping", "pong")]
         assert api.has_conversation_ended(conv_id) is True
 
-    def test_before_step_closing_the_conversation_ends_the_stream(self):
-        api, conv_id = _start(_loop_fsm(), _StreamingLLM())
-        seen: list[int] = []
-
-        def _hook(step: int) -> None:
-            seen.append(step)
-            if step == 2:
-                api.end_conversation(conv_id)
-
-        stream = api.run_until_terminal_stream(conv_id, max_steps=5, before_step=_hook)
-
-        assert list(stream) == []
-        assert seen == [1, 2]
-
     def test_closed_between_the_check_and_the_step_returns_the_results_so_far(self):
         """What another thread's ``end_conversation`` looks like to the run:
         the round saw a live conversation, the step finds none."""
@@ -1188,22 +772,6 @@ class TestRunEndsWhenTheConversationIsClosed:
         assert [(r.state_before, r.state_after) for r in results] == [("ping", "pong")]
         assert steps == [1, 2]
 
-    def test_closed_between_the_check_and_the_step_ends_the_stream(self):
-        api, conv_id = _start(_loop_fsm(), _StreamingLLM())
-        real_stream = api.advance_stream
-        steps: list[int] = []
-
-        def _advance_stream(conversation_id: str) -> Any:
-            steps.append(len(steps) + 1)
-            if len(steps) == 2:
-                api.end_conversation(conversation_id)
-            return real_stream(conversation_id)
-
-        with patch.object(api, "advance_stream", _advance_stream):
-            assert list(api.run_until_terminal_stream(conv_id, max_steps=5)) == []
-
-        assert steps == [1, 2]
-
     def test_a_failing_step_of_a_live_conversation_still_raises(self):
         api, conv_id = _start(_loop_fsm(), _ScriptedLLM())
 
@@ -1213,13 +781,11 @@ class TestRunEndsWhenTheConversationIsClosed:
         ):
             api.run_until_terminal(conv_id, max_steps=5)
 
-    def test_an_id_that_was_never_started_raises_value_error_in_both_forms(self):
+    def test_an_id_that_was_never_started_raises_value_error(self):
         api, _ = _start(_loop_fsm(), _ScriptedLLM())
 
         with pytest.raises(ValueError, match="Unknown conversation ID"):
             api.run_until_terminal("never-started", max_steps=1)
-        with pytest.raises(ValueError, match="Unknown conversation ID"):
-            api.run_until_terminal_stream("never-started", max_steps=1)
 
 
 class TestSecondsBudgetAfterTheHook:
@@ -1240,21 +806,6 @@ class TestSecondsBudgetAfterTheHook:
         assert (raised.value.budget, raised.value.steps_done) == ("seconds", 0)
         assert api.get_current_state(conv_id) == "ping"
 
-    def test_slow_hook_starts_no_stream_step(self, clock: _FakeClock):
-        api, conv_id = _start(_loop_fsm(), _StreamingLLM())
-        stream = api.run_until_terminal_stream(
-            conv_id,
-            max_steps=50,
-            max_seconds=0.2,
-            before_step=lambda step: clock.advance(0.3),
-        )
-
-        with pytest.raises(RunBudgetExceededError) as raised:
-            list(stream)
-
-        assert (raised.value.budget, raised.value.steps_done) == ("seconds", 0)
-        assert api.get_current_state(conv_id) == "ping"
-
 
 class TestMaxSecondsType:
     """Review concern 5: ``max_seconds`` is checked like ``max_steps``."""
@@ -1266,10 +817,6 @@ class TestMaxSecondsType:
 
                 with pytest.raises(ValueError, match="max_seconds"):
                     api.run_until_terminal(
-                        conv_id, max_steps=1, max_seconds=max_seconds
-                    )
-                with pytest.raises(ValueError, match="max_seconds"):
-                    api.run_until_terminal_stream(
                         conv_id, max_steps=1, max_seconds=max_seconds
                     )
                 assert api.get_current_state(conv_id) == "collect"
@@ -1336,16 +883,6 @@ class TestStopAtConversation:
         cid, _ = api.start_conversation()
         assert api.run_until_terminal(cid, max_steps=1, stop_at_conversation=True) == ()
         assert api.get_current_state(cid) == "ask"
-
-    def test_the_stream_stops_at_the_same_state(self):
-        api = self._api()
-        cid, _ = api.start_conversation()
-        api.converse("hi", cid)
-        text = api.run_until_terminal_stream(
-            cid, max_steps=9, stop_at_conversation=True
-        )
-        assert "".join(text) == "said"
-        assert api.get_current_state(cid) == "answer"
 
     def test_it_is_off_by_default(self):
         api = self._api()

@@ -18,6 +18,7 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm_monitor.collector import EventCollector
 from fsm_llm_monitor.instance_manager import LogFeed
+from tests.test_fsm_llm.support import calling_api, push_child
 from tests.test_fsm_llm_testing.support import _chain, _stuck
 
 
@@ -123,30 +124,39 @@ class TestOneConversation:
         assert collector.get_metrics().total_errors == 1
 
 
+def _calling_api() -> API:
+    llm = ScriptedLLM(extraction_data={}, default_response="ok")
+    return calling_api(_chain(), llm=llm, event_log=EventLog())
+
+
 class TestFrames:
     def test_a_pushed_frame_reports_under_its_own_conversation_id(self):
-        api = _api(_stuck())
+        api = _calling_api()
         collector, _ = _fed(api, owned=True)
         conversation_id, _ = api.start_conversation()
-        api.push_fsm(conversation_id, _chain())
+        push_child(api, conversation_id)
         child_id = api.get_sub_conversation_id(conversation_id)
         api.advance(conversation_id)
-        api.pop_fsm(conversation_id)
+        api.advance(conversation_id)  # the child's last step: the call pops it
 
         events = list(reversed(collector.get_events()))
         starts = [e for e in events if e.event_type == "conversation_start"]
         assert [e.conversation_id for e in starts] == [conversation_id, child_id]
-        (moved,) = [e for e in events if e.event_type == "state_transition"]
-        assert moved.conversation_id == child_id
+        moved = [e for e in events if e.event_type == "state_transition"]
+        assert [e.conversation_id for e in moved] == [
+            conversation_id,
+            child_id,
+            child_id,
+        ]
         (ended,) = [e for e in events if e.event_type == "conversation_end"]
-        assert (ended.conversation_id, ended.data) == (child_id, {"state": "b"})
+        assert (ended.conversation_id, ended.data) == (child_id, {"state": "c"})
         assert collector.get_metrics().active_conversations == 1
 
     def test_the_end_of_the_root_ends_the_frames_above_it_top_first(self):
-        api = _api(_stuck())
+        api = _calling_api()
         collector, _ = _fed(api, owned=True)
         conversation_id, _ = api.start_conversation()
-        api.push_fsm(conversation_id, _chain())
+        push_child(api, conversation_id)
         child_id = api.get_sub_conversation_id(conversation_id)
         api.end_conversation(conversation_id)
 

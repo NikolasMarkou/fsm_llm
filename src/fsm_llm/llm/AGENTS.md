@@ -18,7 +18,7 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 | `call_types.py` | `CallProfile`, `CALL_PROFILES`, `profile_of`: the one place a `call_type` string gets a usage kind, a log purpose and a forced reply schema |
 | `parsing.py` | `ParseMixin` (the reply and field-extraction parsers, each a ladder from JSON to raw text), `_flag_cut_off`, `cut_off_note`, the two fallback messages |
 | `json_extraction.py` | `extract_json_from_text`, `recover_json_object`, `salvage_envelope`, `balanced_json_objects` |
-| `text.py` | `resolve_reasoning_trace` (the one reader of the trace field), `remove_think_blocks`, `LeadingThinkStripper`, `strip_think_and_fences` |
+| `text.py` | `resolve_reasoning_trace` (the one reader of the trace field), `remove_think_blocks`, `strip_think_and_fences` |
 | `ollama.py` | `is_ollama_model`, the Ollama request parameters and message preparation, the extraction JSON schemas |
 | `usage.py` | `UsageRecord`, `fold`, `add_usage`, `usage_kind`, the private per-instance meter (`_UsageMeter`, `_Metered`) |
 | `observer.py` | `RequestObserver` Protocol, `install_observer`, `reset_observer`, the `abegin_send`, `aend_send`, `fail_send` helpers, `is_observed`, `OBSERVED_CALL_KEYS` |
@@ -29,7 +29,7 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 | `providers/litellm.py` | `LiteLLMInterface`, the one `import litellm` with its environment guard, the bindings `completion`, `acompletion`, `get_supported_openai_params`, and `_send` and `_asend` |
 | `providers/request.py` | `RequestMixin._build_call_params` (the one request builder), `_connection_params` and the model checks shared with the embedder |
 | `providers/send.py` | `SendMixin`: what surrounds one provider call (usage meter, observer, cut-off warning) |
-| `providers/call.py` | `CallMixin._amake_llm_call` (the non-streaming call, recovery from a reasoning trace), `_SYNC_TWINS`, `warn_bypassed_twins` |
+| `providers/call.py` | `CallMixin._amake_llm_call` (the provider call, recovery from a reasoning trace), `_SYNC_TWINS`, `warn_bypassed_twins` |
 | `providers/reply.py` | `_completion_response` (the reader of a `complete` reply), `decode_tool_arguments`, `is_malformed_tool_call_error` |
 | `providers/embedder.py` | `LiteLLMEmbedder` (`embed`, `aembed`), with its own usage counters and no observer |
 
@@ -39,19 +39,19 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 - That import runs with `LITELLM_MODE=PRODUCTION`, set only when the caller set none and removed afterwards, so litellm's import-time `load_dotenv()` is skipped. Keep the guard at the one import site and never leave the variable set.
 - `litellm.suppress_debug_info = True` is set once, at import of that module. Never set it per call or in another module.
 - The layer never imports `fsm_llm.runtime`, `fsm_llm.engine` or a subpackage. The event log reaches in only through `observer.install_observer`.
-- On `LiteLLMInterface` the `a` method is the one body and the sync name is `run_sync` (a stream: `iterate_sync`) over it. Never write a second sync body.
+- On `LiteLLMInterface` the `a` method is the one body and the sync name is `run_sync` over it. Never write a second sync body.
 - The base `LLMInterface` goes the other way: its `a*` defaults run the sync method through `aio.aoffload` (a worker thread, inline in sync mode). A cancelled await does not stop that thread, and concurrent awaits run the sync method on several threads at once.
 - Inner calls go through `acall(self, "<name>", ...)`: in sync mode (`aio.SYNC` set by `run_sync`) it calls the sync name, so a patch of it still intercepts; in async mode it awaits the `a` name when the attribute exists, else runs the sync name on a worker thread.
 - `acall` picks the twin by attribute presence, never by MRO. A subclass of `LiteLLMInterface` that overrides a name of `_SYNC_TWINS` without its `a` twin is bypassed by async callers and only gets a `RuntimeWarning` at its class statement; an `a` twin overridden alone is supported.
 - A new public method: write the async body first, make the sync name the wrapper, add the sync name to `_SYNC_TWINS`.
 - A test patches a provider call on the module that looks it up: `fsm_llm.llm.providers.litellm.completion`, `.acompletion`, `.get_supported_openai_params`, and `fsm_llm.llm.providers.embedder.embedding`, `.aembedding`. Never patch `fsm_llm.llm` or `fsm_llm.llm.providers`.
-- Every chat request goes through `_send` or `_asend` and is counted there once. `_asend` is the one body and picks the transport by `aio.SYNC`; `_send` is its sync form. Never count in a public method and never read usage off a stream.
+- Every chat request goes through `_send` or `_asend` and is counted there once. `_asend` is the one body and picks the transport by `aio.SYNC`; `_send` is its sync form. Never count in a public method.
 - `_send`, `_asend` and the `observes_requests` marker stay on `LiteLLMInterface`: `observer.is_observed` compares the MRO position of the classes that define them. A subclass that replaces `_send` or `_asend` and calls the hooks restates the marker.
 - `_asend` also catches `asyncio.CancelledError`: a cancelled request was already sent, so it is recorded as failed before the cancel goes on. Never narrow or swallow that arm.
 - The observer gets an allow-listed copy of the request (`OBSERVED_CALL_KEYS`), never the whole `call_params`. `abegin_send` fails closed (a raising observer stops the request); `aend_send` and `fail_send` never raise.
 - Purpose and role are ContextVars read where events are written. Never make either a `CompletionRequest` field, a request-builder input or a provider keyword, and never hold a scope across a `yield`.
 - `reset_usage` reads and clears the counters in one step. Never sum a meter with a projection of the event log; `add_usage` drops `by_role`.
-- A reply cut at `max_tokens` (`finish_reason == "length"`) is a value, never an exception: one WARNING per non-streamed reply (`_warn_if_cut`), `truncated=True` on the reply and field-extraction responses, `finish_reason` and the `truncated` property on a `CompletionResponse`. A stream gets no warning and no flag.
+- A reply cut at `max_tokens` (`finish_reason == "length"`) is a value, never an exception: one WARNING per reply (`_warn_if_cut`), `truncated=True` on the reply and field-extraction responses, `finish_reason` and the `truncated` property on a `CompletionResponse`.
 - A cut reply that opens as JSON, does not parse and yields no readable `message` becomes the cut-off message, a different string from the generic fallback, so the single apology retry of `agenerate_response` does not fire on it. Cut prose is returned as is.
 - `resolve_model` has no built-in default: the argument, then `LLM_MODEL` read at call time, then `ModelNotConfiguredError`. A blank value and `PLACEHOLDER_MODEL` count as unset.
 - `check_tool_transcript` refuses and never repairs: no dropped orphan, no coerced id, no pairing by position.
@@ -70,7 +70,7 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 
 - `ModelNotConfiguredError` (an `FSMError` and a `ValueError`): `resolve_model` found no model.
 - `ValueError`: a blank `model`, a temperature outside 0.0 to 2.0 or `max_tokens` below 1 in a constructor; `tool_exchange` given no call, unequal lengths or a non-string result.
-- `LLMResponseError`: every provider, network and parse failure of a `LiteLLMInterface` public method, chained from its cause (a `CancelledError` is not wrapped); a transcript `check_tool_transcript` refuses; a reply with no choices, or with empty content that the reasoning trace cannot fill; a stream whose every delta is empty; bulk extraction text that is no JSON object (the message names the cut when there was one); an embedding reply with a wrong count, a non-vector, an empty or non-finite vector, mixed dimensions or bad indexes.
+- `LLMResponseError`: every provider, network and parse failure of a `LiteLLMInterface` public method, chained from its cause (a `CancelledError` is not wrapped); a transcript `check_tool_transcript` refuses; a reply with no choices, or with empty content that the reasoning trace cannot fill; bulk extraction text that is no JSON object (the message names the cut when there was one); an embedding reply with a wrong count, a non-vector, an empty or non-finite vector, mixed dimensions or bad indexes.
 - Not an error: a provider error that names a garbled tool call, on a request with tools, is `CompletionResponse(kind="malformed")`; a bulk reply that is valid JSON but no object is an empty `DataExtractionResponse`; a field extraction with no usable value is `is_valid=False`.
 - `NotImplementedError`: `complete`, `extract_field` or `extract_bulk_data` on an interface that does not implement it.
 - `TypeError`: `LiteLLMEmbedder.embed` given one string or a non-string item. Provider errors of the embedder propagate unchanged.

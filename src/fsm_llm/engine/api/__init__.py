@@ -1,4 +1,4 @@
-"""The conversation API: ``API`` and the stack types.
+"""The conversation API: ``API``.
 
 A private helper is imported from its defining module and a patch aims at the module that
 performs the lookup (``fsm_llm.engine.api.conversation.LiteLLMInterface``,
@@ -8,11 +8,9 @@ performs the lookup (``fsm_llm.engine.api.conversation.LiteLLMInterface``,
 from .conversation import API
 from .helpers import llm_settings_for
 from .lifecycle import MAX_ENDED_CONVERSATIONS_CACHE
-from .stack import FSMStackFrame
 
 __all__ = [
     "API",
     "MAX_ENDED_CONVERSATIONS_CACHE",
-    "FSMStackFrame",
     "llm_settings_for",
 ]

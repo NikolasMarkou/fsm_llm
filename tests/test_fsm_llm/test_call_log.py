@@ -586,7 +586,7 @@ class TestARunLoopSettlesAnEndedCallChild:
 
 class TestAnAsyncCallRun:
     """Plan 77e5fef9 step 6: ``settle`` pushes the child of a call state through
-    ``apush_fsm``, whose ``stack/push`` is one deferred lane job in async mode; the pop of the
+    ``_apush``, whose ``stack/push`` is one deferred lane job in async mode; the pop of the
     same run is inline. After a drain the log holds the one push before the one pop and the
     events of the sync run in the sync order.
     """

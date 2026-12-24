@@ -14,13 +14,13 @@ Purpose: The one evaluator of `fsm_llm`: `API`, `FSMManager`, the 2-pass turn, t
 
 | Path | Holds |
 | --- | --- |
-| `api/` (the class) | `API` as mixins: `conversation.py` (constructor, factories, `close`), `turn_entries.py`, `run.py` and `suspension.py` (run loops, dwell), `stack.py`, `push_support.py`, `frame_stacks.py`, `ledger.py` (push, pop, temp definitions), `lifecycle.py`, `sessions.py` (the one restore body), `forks.py` (`fork`, `resume`), `events.py` (every event-log call of the API), `helpers.py`, `surface.py` (mypy-only declarations) |
-| `api/` (settle) | `calls.py` (`settle`, `CallMarks`, the pop side), `call_push.py`, `pop_outcome.py`, `settle_site.py` (`SettleSite`, `expecting`, `frame_is_top`), `primitive_run.py`, `primitive_approval.py` (the one approval gate), `parallel_run.py`, `parallel_spawn.py`, `spawn_run.py`, `eval_run.py`, `frames.py` (program frames, approver lookup), `role_frames.py`, `notices.py`, `notice_payload.py`, `team_memory.py`, `chat_calls.py` |
+| `api/` (the class) | `API` as mixins: `conversation.py` (constructor, factories, `close`), `turn_entries.py`, `run.py` and `suspension.py` (run loops, dwell), `stack.py`, `push_support.py`, `frame_stacks.py`, `ledger.py` (push and pop of a `call` frame, temp definitions), `lifecycle.py`, `sessions.py` (the one restore body), `forks.py` (`fork`, `resume`), `events.py` (every event-log call of the API), `helpers.py`, `surface.py` (mypy-only declarations) |
+| `api/` (settle) | `calls.py` (`settle`, `CallMarks`, the pop side), `call_push.py`, `pop_outcome.py`, `settle_site.py` (`SettleSite`, `frame_is_top`), `primitive_run.py`, `primitive_approval.py` (the one approval gate), `parallel_run.py`, `parallel_spawn.py`, `spawn_run.py`, `eval_run.py`, `frames.py` (program frames, approver lookup), `role_frames.py`, `notices.py`, `notice_payload.py`, `team_memory.py`, `chat_calls.py` |
 | `fsm/` | `FSMManager` (`manager.py`, `starts.py`, `turns.py`, `snapshots.py`), `TurnGate` (`gate.py`), `TurnBudget` (`budget.py`). It knows nothing of a stack: a pushed frame is one more conversation |
-| `turn/` | `MessagePipeline`: `driver.py` (`_run_turn`, `_stream_turn`), `pass1.py` (the dispatch seam to the executor), `transitions.py` (evaluation, tie-break, the state move), `arrival.py`, `pass2.py`, `records.py` (`_TurnSnapshot`), `events.py` |
+| `turn/` | `MessagePipeline`: `driver.py` (`_run_turn`), `pass1.py` (the dispatch seam to the executor), `transitions.py` (evaluation, tie-break, the state move), `arrival.py`, `pass2.py`, `records.py` (`_TurnSnapshot`), `events.py` |
 | `kinds/` | `base.py` (`StateExecutor`, `RecordExecutor`), `registry.py` (`executor_for`), `llm.py`, `call.py`, `call_records.py`, `call_inputs.py`, `parallel.py` (`branch_plan`), `wait.py`, `targets.py` (`TargetResolver`, `EvalScope`), `primitives.py` (`ToolSource`, `needs_approval`, `narrow_scope`), `frames.py` (`FrameProgram`), `bindings.py` (`FrameBindings`), `records.py`, `services.py` (`_PipelineServices`) |
 | `kinds/conversation/` | Pass 1 of the conversation kind and of a state with no form: `executor.py` (the opt-in record of `conversation.result_key`), `extraction.py` (`_bulk_verdict`), `fields.py`, `bulk.py`, `classification.py`, `post_transition.py` |
-| `executables/` | `protocol.py`, `adapters.py` (`GraphExecutable`, `FsmInstance`), `run_outcome.py`, `code_backed.py`, `primitives.py` (`ToolExecutable`, `ToolMount`), `registry.py` with `reading.py`, `resolution.py`, `namespaces.py`, `directory.py`; `runner.py` with `runner_table.py`, `runner_children.py`, `runner_sites.py`, `runner_ends.py`, `runner_trees.py`; `team.py` |
+| `executables/` | `protocol.py`, `adapters.py` (`GraphExecutable`, `FsmInstance`), `run_outcome.py`, `code_backed.py`, `registry.py` with `reading.py`, `resolution.py`, `namespaces.py`, `directory.py`; `runner.py` with `runner_table.py`, `runner_children.py`, `runner_sites.py`, `runner_ends.py`, `runner_trees.py`; `team.py` |
 | `classification.py` | `Classifier` |
 | `context.py` | `RunContext`, `RunBudget`, `CancelToken`; `API` reads a context by attribute and never imports this module |
 | `events.py` | The state blob, the turn boundary of the event log, `declared_internal_keys` |
@@ -40,10 +40,9 @@ Locks and turns:
 - `API._stack_lock` is not reentrant: never hold it across a manager call or an `await`, and never call a `FrameStacks` method while holding it.
 - Never resolve a definition inside a `_read_under_lock` snapshot function: a cache miss runs loader code under the gate.
 - A turn is charged only in `FSMManager._enter_turn`, after the claim. The count lives only in `_turn_budgets`, never in context or a snapshot.
-- A stream claims its gate at its first step, inside the nested closure: never hoist the acquire (an abandoned generator must hold nothing). Never run settle in a stream's `finally`.
-- `_TurnSnapshot` is the one list of what a turn rolls back: a new field a turn mutates on the instance goes there. An `Exception` in Pass 1 keeps Pass 1's own commits; a failure in POST_PROCESSING or Pass 2, a cancel or an interrupt restores the whole snapshot; an abandoned stream keeps its partial reply. The manager pops the user message, the pipeline never does.
-- The order of the `except` arms in `FSMManager._turn_arms`, `_run_turn`, `_stream_turn` and `_stream_response_generation_pass` is the mechanism. Never wrap a cancel or an interrupt.
-- `_run_turn` and `_stream_turn` each serve the message and the message-free form: never copy either for the no-message case and never merge them.
+- `_TurnSnapshot` is the one list of what a turn rolls back: a new field a turn mutates on the instance goes there. An `Exception` in Pass 1 keeps Pass 1's own commits; a failure in POST_PROCESSING or Pass 2, a cancel or an interrupt restores the whole snapshot. The manager pops the user message, the pipeline never does.
+- The order of the `except` arms in `FSMManager._turn_arms` and `_run_turn` is the mechanism. Never wrap a cancel or an interrupt.
+- `_run_turn` serves the message and the message-free form: never copy it for the no-message case.
 - The transition gate reads the committed context only: never pass `extracted_data` to `evaluate_transitions`. "Stay" from the tie-break is `None`, never the current state, so a declared self-loop still fires.
 - The classifier uses the conversation's own interface, never `llm_for`. Its soft failure is `_CLASSIFICATION_SOFT_FAIL_EXCEPTIONS` only: never widen a site to `except Exception`.
 - No hook: the engine runs no host code at a timing of a turn. An effect is a form (`call` on a primitive) or an arrival binding (`set`, `clear`); what happened is in the event log (`turn/end` with `error_type` for a failed turn, the `end` record of `end_conversation`). A handler keyword of `API` and `Agent`, which take open keywords, is refused by name through `turn/message_pipeline.refuse_handler_keywords`.
@@ -56,7 +55,7 @@ Kinds and settle:
 - Settle derives target, inputs, role, budgets and the approval flag again from the parent's own definition and context. A record is evidence, never an instruction.
 - Marker before run: `started` is written, then the tool or the fan-out starts with no `await` in between. A record that carries `started` ends `failed/run_lost` and is never run again.
 - `record_belongs` is the one skip-if-set rule and `is_own_record` the one blanking rule: do not add a third.
-- An in-place record is written only through `SettleSite` (the frame is the idle top, in the expected state). A push or pop made by settle is wrapped in `expecting(...)`; a push nobody claimed is the host's and settle never pops it.
+- An in-place record is written only through `SettleSite` (the frame is the idle top, in the expected state). A push and a pop name the frame settle decided on, and the stack compares it in the hold that changes it (`FrameMoved`).
 - Never catch `BaseException` or `CancelledError` in settle: a cancel leaves the record `running`.
 - The request of an `llm` state is its instructions, its one `<role>` section and the caller's transcript. An unpaired transcript is refused, never repaired, and the result is committed without `clean_context_keys`.
 - The executor table (`kinds/registry.py`) is closed: one executor per form, no registration function and no per-API override.
@@ -66,10 +65,10 @@ Kinds and settle:
 Trust boundaries:
 - `primitive_approval.review` is the only place that asks an approver and makes a grant. Only the value `True` is a yes. A grant is in memory, bound to the digest of tool, canonical inputs, conversation id and state id, redeemed once against the call derived again after the ask, and never stored in context, a record, a snapshot or an event. A set cancel token outranks a yes.
 - Fail closed: nobody to ask or an approver that raises is `approval_required`; anything but `True` is `approval_denied`; `needs_approval` counts an unreadable tool source as flagged. A role's approver is asked in addition to the host's, never instead.
-- `ToolExecutable.execute` refuses a flagged tool: never give it a grant parameter. A `RunContext` carries no approver and no grant. A `parallel` state with an `aggregate` tool ends `approval_required` when that tool is flagged or the approver has a policy (an aggregate has no fixed call to ask about).
-- A host push and pop pass context as a `call` state does: `push_fsm(inputs=)` hands the child only the inputs it names (`call_inputs`, then the `FRAME` filter) and `pop_fsm(returns=)` gives the parent only the keys it names (`pop_outcome.declared_returns`, every entry required). `StackMixin._apush` and `_pop` are the one push body and the one pop body of the host and of settle: never add a second, and never give the host a merge option.
+- `API(tools=)` is the one way a tool is a `call` target: an executable registry holds no tools. A `RunContext` carries no approver and no grant. A `parallel` state with an `aggregate` tool ends `approval_required` when that tool is flagged or the approver has a policy (an aggregate has no fixed call to ask about).
+- `settle` is the one caller of `StackMixin._apush` and `_pop`, the one push body and the one pop body: a child is handed the inputs its `call` names (`call_inputs`, then the `FRAME` filter) and the parent gets the keys it names (`pop_outcome.declared_returns`, every entry required). Never add a second body, a host entry or a merge option.
 - `filter_caller_inputs` is the one filter of what a callee is handed, and `side` has no default. The `FRAME` side drops internal-prefixed and secret-looking names (judged by name, never by value), the child's result keys, and its outputs and `handler_only_keys` unless it declares them as inputs.
-- One namespace: a name that is a tool and an executable raises `NameCollisionError`. `resolve_target` never returns a primitive and a tool is never a frame.
+- One namespace: a name that is a tool and an executable raises `NameCollisionError` in `kinds/primitives.resolve_primitive`. Ask it before `resolve_target`, or the executable wins silently.
 - Narrowing never widens: a role's `tools` bound tools, an `EvalScope` bounds executables too and every frame pushed inside it inherits it.
 - A role is read from the parent's own state and roles table at the push and derived again at `fork` and `resume` (`restore_ambient`, `restore_scope`), never from a record, a snapshot or the log.
 - A graph value is read from the parent's own definition and context and judged by `core/verify/eval_gate.py` before it is pushed. A restored frame its value no longer proves is lost.
@@ -106,7 +105,7 @@ Wire strings (do not rename):
 | `ConversationBusyError` | A blocking read or end from a sibling task of the turn's loop; `end_conversation` that outwaits a turn on another thread |
 | `RunBudgetExceededError` | A spent `max_steps` or `max_seconds`; the subclass `LedgerRefusal` for a shared `RunBudget` |
 | `RunCancelledError` | A step hook that meets a set `CancelToken`; executables map it to `aborted/cancelled` |
-| `MissingExecutorError` | A definition needs an executor, a target resolver or a role the engine was not given (construction, `push_fsm`, `fork`, `resume`) |
+| `MissingExecutorError` | A definition needs an executor, a target resolver or a role the engine was not given (construction, a `call` push, `fork`, `resume`) |
 | `TransitionEvaluationError` | A `set` expression fails or an arrival write is refused; the transition is rolled back |
 | `InvalidTransitionError`, `StateNotFoundError` | The tie-break named a target outside the tie; the current state is not in the definition |
 | `ClassificationError` | A classifier outage or unreadable reply; the tie-break stays, a `required` classification entry fails Pass 1 |
@@ -121,7 +120,7 @@ Wire strings (do not rename):
 Run from the git root with `.venv/bin/python -m pytest tests/test_fsm_llm/<file>`. No default test calls a network or a model.
 
 - Locks, gate, budgets: `test_fsm_lock_order.py`, `test_turn_gate.py`, `test_turn_budgets.py`.
-- Rollback and cancel: `test_async_cancel.py`, `test_turn_history_rollback.py`, `test_streaming_history_seam.py`.
+- Rollback and cancel: `test_async_cancel.py`, `test_turn_history_rollback.py`.
 - Turn and kinds: `test_pipeline.py`, `test_advance.py`, `test_classification_transitions.py`, `test_executors.py`, `test_state_kinds.py`, `test_llm_state.py`, `test_call_executor.py`, `test_caller_inputs.py`, `test_wait_engine.py`.
 - Settle and approval: `test_call_settle.py`, `test_one_graph_call_primitive.py`, `test_one_graph_parallel.py`, `test_parallel_spawned.py`, `test_approval_suspension.py`, `test_one_graph_hitl.py`, `test_call_eval.py`, `test_role_frames.py`, `test_notices.py`.
 - Restore: `test_event_log_forks.py`, `test_event_log_resume.py`.

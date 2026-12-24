@@ -352,42 +352,6 @@ class TestGenerateResponse:
         )
 
 
-class TestStream:
-    def test_default_streams_the_scripted_reply_as_one_chunk(self) -> None:
-        llm = ScriptedLLM(responses={"a": "whole"})
-        assert list(llm.generate_response_stream(_reply("a"))) == ["whole"]
-
-    def test_scripted_chunks_are_yielded_in_order(self) -> None:
-        llm = ScriptedLLM(stream_chunks=("Hel", "lo ", "there"))
-        assert list(llm.generate_response_stream(_reply())) == ["Hel", "lo ", "there"]
-        assert list(llm.generate_response_stream(_reply())) == ["Hel", "lo ", "there"]
-
-    def test_stream_is_recorded_and_metered_as_stream_not_generate(self) -> None:
-        llm = ScriptedLLM(stream_chunks=("a", "b"))
-        list(llm.generate_response_stream(_reply()))
-        usage = llm.usage()
-        assert set(usage.by_kind) == {"stream"}
-        assert usage.by_kind["stream"].calls == 1
-        assert usage.by_kind["stream"].usage_missing == 1
-        assert [name for name, _ in llm.call_history] == ["generate_response_stream"]
-
-    def test_an_unscripted_stream_is_recorded_and_raises_when_iterated(self) -> None:
-        llm = ScriptedLLM()
-        with pytest.raises(UnscriptedCallError):
-            list(llm.generate_response_stream(_reply()))
-        assert [name for name, _ in llm.unexpected] == ["generate_response_stream"]
-
-    def test_a_streamed_converse_reaches_the_user_in_chunks(self) -> None:
-        llm = ScriptedLLM(
-            extraction_data={"city": "Rome"},
-            responses={"start": "hi"},
-            stream_chunks=("by", "e"),
-        )
-        api = API(fsm_definition=_fsm(), llm_interface=llm)
-        conversation_id, _ = api.start_conversation()
-        assert "".join(api.converse_stream("Rome", conversation_id)) == "bye"
-
-
 class TestUsage:
     def test_a_fresh_double_has_no_usage(self) -> None:
         assert ScriptedLLM().usage() == LLMUsage()

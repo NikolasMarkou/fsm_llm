@@ -57,7 +57,6 @@ from .primitives import (
     ToolSource,
     primitive_input_problem,
     resolve_primitive,
-    tool_source,
 )
 from .services import _PipelineServices
 from .targets import (
@@ -185,21 +184,17 @@ class CallExecutor(RecordExecutor):
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id)
         primitive: ResolvedPrimitive | None = None
         try:
+            # the tool side first: it refuses a name an executable holds too
+            primitive = resolve_primitive(
+                resolver, tools, target, conversation_id=conversation_id
+            )
             resolved = resolver.resolve_target(target, conversation_id=conversation_id)
-            if resolved is None:
-                # one namespace: a name no frame answers may be a tool
-                primitive = resolve_primitive(
-                    resolver,
-                    tools,
-                    target,
-                    conversation_id=conversation_id,
-                )
         except NameCollisionError:  # a tool and an executable of one name: fail closed
             logger.warning(f"Call state {state.id!r}: {target!r} names two things")
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target)
         if primitive is not None:
             return CallExecutor._decide_primitive(
-                tool_source(resolver, tools),
+                tools,
                 data,
                 state,
                 config,

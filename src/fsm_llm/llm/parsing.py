@@ -384,8 +384,7 @@ class ParseMixin:
         """Recover the answer from an already-resolved reasoning trace.
 
         Returns the last balanced JSON object in ``trace``, else the last
-        non-empty line, else ``None``. Never raises. The non-streaming reader and
-        the streaming tail guard both recover through this one body.
+        non-empty line, else ``None``. Never raises.
         """
         # The objects come from the one string-aware scanner, outermost spans
         # only; never a line scan with a string-blind brace count (it returned

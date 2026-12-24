@@ -197,12 +197,7 @@ def _applying(
 
 class TestPrivatePrimitives:
     def test_a_name_on_both_sides_is_refused_before_anything_runs(self, subtests):
-        for where in [
-            "context",
-            "mounted",
-            "mounted beside context tools",
-            "executable",
-        ]:
+        for where in ["context", "executable"]:
             with subtests.test(where=where):
                 seen: list[str] = []
                 exe = _applying("hidden", private=_registry_of("hidden", seen=seen))
@@ -210,10 +205,6 @@ class TestPrivatePrimitives:
                 other: dict[str, Any] = {"registry": registry}
                 if where == "context":
                     other = {"tools": _registry_of("hidden", seen=seen)}
-                elif where.startswith("mounted"):
-                    registry.mount_tools(_registry_of("hidden", seen=seen))
-                    if where != "mounted":
-                        other["tools"] = _registry_of("public")
                 else:
                     registry.add_document(
                         {**_envelope(_two_ends(None)), "id": "hidden"}

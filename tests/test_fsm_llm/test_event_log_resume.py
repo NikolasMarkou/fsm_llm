@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ from fsm_llm.engine.api import forks
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError, LogLockedError
 from fsm_llm.runtime.stores import fold_stack, jsonl
+from fsm_llm.runtime.usage import usage_from_events
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_child import logged_tool
@@ -227,6 +229,43 @@ class TestResumeContinuesTheSameLog:
         )
         api.converse("c", cid)
         assert api.get_current_state(cid) == "w3"
+
+
+class TestALogOfAnOlderVersion:
+    def test_the_lines_of_a_streamed_turn_fold_and_resume(
+        self, log: EventLog, after_crash: Any
+    ) -> None:
+        """An older version streamed replies: their lines carry ``stream`` and ``abandoned``, the
+        call type ``response_stream``, a joined-text blob, and a cut turn ends ``abandoned``."""
+        api = _logged_api(log, _chain())
+        cid, _ = api.start_conversation()
+        for text in ("Ann", "b"):
+            api.converse(text, cid)
+        shown, path = _shown(api, cid), log.root / "logs" / f"{cid}.jsonl"
+        before = usage_from_events(log.read(cid))
+        joined = log.put_json(
+            {"source": "engine", "response_type": "stream", "text": "par"}
+        )
+        again, aged = after_crash(), []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            event = json.loads(line)
+            if event.get("call_type") == "response_generation":
+                event.update(call_type="response_stream", stream=True)
+                if event["type"] == "llm/response":
+                    event.update(abandoned=True, response_ref=joined)
+            elif event["type"] == "turn/end":
+                event["outcome"] = "abandoned"
+            aged.append(json.dumps(event, separators=(",", ":")))
+        assert sum("response_stream" in line for line in aged) >= 2
+        path.write_text("\n".join(aged) + "\n", encoding="utf-8", newline="\n")
+
+        after = usage_from_events(again.read(cid))
+        assert (after.calls, after.errors) == (before.calls, before.errors)
+        api2 = _logged_api(again, _chain())
+        api2.resume(cid)
+        assert _shown(api2, cid) == shown
+        api2.converse("c", cid)
+        assert api2.get_current_state(cid) == "w3"
 
 
 class TestTheLockDecidesOwnership:

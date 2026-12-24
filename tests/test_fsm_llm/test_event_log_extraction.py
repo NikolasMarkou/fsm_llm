@@ -26,7 +26,10 @@ from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.runtime import EventLog, LogWriteError, visible_entries
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM, final_reply
-from tests.test_fsm_llm.support import _state
+from tests.test_fsm_llm.support import (
+    _state,
+    push_frame,
+)
 
 FAMILY = ("extraction", "extraction/miss", "intent/out_of_scope")
 _INTENTS = [
@@ -356,7 +359,7 @@ class TestTheFold:
         api = _api(log, _llm())
         cid, _ = api.start_conversation()
         late = api.event_scope(cid)  # bound to frame 0 now
-        api.push_fsm(cid, child.tool_fsm())
+        push_frame(api, cid, child.tool_fsm())
         from fsm_llm.runtime import EventType, emit
 
         with late:

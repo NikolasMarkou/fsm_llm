@@ -23,6 +23,7 @@ from fsm_llm.agents import Agent
 from fsm_llm.llm import LiteLLMInterface
 from tests.state_shapes import raw_state
 from tests.test_fsm_llm.kind_corpus import _frozen_today
+from tests.test_fsm_llm.support import apush_frame, pop_frame, push_frame
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN_PATH = (
@@ -236,10 +237,12 @@ def greeting_cell(log: Any, use_async: bool) -> Run:
         cid, hello = await step(use_async, speaking, "start_conversation")
         replies = [hello, await step(use_async, speaking, "converse", "hi", cid)]
         replies.append(
-            await step(use_async, speaking, "push_fsm", cid, copy.deepcopy(_CHILD))
+            await apush_frame(speaking, cid, _CHILD)
+            if use_async
+            else push_frame(speaking, cid, _CHILD)
         )
         replies.append(await step(use_async, speaking, "converse", "to the child", cid))
-        speaking.pop_fsm(cid)
+        pop_frame(speaking, cid)
         replies.append(await step(use_async, speaking, "converse", "back", cid))
         quiet, nothing = await step(use_async, silent, "start_conversation")
         replies += [nothing, await step(use_async, silent, "converse", "hello", quiet)]

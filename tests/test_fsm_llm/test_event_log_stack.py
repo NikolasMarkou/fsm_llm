@@ -19,7 +19,11 @@ from fsm_llm.runtime.stores import (
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_child import chat_fsm
 from tests.test_fsm_llm.event_log_child import stack_view as _view
-from tests.test_fsm_llm.support import _state
+from tests.test_fsm_llm.support import (
+    _state,
+    pop_frame,
+    push_frame,
+)
 
 _START, _END, _RECORD = (
     EventType.TURN_START,
@@ -280,12 +284,12 @@ def _scenario(api: API) -> str:
     a root turn, a second push left open."""
     cid, _ = api.start_conversation()
     assert api.converse("Ann", cid) == "root reply"
-    api.push_fsm(cid, copy.deepcopy(_KID), inputs={"topic": "x"})
+    push_frame(api, cid, _KID, handed={"topic": "x"})
     assert api.converse("hi", cid) == "kid bye"
     api.update_context(cid, {"note": "n"})
-    api.pop_fsm(cid, returns={"result": "note"})
+    pop_frame(api, cid, {"result": "n"})
     assert api.converse("again", cid) == "root reply"
-    api.push_fsm(cid, copy.deepcopy(_KID))
+    push_frame(api, cid, _KID)
     return cid
 
 
@@ -312,7 +316,7 @@ class TestAPopOfAFrameAnotherPopAlreadyTookDown:
         api = API(copy.deepcopy(_ROOT), llm_interface=_llm(), event_log=log)
         cid, _ = api.start_conversation()
         api.converse("Ann", cid)
-        api.push_fsm(cid, copy.deepcopy(_KID))
+        push_frame(api, cid, _KID)
         return api, cid
 
     def test_the_loser_of_a_concurrent_pop_raises_and_logs_no_second_pop(
@@ -339,7 +343,7 @@ class TestAPopOfAFrameAnotherPopAlreadyTookDown:
 
         def pop(name: str) -> None:
             try:
-                api.pop_fsm(cid)
+                pop_frame(api, cid)
                 outcomes[name] = None
             except BaseException as error:
                 outcomes[name] = error
@@ -361,9 +365,9 @@ class TestAPopOfAFrameAnotherPopAlreadyTookDown:
         self, log: EventLog
     ):
         api, cid = self._api(log)
-        api.pop_fsm(cid)
+        pop_frame(api, cid)
         with pytest.raises(FSMError):
-            api.pop_fsm(cid)
+            pop_frame(api, cid)
         assert len(_of(log, cid, EventType.STACK_POP)) == 1
         assert api.get_stack_depth(cid) == 1
 
