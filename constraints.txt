@@ -60,7 +60,7 @@ pytest-asyncio==1.4.0
 pytest-cov==7.1.0
 coverage==7.13.5
 pytest-mock==3.15.1
-# Hard per-test timeout, plan ace7a8c8 D-060; 2.4.0 is the newest stable (released 2025-05-05), requires
+# Hard per-test timeout; 2.4.0 is the newest stable (released 2025-05-05), requires
 # only Python >=3.7 and pytest >=7.
 pytest-timeout==2.4.0
 ruff==0.15.22
@@ -69,14 +69,14 @@ mypy==2.3.0
 # `python_version < "3.15"`: no cp315 wheel in 2.4.6). Released 2026-05-18.
 numpy==2.4.6
 
-# Import contracts (`make lint-imports`, `.importlinter`; plan d454fd62 step 61) and the
+# Import contracts (`make lint-imports`, `.importlinter`) and the
 # wheel-content test (`python -m build --wheel --no-isolation`). grimp is import-linter's
 # graph engine, not declared by the project: pinned so every machine reads one graph.
 import-linter==2.16
 grimp==3.19
 build==1.2.2.post1
 
-# Supply-chain tools (plan d454fd62 step 109, roadmap row 0.10). `pip-audit` audits the installed
+# Supply-chain tools. `pip-audit` audits the installed
 # environment in the CI job `supply-chain` and is in the `dev` extra; `zizmor` and `actionlint-py`
 # lint `.github/workflows` in the `lint` job (`pip install -c constraints.txt zizmor actionlint-py`,
 # no extra: CI-only, like grimp). Chosen 2026-11-14, each released more than 7 days before
@@ -86,7 +86,7 @@ pip-audit==2.10.1
 zizmor==1.32.0
 actionlint-py==1.7.12.25
 
-# Release tools (plan d454fd62 step 112, roadmap row 0.1). `.github/workflows/release.yml` builds with
+# Release tools. `.github/workflows/release.yml` builds with
 # `build` (pinned above, also in the `dev` extra), checks the distributions with `twine check
 # --strict` (never `twine upload`: PyPI publishing is trusted publishing only) and writes the SBOM
 # with `cyclonedx-py environment`. `twine` and `cyclonedx-bom` are CI-only tools, in no extra (like

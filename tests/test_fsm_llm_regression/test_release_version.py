@@ -179,11 +179,7 @@ class TestEveryQuotedVersionFollows:
 
     def test_the_contributing_examples_name_real_sections(self):
         text = _read("CONTRIBUTING.md")
-        named = set(
-            re.findall(
-                r"changelog_check\.py (?:check --from|extract) v?(\d+\.\d+\.\d+)", text
-            )
-        )
+        named = set(re.findall(r"changelog_check\.py extract v?(\d+\.\d+\.\d+)", text))
         assert named, "CONTRIBUTING.md shows no versioned changelog_check example"
         existing = {version for version, _ in _release_headings()}
         assert named <= existing, sorted(named - existing)

@@ -597,7 +597,7 @@ class TestPackageBackedExtrasAreInstalled:
         """CI installs the package in three jobs (`lint`, the `test` matrix and `supply-chain`),
         one line each: all name every extra, so mypy, the matrix and the vulnerability audit see
         the same environment (the count and the `mcp` extra are pinned by
-        `test_ci_workflow.py`, the identity of the audit's line by `test_supply_chain.py`)."""
+        `test_workflows.py`, the identity of the audit's line by `test_workflows.py`)."""
         rel = ".github/workflows/python-package.yml"
         lines = [
             ln

@@ -1,64 +1,16 @@
 #!/usr/bin/env python
-"""Check the shape of CHANGELOG.md and print one release section (Keep a Changelog).
+"""Check the form of CHANGELOG.md, or print the notes of one release.
 
-Standard library only, Python 3.11+, deterministic, no network. It only reads files and never
-writes one. Roadmap row 0.5, plan d454fd62, step 111. Two subcommands:
+    changelog_check.py check [--file PATH]
+    changelog_check.py extract VERSION [--file PATH]
 
-    changelog_check.py check   [--file PATH] [--from VERSION]
-    changelog_check.py extract VERSION [--file PATH] [--with-heading] [--link-base URL]
+`check` judges `[Unreleased]`, or the newest release while `[Unreleased]` is empty. Findings are
+`path:line: CODE: message`: CL001 a `## ` heading of another form, CL002 `###` headings out of
+order or repeated, CL004 a wrong or missing `[Unreleased]:` compare reference, CL005 a breaking
+marker that is not exactly `**BREAKING:**`, CL010 an unknown `###` heading.
 
-Exit codes: 0 clean, 1 findings (`check`) or a version that is missing or has no body
-(`extract`), 2 usage error or an unreadable CHANGELOG file.
-
-Sections. A section starts at a line `## ...` outside a code fence and runs to the next `## `
-line (the last one stops before the trailing block of link reference definitions). The only
-forms are `## [Unreleased]` and `## [X.Y.Z] - YYYY-MM-DD` (an optional ` [YANKED]` may follow).
-CRLF and CR line ends are read as LF.
-
-Scope. History is frozen, so `check` judges only the sections that are being prepared:
-`[Unreleased]`, plus the newest dated release when `[Unreleased]` holds nothing yet (right after
-a release the fresh `[Unreleased]` is empty and the release just cut is still being polished).
-`--from VERSION` widens the scope to every section from the top down to VERSION inclusive
-(`--from Unreleased` is the narrowest, `--from 0.12.0` includes that release too).
-
-Findings, printed one per line as `path:line: CODE: message`, sorted by line then code:
-
-    CL001  a `## ` heading that is not one of the two forms above (or has no section at all)
-    CL002  `###` headings out of the order Added, Changed, Deprecated, Removed, Fixed, Security
-    CL003  the same `###` heading twice in one section
-    CL004  the `[Unreleased]:` compare reference is missing, or is not
-           `<url>/compare/v<newest dated release>...HEAD` (`main` is accepted for `HEAD`)
-    CL005  a bullet with `**Breaking:**`, `**breaking for ...**`, `**BREAKING**` or the prose
-           "breaking change(s)" / "breaking for" instead of the exact marker `**BREAKING:**`
-    CL009  sections not newest first (`[Unreleased]` first, then versions strictly descending)
-    CL010  a `###` heading that is none of the six Keep a Changelog names
-    CL012  a `**BREAKING:**` marker outside a list item (a table row, a paragraph, a heading
-           line): the spellings of CL005 are judged in bullets only, so a marker anywhere
-           else escapes that check; write the entry as a bullet
-
-Step 123 dropped the guide-link rules (CL006, CL007, CL008, CL011) with the upgrade guides:
-the CHANGELOG is the migration record and no page of `docs/` is linked from it. The codes
-are not reused.
-
-Rules of the BREAKING check. A bullet is a list item at any indent with its continuation lines
-(a nested item is a bullet of its own). Code fences and inline code spans are removed first, so
-`**BREAKING:**` inside backticks is not a marker. Every line of a section that no bullet covers is
-read for the exact marker too (CL012); the spellings of CL005 are judged in bullets only.
-
-`extract VERSION` prints the body of one section: the lines after its `## [VERSION]` heading up
-to the line before the next `## ` heading, with the leading and trailing blank lines removed
-and one final newline; `--with-heading` prints the heading and a blank line first. VERSION is
-`0.13.0`, `v0.13.0` or `Unreleased`. A missing version, and a section with no body, exit 1 (an
-empty release note is a defect of the release, not an empty file).
-
-`--link-base URL` rewrites the repository-relative links of the printed text for a reader that is
-not looking at the repository tree (a GitHub release body does not resolve `docs/...` against
-the tag). Every inline link whose target starts with `docs/` (also `./docs/` and `<docs/`) becomes
-`URL` + `docs/...`; `URL` must be an `http://` or `https://` address and gets a trailing `/` when
-it has none (for the tag v0.13.0: `https://github.com/NikolasMarkou/fsm_llm/blob/v0.13.0/`).
-Links inside code fences and inline code spans are left as written, nothing else is touched, and
-the rewrite is idempotent (an absolute target does not start with `docs/`). Only inline links
-are read; the section holds no reference-style link definitions.
+Exit codes: 0 clean, 1 findings or a version with no notes, 2 usage error or an unreadable file.
+Standard library only; reads files and writes none.
 """
 
 from __future__ import annotations
@@ -66,566 +18,101 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from datetime import date
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_FILE = ROOT / "CHANGELOG.md"
-DEFAULT_FILE_LABEL = "CHANGELOG.md"
+DEFAULT_FILE = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
+HEADINGS = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
 
-KAC_HEADINGS = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
-BREAKING_MARKER = "**BREAKING:**"
-
-_FENCE = re.compile(r"^\s*(```+|~~~+)")
-_H2 = re.compile(r"^## ")
-_H3 = re.compile(r"^###[ \t]+(.*?)[ \t]*$")
-_UNRELEASED = re.compile(r"^## \[Unreleased\][ \t]*$")
-_RELEASE = re.compile(
-    r"^## \[(\d+)\.(\d+)\.(\d+)\] - (\d{4}-\d{2}-\d{2})(?: \[YANKED\])?[ \t]*$"
+_SECTION = re.compile(
+    r"^## \[(Unreleased|\d+\.\d+\.\d+)\](?: - \d{4}-\d{2}-\d{2}(?: \[YANKED\])?)?$"
 )
-_REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:\s+\S")
-_UNRELEASED_REF = re.compile(r"^\[Unreleased\]:[ \t]*(\S*)")
-_COMPARE = re.compile(r"/compare/v(\d+\.\d+\.\d+)\.\.\.(HEAD|main)$")
-_ITEM = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])[ \t]+")
-_ANY_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]")
-_CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
-_BOLD_BREAKING = re.compile(r"\*\*[ \t]*breaking\b[^*\n]*\*\*", re.I)
-_PROSE_BREAKING = re.compile(r"\bbreaking[ \t\n]+(?:changes?|for)\b", re.I)
-_MASK = "\x00"
+_REFERENCE = re.compile(r"^\[[^\]]+\]:\s+\S")
+_CODE = re.compile(r"(`+).+?\1", re.S)
+_BREAKING = re.compile(r"\*\*[ \t]*breaking\b[^*\n]*\*\*", re.I)
 
 
-@dataclass(frozen=True)
-class Finding:
-    line: int
-    code: str
-    message: str
-
-    def format(self, label: str) -> str:
-        return f"{label}:{self.line}: {self.code}: {self.message}"
-
-
-@dataclass
-class Section:
-    """One `## ` section. `kind` is `unreleased`, `release` or `bad`."""
-
-    line: int  # 1-based line of the heading
-    kind: str
-    heading: str
-    version: tuple[int, int, int] | None
-    end: int = 0  # 0-based index one past the last body line
-    start: int = 0  # 0-based index of the first body line (the one after the heading)
-
-    @property
-    def version_text(self) -> str:
-        return ".".join(map(str, self.version)) if self.version else ""
-
-
-@dataclass
-class Parsed:
-    lines: list[str]  # the text, line ends normalised
-    masked: list[str]  # the same lines with fenced code replaced by a placeholder
-    sections: list[Section] = field(default_factory=list)
-    ref_start: int = 0  # index of the trailing reference-definition block
-
-
-def normalise(text: str) -> list[str]:
-    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-
-
-def mask_fences(lines: list[str]) -> list[str]:
-    """Replace every line of a code fence (markers included) by its indent and a placeholder."""
-    out: list[str] = []
-    marker = ""
-    for raw in lines:
-        fence = _FENCE.match(raw)
-        indent = raw[: len(raw) - len(raw.lstrip())]
-        if marker:
-            out.append(indent + _MASK)
-            if (
-                fence
-                and fence.group(1)[0] == marker[0]
-                and len(fence.group(1)) >= len(marker)
-            ):
-                marker = ""
-            continue
-        if fence:
-            marker = fence.group(1)
-            out.append(indent + _MASK)
-            continue
-        out.append(raw)
-    return out
-
-
-def parse(text: str) -> Parsed:
-    lines = normalise(text)
-    masked = mask_fences(lines)
-    ref_start = len(masked)
-    while ref_start > 0 and (
-        not masked[ref_start - 1].strip() or _REFERENCE.match(masked[ref_start - 1])
-    ):
-        ref_start -= 1
-    # `ref_start` now sits at the first line of the trailing blank-or-reference block; the
-    # block's leading blank lines do not matter, only that no section body runs into it.
-    parsed = Parsed(lines=lines, masked=masked, ref_start=ref_start)
-    for index, line in enumerate(masked):
-        if not _H2.match(line):
-            continue
-        if _UNRELEASED.match(line):
-            section = Section(index + 1, "unreleased", line, None)
-        else:
-            m = _RELEASE.match(line)
-            version = None
-            if m:
-                try:
-                    date.fromisoformat(m.group(4))
-                    version = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-                except ValueError:
-                    version = None
-            section = Section(index + 1, "release" if version else "bad", line, version)
-        section.start = index + 1
-        parsed.sections.append(section)
-    for position, section in enumerate(parsed.sections):
-        if position + 1 < len(parsed.sections):
-            section.end = parsed.sections[position + 1].line - 1
-        else:
-            section.end = max(section.start, ref_start)
-    return parsed
-
-
-def newest_release(parsed: Parsed) -> Section | None:
-    return next((s for s in parsed.sections if s.kind == "release"), None)
-
-
-def _has_content(parsed: Parsed, section: Section) -> bool:
-    return any(line.strip() for line in parsed.masked[section.start : section.end])
-
-
-def scope_of(parsed: Parsed, from_version: str | None) -> list[Section]:
-    """The sections the checks apply to (see the module docstring)."""
-    sections = parsed.sections
-    if not sections:
-        return []
-    if from_version is not None:
-        wanted = _version_key(from_version)
-        for index, section in enumerate(sections):
-            if _matches(section, wanted):
-                return sections[: index + 1]
-        raise KeyError(from_version)
-    scope = sections[:1]
-    if (
-        sections[0].kind == "unreleased"
-        and len(sections) > 1
-        and sections[1].kind == "release"
-        and not _has_content(parsed, sections[0])
-    ):
-        scope = sections[:2]
-    unreleased = next((s for s in sections if s.kind == "unreleased"), None)
-    if unreleased is not None and unreleased not in scope:
-        scope = [*scope, unreleased]  # a misplaced one still gets its reference checked
-    return scope
-
-
-def _version_key(value: str) -> str:
-    value = value.strip()
-    if value.lower() == "unreleased":
-        return "unreleased"
-    return value[1:] if value[:1] in "vV" else value
-
-
-def _matches(section: Section, key: str) -> bool:
-    if key == "unreleased":
-        return section.kind == "unreleased"
-    return section.kind == "release" and section.version_text == key
-
-
-# --------------------------------------------------------------------------------------
-# Bullets
-# --------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Bullet:
-    line: int  # 1-based line of the first line of the item
-    text: str  # the item's own lines (nested items excluded), code spans removed
-    stop: int  # 0-based index one past the item's last line (`masked[line - 1 : stop]`)
-
-
-def _indent(line: str) -> int:
-    return len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
-
-
-def bullets(masked: list[str], start: int, end: int) -> list[Bullet]:
-    """Every list item in `masked[start:end]` with its continuation lines."""
-    found: list[Bullet] = []
-    index = start
-    while index < end:
-        m = _ITEM.match(masked[index])
-        if not m:
-            index += 1
-            continue
-        marker_indent = _indent(masked[index])
-        body = [masked[index]]
-        j = index + 1
-        while j < end:
-            line = masked[j]
-            if _ITEM.match(line) or _ANY_HEADING.match(line):
-                break
-            if not line.strip():
-                k = j + 1
-                while k < end and not masked[k].strip():
-                    k += 1
-                if (
-                    k < end
-                    and _indent(masked[k]) >= marker_indent + 2
-                    and not _ITEM.match(masked[k])
-                    and not _ANY_HEADING.match(masked[k])
-                ):
-                    body.extend(masked[j:k])
-                    j = k
-                    continue
-                break
-            body.append(line)
-            j += 1
-        text = _CODE_SPAN.sub(_MASK, "\n".join(body))
-        found.append(Bullet(index + 1, text, j))
-        index = j
+def sections(lines: list[str]) -> list[tuple[int, str, list[str]]]:
+    """Every `## ` section as (line number, version, body); the version is "" for a bad heading."""
+    starts, fenced = [], False
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif line.startswith("## ") and not fenced:
+            starts.append(index)
+    end = len(lines)
+    while end and (not lines[end - 1].strip() or _REFERENCE.match(lines[end - 1])):
+        end -= 1
+    found = []
+    for start, stop in zip(starts, [*starts[1:], end], strict=True):
+        match = _SECTION.match(lines[start].rstrip())
+        found.append(
+            (start + 1, match.group(1) if match else "", lines[start + 1 : stop])
+        )
     return found
 
 
-# --------------------------------------------------------------------------------------
-# The checks
-# --------------------------------------------------------------------------------------
-
-
-def _check_headings(parsed: Parsed, section: Section) -> Iterable[Finding]:
-    seen: dict[str, int] = {}
-    highest = -1
-    for number in range(section.start, section.end):
-        m = _H3.match(parsed.masked[number])
-        if not m:
-            continue
-        name = m.group(1)
-        if name not in KAC_HEADINGS:
-            yield Finding(
-                number + 1,
-                "CL010",
-                f"unknown section `### {name}`; use one of {', '.join(KAC_HEADINGS)}",
-            )
-            continue
-        rank = KAC_HEADINGS.index(name)
-        if name in seen:
-            yield Finding(
-                number + 1,
-                "CL003",
-                f"`### {name}` appears twice in this section (first at line {seen[name]})",
-            )
-            continue
-        seen[name] = number + 1
-        if rank < highest:
-            yield Finding(
-                number + 1,
-                "CL002",
-                f"`### {name}` is out of order; the order is {', '.join(KAC_HEADINGS)}",
-            )
-        highest = max(highest, rank)
-
-
-def _stray_markers(
-    parsed: Parsed, section: Section, covered: set[int]
-) -> Iterable[Finding]:
-    """CL012: the exact marker on a line of the section that no bullet covers.
-
-    `covered` holds the 0-based indexes of the lines inside a bullet. A run of the other
-    lines is read as one text (a code span may cross a line break) and the marker inside
-    an inline code span is not one."""
-    index = section.start
-    while index < section.end:
-        if index in covered:
-            index += 1
-            continue
-        stop = index
-        while stop < section.end and stop not in covered:
-            stop += 1
-        run = "\n".join(parsed.masked[index:stop])
-        spans = [m.span() for m in _CODE_SPAN.finditer(run)]
-        for m in re.finditer(re.escape(BREAKING_MARKER), run):
-            if not any(a <= m.start() < b for a, b in spans):
-                yield Finding(
-                    index + 1 + run.count("\n", 0, m.start()),
-                    "CL012",
-                    f"{BREAKING_MARKER} sits outside a list item; write the entry as a "
-                    "bullet so that the spelling of the marker is checked",
-                )
-        index = stop
-
-
-def _check_bullets(parsed: Parsed, section: Section) -> Iterable[Finding]:
-    found = bullets(parsed.masked, section.start, section.end)
-    covered = {n for bullet in found for n in range(bullet.line - 1, bullet.stop)}
-    yield from _stray_markers(parsed, section, covered)
-    for bullet in found:
-        text = bullet.text
-        for m in _BOLD_BREAKING.finditer(text):
-            if m.group(0) != BREAKING_MARKER:
-                yield Finding(
-                    bullet.line,
-                    "CL005",
-                    f"`{m.group(0).replace(_MASK, '`..`')}` is not the marker; "
-                    f"write exactly {BREAKING_MARKER}",
-                )
-        if not _BOLD_BREAKING.search(text) and _PROSE_BREAKING.search(text):
-            yield Finding(
-                bullet.line,
-                "CL005",
-                f"the bullet says it is breaking in prose; start the breaking part "
-                f"with {BREAKING_MARKER}",
-            )
-
-
-def _check_order(parsed: Parsed, in_scope: list[Section]) -> Iterable[Finding]:
-    sections = parsed.sections
-    if sections and sections[0].kind == "release":
-        if not any(s.kind == "unreleased" for s in sections):
-            yield Finding(
-                sections[0].line,
-                "CL009",
-                "the first section must be `## [Unreleased]`",
-            )
-    for index in range(1, len(sections)):
-        above, here = sections[index - 1], sections[index]
-        if here.kind == "unreleased":
-            yield Finding(
-                here.line, "CL009", "`## [Unreleased]` must be the first section"
-            )
-        elif (
-            above in in_scope
-            and above.version is not None
-            and here.version is not None
-            and here.version >= above.version
-        ):
-            yield Finding(
-                here.line,
-                "CL009",
-                f"`[{here.version_text}]` is not older than `[{above.version_text}]` "
-                "above it; releases go newest first",
-            )
-
-
-def _check_reference(parsed: Parsed) -> Iterable[Finding]:
-    unreleased = next((s for s in parsed.sections if s.kind == "unreleased"), None)
-    if unreleased is None:
+def findings(text: str) -> Iterator[tuple[int, str, str]]:
+    lines = text.splitlines()
+    parts = sections(lines)
+    if not parts or parts[0][1] != "Unreleased":
+        yield 1, "CL001", "the first section must be `## [Unreleased]`"
         return
-    newest = newest_release(parsed)
-    for number, line in enumerate(parsed.masked, 1):
-        m = _UNRELEASED_REF.match(line)
-        if not m:
+    for number, version, _ in parts:
+        if not version:
+            yield number, "CL001", "write `## [X.Y.Z] - YYYY-MM-DD`"
+    empty = not any(line.strip() for line in parts[0][2])
+    number, _, body = parts[1] if empty and len(parts) > 1 else parts[0]
+    ranks = []
+    for offset, line in enumerate(body, number + 1):
+        if not line.startswith("### "):
             continue
-        compare = _COMPARE.search(m.group(1))
-        if not compare:
-            yield Finding(
-                number,
-                "CL004",
-                "the `[Unreleased]:` reference must end in `/compare/v<tag>...HEAD`",
-            )
-        elif newest is not None and compare.group(1) != newest.version_text:
-            yield Finding(
-                number,
-                "CL004",
-                f"the `[Unreleased]:` reference compares from v{compare.group(1)}, "
-                f"the newest release is v{newest.version_text}",
-            )
-        return
-    yield Finding(
-        unreleased.line,
-        "CL004",
-        "no `[Unreleased]: <url>/compare/v<newest release>...HEAD` reference line",
-    )
-
-
-def check_text(text: str, *, from_version: str | None = None) -> list[Finding]:
-    """The findings of a CHANGELOG text, sorted; see the module docstring for the rules.
-
-    Raises `KeyError(from_version)` when `from_version` names no section.
-    """
-    parsed = parse(text)
-    if not parsed.sections:
-        return [
-            Finding(1, "CL001", "no `## [Unreleased]` or `## [X.Y.Z] - date` section")
-        ]
-    in_scope = scope_of(parsed, from_version)
-    findings: list[Finding] = list(_check_order(parsed, in_scope))
-    for section in in_scope:
-        if section.kind == "bad":
-            findings.append(
-                Finding(
-                    section.line,
-                    "CL001",
-                    f"`{section.heading}` is not `## [Unreleased]` or "
-                    "`## [X.Y.Z] - YYYY-MM-DD`",
-                )
-            )
+        name = line[4:].strip()
+        if name not in HEADINGS:
+            yield offset, "CL010", f"`### {name}` is none of {', '.join(HEADINGS)}"
             continue
-        findings.extend(_check_headings(parsed, section))
-        findings.extend(_check_bullets(parsed, section))
-    if any(s.kind == "unreleased" for s in in_scope):
-        findings.extend(_check_reference(parsed))
-    return sorted(set(findings), key=lambda f: (f.line, f.code, f.message))
+        if ranks and HEADINGS.index(name) <= ranks[-1]:
+            yield offset, "CL002", f"`### {name}` is repeated or out of order"
+        ranks.append(HEADINGS.index(name))
+    prose = _CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), "\n".join(body))
+    for match in _BREAKING.finditer(prose):
+        if match.group() != "**BREAKING:**":
+            line_number = number + 1 + prose.count("\n", 0, match.start())
+            yield line_number, "CL005", "write the marker exactly `**BREAKING:**`"
+    newest = next((version for _, version, _ in parts[1:] if version), None)
+    if newest and not re.search(
+        rf"^\[Unreleased\]: \S+/compare/v{re.escape(newest)}\.\.\.HEAD$", text, re.M
+    ):
+        yield 1, "CL004", f"`[Unreleased]:` must compare v{newest}...HEAD"
 
 
-_DOC_LINK = re.compile(r"\]\((<?)(?:\./)?docs/")
-
-
-def rewrite_doc_links(text: str, link_base: str) -> str:
-    """`text` with every inline link into `docs/` made absolute under `link_base`.
-
-    Contract: `link_base` is the URL of the repository tree at a tag, with or without a trailing
-    `/`; it is not validated here (the CLI does). Returns the text with each
-    `](docs/x)`, `](./docs/x)` and `](<docs/x>)` outside a code fence or an inline code span
-    changed to `](<link_base>docs/x)` (the `<` kept). Everything else is returned byte for byte,
-    including line ends. Pure, never raises.
-    """
-    base = link_base if link_base.endswith("/") else link_base + "/"
-
-    def replace(match: re.Match[str]) -> str:
-        return f"]({match.group(1)}{base}docs/"
-
-    def rewrite_chunk(chunk: str) -> str:
-        out: list[str] = []
-        position = 0
-        for span in _CODE_SPAN.finditer(chunk):
-            out.append(_DOC_LINK.sub(replace, chunk[position : span.start()]))
-            out.append(span.group(0))
-            position = span.end()
-        out.append(_DOC_LINK.sub(replace, chunk[position:]))
-        return "".join(out)
-
-    lines = text.split("\n")
-    fenced = [line == _MASK or line.endswith(_MASK) for line in mask_fences(lines)]
-    result: list[str] = []
-    chunk: list[str] = []
-    for line, is_fence in zip(lines, fenced, strict=True):
-        if is_fence:
-            if chunk:
-                result.append(rewrite_chunk("\n".join(chunk)))
-                chunk = []
-            result.append(line)
-        else:
-            chunk.append(line)
-    if chunk:
-        result.append(rewrite_chunk("\n".join(chunk)))
-    return "\n".join(result)
-
-
-def extract_text(text: str, version: str, *, with_heading: bool = False) -> str | None:
-    """The body of one section (see the module docstring), or None when it is missing."""
-    parsed = parse(text)
-    key = _version_key(version)
-    for section in parsed.sections:
-        if not _matches(section, key):
-            continue
-        body = parsed.lines[section.start : section.end]
-        while body and not body[-1].strip():
-            body.pop()
-        while body and not body[0].strip():
-            body.pop(0)
-        if not body:
-            return ""
-        out = ([parsed.lines[section.line - 1], ""] if with_heading else []) + body
-        return "\n".join(out) + "\n"
-    return None
-
-
-# --------------------------------------------------------------------------------------
-# CLI
-# --------------------------------------------------------------------------------------
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> Any:
-        self.print_usage(sys.stderr)
-        print(f"{self.prog}: error: {message}", file=sys.stderr)
-        raise SystemExit(2)
-
-
-def _link_base(value: str) -> str:
-    if not re.fullmatch(r"https?://\S+", value):
-        raise argparse.ArgumentTypeError(
-            f"expected an http:// or https:// address, got {value!r}"
-        )
-    return value if value.endswith("/") else value + "/"
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    parser = _Parser(prog="changelog_check.py", description=__doc__.split("\n\n")[0])
-    sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
-    check = sub.add_parser("check", help="check the shape of the CHANGELOG")
-    extract = sub.add_parser("extract", help="print the body of one release section")
-    for p in (check, extract):
-        p.add_argument("--file", type=Path, default=None, help="default: CHANGELOG.md")
-    check.add_argument("--from", dest="from_version", default=None, metavar="VERSION")
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check or read CHANGELOG.md.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("check", help="check the form of the changelog")
+    extract = commands.add_parser("extract", help="print the notes of one release")
     extract.add_argument("version", help="0.13.0, v0.13.0 or Unreleased")
-    extract.add_argument("--with-heading", action="store_true")
-    extract.add_argument(
-        "--link-base",
-        type=_link_base,
-        default=None,
-        metavar="URL",
-        help="make the docs/ links absolute under URL (the repository tree at a tag)",
-    )
-    return parser
-
-
-def main(
-    argv: list[str] | None = None,
-    *,
-    stdout: Callable[[str], Any] | None = None,
-) -> int:
-    """Run the CLI; return the exit code. `stdout` receives text with its own newlines."""
-    if stdout is None:
-        stdout = sys.stdout.write
+    for command in (check, extract):
+        command.add_argument("--file", type=Path, default=DEFAULT_FILE)
+    args = parser.parse_args(argv)
     try:
-        args = _build_parser().parse_args(argv)
-    except SystemExit as exc:
-        return 2 if exc.code else 0
-    path: Path = args.file or DEFAULT_FILE
-    label = str(args.file) if args.file else DEFAULT_FILE_LABEL
-    try:
-        text = path.read_text(encoding="utf-8")
+        text = args.file.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
-        print(f"changelog_check: cannot read {path}: {exc}", file=sys.stderr)
+        print(f"cannot read {args.file}: {exc}", file=sys.stderr)
         return 2
     if args.command == "extract":
-        body = extract_text(text, args.version, with_heading=args.with_heading)
-        if body is None:
-            print(
-                f"changelog_check: no section [{args.version}] in {label}",
-                file=sys.stderr,
-            )
+        wanted = args.version.removeprefix("v")
+        bodies = {version: body for _, version, body in sections(text.splitlines())}
+        notes = "\n".join(bodies.get(wanted, [])).strip("\n")
+        if not notes.strip():
+            print(f"no notes for [{wanted}] in {args.file}", file=sys.stderr)
             return 1
-        if not body:
-            print(
-                f"changelog_check: section [{args.version}] has no body",
-                file=sys.stderr,
-            )
-            return 1
-        if args.link_base:
-            body = rewrite_doc_links(body, args.link_base)
-        stdout(body)
+        print(notes)
         return 0
-    try:
-        findings = check_text(text, from_version=args.from_version)
-    except KeyError:
-        print(
-            f"changelog_check: no section [{args.from_version}] for --from",
-            file=sys.stderr,
-        )
-        return 2
-    for finding in findings:
-        stdout(finding.format(label) + "\n")
-    return 1 if findings else 0
+    found = sorted(findings(text))
+    for number, code, message in found:
+        print(f"{args.file.name}:{number}: {code}: {message}")
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

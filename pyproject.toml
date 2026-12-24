@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 version = "0.16.0"
 # The PyPI distribution is `llm-fsm`: `fsm-llm` on PyPI is another project. Only this name
 # (and the `llm-fsm[extra]` self-references of `all`) changed; the import package stays
-# `fsm_llm` and the console scripts below stay `fsm-llm*` (plan d454fd62, D-020).
+# `fsm_llm` and the console scripts below stay `fsm-llm*`.
 name = "llm-fsm"
 description = "Finite State Machines for Large Language Models"
 readme = "README.md"
@@ -83,12 +83,11 @@ dev = [
     "pytest-asyncio>=1.0,<2",
     "pytest-cov>=7.0,<8",
     # coverage itself (pytest-cov only requires >=7.10.6): pinned in constraints.txt so the
-    # branch-coverage ratchet (scripts/coverage_ratchet.py) reads one measurement everywhere.
+    # coverage floor of CI reads one measurement everywhere.
     "coverage>=7.10.6,<8",
     "pytest-mock>=3.14.0,<4",
     # A hard per-test timeout (the thread method, which Windows needs): a hung test fails with a
-    # stack dump instead of running to the CI job limit. Set in [tool.pytest.ini_options]; plan
-    # ace7a8c8 D-060.
+    # stack dump instead of running to the CI job limit. Set in [tool.pytest.ini_options].
     "pytest-timeout>=2.4.0,<3",
     "ruff>=0.4.0,<1",
     # The exact version is pinned in constraints.txt, not here — see the pin block there.
@@ -97,7 +96,7 @@ dev = [
     "import-linter>=2.1,<3",
     # The wheel-content test builds a wheel with `python -m build --no-isolation`, and
     # `test_packages_find_matches_disk` imports setuptools: both need the backend importable
-    # in the test environment. Python 3.12 and later no longer seed it (step 115.1). The exact
+    # in the test environment. Python 3.12 and later no longer seed it. The exact
     # pin is in constraints.txt, the same one the build backend uses.
     "build>=1.2,<2",
     "setuptools>=77,<85",
@@ -106,7 +105,7 @@ dev = [
     "pip-audit>=2.9,<3",
     # Two tests (`test_limits.py`, `test_foundation_dedup.py`) check that a real numpy integer is
     # accepted by the tool limit readers; they `importorskip("numpy")`, so without it they skip
-    # in CI (plan d454fd62 step 120.2). Exact pin in constraints.txt. numpy 2.4.6 ships wheels
+    # in CI. Exact pin in constraints.txt. numpy 2.4.6 ships wheels
     # for CPython 3.11 to 3.14 only, so the Python 3.15 leg skips them instead of building from source.
     "numpy>=2.0,<3; python_version < '3.15'",
 ]
@@ -140,7 +139,7 @@ fsm-llm-meta = "fsm_llm.meta.cli:main_cli"
 fsm-llm-run = "fsm_llm.run_cli:main_cli"
 fsm-llm-eval = "fsm_llm.eval.__main__:run"
 
-# The executable sources a registry reads without importing their package (plan e2f26d0e step 6.6):
+# The executable sources a registry reads without importing their package:
 # the `reasoning_react` pattern runs `reasoning.solve` by name and `fsm_llm.agents` imports no
 # `fsm_llm.reasoning`. After a change here run `pip install -e . --no-deps` again.
 [project.entry-points."fsm_llm.executable_sources"]
@@ -161,7 +160,7 @@ namespaces = false
 # The data files are listed by `package-data` below. The default of a pyproject project,
 # `include-package-data = true`, also reads MANIFEST.in and then warns that
 # `fsm_llm_monitor.static` (a data directory, not a package) is "absent from the packages
-# configuration"; a newer setuptools may make that an error (roadmap row 0.1, step 113).
+# configuration"; a newer setuptools may make that an error.
 include-package-data = false
 
 [tool.setuptools.package-data]
@@ -182,7 +181,7 @@ addopts = "-v --tb=short"
 # BEFORE the hard 300 s limit below (which ends the process), so a slow test is named while it is
 # still running and a hang on a CI leg shows the line instead of ending with no output.
 faulthandler_timeout = 240
-# A HARD limit (pytest-timeout, in the `dev` extra; plan ace7a8c8 D-060): a test that runs longer than 300 s
+# A HARD limit (pytest-timeout, in the `dev` extra): a test that runs longer than 300 s
 # is stopped with a stack dump of every thread. The thread method works on Windows (the signal method
 # does not) and ends the whole pytest process, so a hang costs 5 minutes, not the CI job limit.
 # `--timeout=0` disables it; `@pytest.mark.timeout(N)` sets one test.
@@ -197,9 +196,7 @@ markers = [
     "real_llm: marks tests requiring real LLM API",
 ]
 
-# Branch coverage of the package, read by `pytest --cov` (and by the ratchet, which only
-# gates the canonical leg: Linux, Python 3.12, `mcp`, `otel` and `a2a` installed). `make coverage` and the
-# tox coverage env still pass `--cov=fsm_llm --cov-branch` explicitly.
+# Read by `pytest --cov`; CI sets the floor on its Linux, Python 3.12 leg.
 [tool.coverage.run]
 branch = true
 source = ["fsm_llm", "fsm_llm_design", "fsm_llm_monitor", "fsm_llm_okf", "fsm_llm_skills"]
@@ -222,8 +219,8 @@ select = [
     "B",     # flake8-bugbear
     "RUF",   # ruff-specific rules
 ]
-# PLW1514 (unspecified-encoding) is still a preview rule in the pinned ruff
-# (D-018). `preview` plus `explicit-preview-rules` selects ONLY the rules named
+# PLW1514 (unspecified-encoding) is still a preview rule in the pinned ruff.
+# `preview` plus `explicit-preview-rules` selects ONLY the rules named
 # in `extend-select`: nothing else in the preview set is switched on by prefix.
 # Windows and the C locale do not default to UTF-8, so every text file call names
 # its encoding. The AST gate is tests/test_packaging.py::TestExplicitEncodings.

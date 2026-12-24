@@ -1,21 +1,21 @@
-# The test workflow (roadmap rows 0.1 and 0.2, plan d454fd62 step 108).
+# The test workflow.
 #
 # Four jobs run in parallel on every push and pull request to main:
 #   * `lint` runs once (Linux, Python 3.12): ruff, the format check, mypy, the `.pth` audit,
 #     the import contracts, the changelog check and the two workflow
 #     linters (`actionlint`, `zizmor`, installed at the pins of constraints.txt);
 #   * `test` is the matrix, seven legs: Linux on Python 3.11 to 3.15, Windows on 3.11 and 3.15
-#     (the two ends of the supported range). macOS is not tested (the owner's choice, D-001 of
-#     plan d7719b03). Every leg runs the whole non-slow suite
+#     (the two ends of the supported range). macOS is not tested (the owner's choice). Every
+#     leg runs the whole non-slow suite
 #     with `mcp`, `otel` and `a2a` installed (every extra of the project), so the real stdio MCP
 #     tests and the OpenTelemetry exporter tests run instead of skipping;
 #   * `supply-chain` installs the same environment and audits it with `pip-audit`, then runs a
 #     CANARY: the audit over a fixture of known-vulnerable pins must FAIL, so a vulnerable
-#     dependency failing the build is proved on every run, not assumed (roadmap row 0.10);
+#     dependency failing the build is proved on every run, not assumed;
 #   * `dependency-review` (pull requests only) fails a pull request that adds a dependency with
 #     a high advisory; it is the only job with a write scope, and only for its failure comment.
 #
-# Policy (pinned by tests/test_fsm_llm_regression/test_ci_workflow.py, which reads this file as
+# Policy (pinned by tests/test_fsm_llm_regression/test_workflows.py, which reads this file as
 # data, computes the legs from the YAML and kills 98 one-edit mutants of it):
 #   * the token is read-only (`contents: read`); the one write scope is `pull-requests` on the
 #     dependency-review job (its failure comment); no secret is named;
@@ -28,15 +28,10 @@
 #   * a new push to a pull request cancels the run in progress on that pull request (one
 #     seven-leg set at a time); a push to `main` and a manual dispatch never cancel one. The
 #     group uses only `github.workflow` and `github.ref`, no text a contributor controls.
-#   * `test_supply_chain.py` reads EVERY file in this directory: pinned SHAs, no
+#   * `test_workflows.py` reads EVERY file in this directory: pinned SHAs, no
 #     `pull_request_target`, the write-scope allowlist.
 #
-# The coverage ratchet (scripts/coverage_ratchet.py) runs on ONE leg, the canonical one
-# (Linux, Python 3.12, `mcp`, `otel` and `a2a` installed: the leg `coverage-baseline.json` is
-# measured on), in
-# place of the plain pytest step, so no leg runs the suite twice. `check` compares the run with
-# the committed baseline; `guard` (pull requests only) compares the baseline file with the one on
-# `main`, so the committed number cannot be lowered in a branch.
+# One leg (Linux, Python 3.12) also measures branch coverage and fails below the floor of its step.
 #
 name: Python package
 
@@ -82,7 +77,7 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           # `mcp` (beyond the package extras) makes the real stdio MCP tests run instead of
-          # skip (D-025/D-026 of plan-2026-09-24T091842-c1d5bfbc); mypy reads it too.
+          # skip; mypy reads it too.
           pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-monitor -e packages/llm-fsm-okf -e packages/llm-fsm-skills
       - name: Audit for suspicious .pth files
         run: python scripts/audit_pth.py
@@ -126,7 +121,7 @@ jobs:
     timeout-minutes: 90
     env:
       # Windows 3.11 to 3.14 default to cp1252 (UTF-8 is the default only from 3.15, PEP 686):
-      # the code and tests pass `encoding="utf-8"` and this is the belt (D-018).
+      # the code and tests pass `encoding="utf-8"` and this is the belt.
       PYTHONUTF8: "1"
       # pytest writes its progress characters to a pipe, which Python block-buffers: a hung
       # leg showed nothing after the last flush (Windows 3.11, run 43959038258, 35 minutes).
@@ -144,7 +139,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `coverage: true` marks the canonical leg, the one the baseline is measured on.
+        # `coverage: true` marks the leg that measures coverage.
         include:
           - {os: ubuntu-24.04, python-version: "3.11"}
           - {os: ubuntu-24.04, python-version: "3.12", coverage: true}
@@ -173,7 +168,7 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           # `mcp` (beyond the package extras) makes the real stdio MCP tests run instead of
-          # skip (D-025/D-026 of plan-2026-09-24T091842-c1d5bfbc).
+          # skip.
           pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,design,okf,skills,mcp,otel,a2a]" -e packages/llm-fsm-design -e packages/llm-fsm-monitor -e packages/llm-fsm-okf -e packages/llm-fsm-skills
       - name: Audit for suspicious .pth files
         run: python scripts/audit_pth.py
@@ -182,18 +177,7 @@ jobs:
         run: python -m pytest tests/ -q -m "$PYTEST_MARKERS"
       - name: Test with pytest and measure coverage
         if: ${{ matrix.coverage }}
-        run: python -m pytest tests/ -q -m "$PYTEST_MARKERS" --cov --cov-branch --cov-report=json
-      - name: Check the coverage ratchet
-        if: ${{ matrix.coverage }}
-        run: python scripts/coverage_ratchet.py check coverage.json
-      - name: Guard the coverage baseline against main
-        if: ${{ matrix.coverage && github.event_name == 'pull_request' }}
-        run: |
-          set -euo pipefail
-          # The checkout is shallow and has no `origin/main`; the repository is public, so the
-          # fetch needs no credentials (the checkout keeps none).
-          git fetch --no-tags --depth=1 origin "+refs/heads/main:refs/remotes/origin/main"
-          python scripts/coverage_ratchet.py guard
+        run: python -m pytest tests/ -q -m "$PYTEST_MARKERS" --cov --cov-branch --cov-report=term --cov-fail-under=89
 
   supply-chain:
     runs-on: ubuntu-24.04

@@ -1,4 +1,4 @@
-# The scheduled pin refresh (roadmap row 0.10, plan d454fd62 step 110, split at step 121.1).
+# The scheduled pin refresh.
 #
 # Once a week `scripts/refresh_pins.py` picks the newest litellm and mcp release that is at least
 # 7 days old (the cooldown: litellm 1.82.7 and 1.82.8 were malware for hours, and a bad release is
@@ -30,11 +30,11 @@
 # The owner must allow Actions to create pull requests (Settings, Actions, General, Workflow
 # permissions: "Allow GitHub Actions to create and approve pull requests"); see CONTRIBUTING.md.
 #
-# Policy (the CI lint job runs actionlint and zizmor over it; test_supply_chain.py pins it):
+# Policy (the CI lint job runs actionlint and zizmor over it; test_workflows.py pins it):
 #   * triggers are `schedule` and `workflow_dispatch` only, never a pull request or a push;
 #   * the token is read-only at the top and on `test`; only `propose` holds `contents: write` (push
 #     the branch) and `pull-requests: write` (open the pull request), and no job that holds a
-#     write scope installs a package or runs project code (test_supply_chain.py);
+#     write scope installs a package or runs project code (test_workflows.py);
 #     the one secret named is the default `secrets.GITHUB_TOKEN`;
 #   * every action is pinned to a commit SHA with its release tag in a trailing comment;
 #   * nothing from an event or from the network is pasted into a `run:` script: values go through

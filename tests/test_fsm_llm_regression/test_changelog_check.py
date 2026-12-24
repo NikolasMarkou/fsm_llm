@@ -1,12 +1,4 @@
-"""`scripts/changelog_check.py`: a smoke test of the CHANGELOG form check.
-
-The script judges the `###` headings, the `[Unreleased]` compare reference and the exact
-`**BREAKING:**` marker (the migration record: each breaking entry names the old form and the
-new). The wide table of fixture cases and the mutation scenarios of the script's own rules were
-dropped (plan ace7a8c8 step 4: they pinned the script's internals, and the script is also run
-by `make changelog-check`, the CI lint job and `scripts/gate.sh push`). What stays: the real
-`CHANGELOG.md` is clean, the exact marker spelling is enforced, and two refusals.
-"""
+"""`scripts/changelog_check.py`: a smoke test of the CHANGELOG form check."""
 
 from __future__ import annotations
 

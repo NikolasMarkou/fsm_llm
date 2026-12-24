@@ -13,7 +13,6 @@ Purpose: The pytest tree of the repository: one suite folder per part of the `fs
 | `test_fsm_llm_regression/` | Repository-wide safety nets: the API snapshot, import contracts and laziness, the module size cap, patch targets, the em dash ratchet, the release version, CI and supply-chain pins, and regressions by behaviour |
 | `test_examples/` | `examples/` against the live API: every FSM loads and validates, calls bind to real signatures, imports resolve |
 | `test_packaging.py` | Package wiring: the packages on disk, extras, pins against `constraints.txt`, wheel and sdist contents |
-| `test_coverage_ratchet.py` | Offline checks of `scripts/coverage_ratchet.py` |
 | `test_integration_ollama.py` | Live end-to-end runs against a local Ollama |
 | `conftest.py`, `clocks.py`, `cputime.py` | The shared fixtures, fake clocks and the CPU timer |
 | `state_shapes.py` | `raw_state(settings)`: a raw state from one flat table of settings, for the `_state(...)` helper of a test module |
@@ -55,7 +54,6 @@ Written from the working tree. Run the command, then review the diff in the same
 | `fixtures/executables/builtin_pin.json` | `python -m tests.test_fsm_llm_agents.test_builtin_pin --write` |
 | `test_fsm_llm_agents/fixtures/shipped_pattern_findings.json` | `python -m tests.test_fsm_llm_agents.test_shipped_pattern_findings --write` |
 | `src/fsm_llm/reasoning/strategies/classifier.json` (one state of it) | `python -m tests.test_fsm_llm_reasoning.classifier_file --write` |
-| `coverage-baseline.json` (repository root) | `python scripts/coverage_ratchet.py update COVERAGE_JSON`, from the Linux, Python 3.12 run only |
 
 Parity goldens record what the code answered before a refactor. They are written on the parent commit of that refactor, never from the tree that is being judged, and never to make a failure go away: a difference is a behaviour change to explain.
 

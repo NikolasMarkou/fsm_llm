@@ -1,4 +1,4 @@
-.PHONY: help test lint format type-check lint-imports build clean install-dev coverage audit api-snapshot changelog-check gate-step gate-push monitor eval-examples
+.PHONY: help test lint format type-check lint-imports build clean install-dev coverage audit api-snapshot changelog-check monitor eval-examples
 
 # Default target
 help: ## Show this help message
@@ -48,17 +48,8 @@ audit: ## Audit site-packages for suspicious .pth files
 api-snapshot: ## Regenerate tests/fixtures/api_snapshot.txt, the public API snapshot
 	python scripts/api_snapshot.py --write tests/fixtures/api_snapshot.txt
 
-# Green on the real CHANGELOG.md: the form of every heading and BREAKING bullet. CI runs the same
-# command in the lint job, scripts/gate.sh push runs it and test_changelog_check.py runs it on every pytest run.
 changelog-check: ## Check the CHANGELOG form: ### headings, compare links, the BREAKING marker spelling
 	python scripts/changelog_check.py check
-
-# The lean gates (scripts/gate.sh): the step gate before a commit, the push gate before a push (the pre-push hook).
-gate-step: ## Run the lean step gate on the working tree (scripts/gate.sh step)
-	scripts/gate.sh step
-
-gate-push: ## Run the lean push gate against origin/main (scripts/gate.sh push, the pre-push hook)
-	scripts/gate.sh push
 
 # Local runs that read the model from the gitignored .env (no command has a built-in model).
 monitor: ## Start the monitor dashboard with the model settings of .env (fsm-llm-monitor --env-file .env)

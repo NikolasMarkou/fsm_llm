@@ -1,8 +1,8 @@
-# The release workflow (roadmap row 0.1, plan d454fd62 step 112): one pushed tag `vX.Y.Z` builds the
+# The release workflow: one pushed tag `vX.Y.Z` builds the
 # package once, writes an SBOM, publishes to PyPI with PEP 740 attestations and cuts the GitHub
 # release. Nothing else starts it: no manual dispatch, no pull request, no branch push.
 #
-# Policy (the CI lint job runs actionlint and zizmor over it; test_supply_chain.py pins the write scopes):
+# Policy (the CI lint job runs actionlint and zizmor over it; test_workflows.py pins the write scopes):
 #   * PyPI trusted publishing only: no API token, no password, no `twine upload`. The publisher
 #     registered on PyPI names owner `NikolasMarkou`, repository `fsm_llm`, workflow `release.yml`
 #     and environment `pypi` (the environment holds a required reviewer; the owner approves the
@@ -17,11 +17,6 @@
 #   * Every action is pinned to a commit SHA with its release tag in the trailing comment, resolved
 #     with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` (an annotated tag is dereferenced to
 #     its commit), 2026-11-14. No event field is written into a script (they go through `env:`).
-#
-# The environment URL names the distribution `llm-fsm`, the name of the rename of plan step 113;
-# until `[project] name` says `llm-fsm` the `publish` job cannot succeed (PyPI would reject the
-# name for the trusted publisher). The `build` job derives the expected file names from
-# `[project] name`, so it is correct before and after the rename.
 #
 # Only FINAL releases are published here: a tag whose version is a pre-release (a, b, rc, dev) fails
 # the guard of `build`. Owner steps are in CONTRIBUTING.md, "Releasing".
@@ -113,17 +108,13 @@ jobs:
               out.write(f"version={declared}\n")
           PY
       - name: Extract the release notes from the changelog
-        # `changelog_check.py extract` exits 1 when the section is missing or empty: a release
-        # with no notes is refused here, before anything is built or uploaded. `--link-base` makes
-        # the `docs/...` links of the changelog absolute under the tag (a release body does not
-        # resolve a relative link against the repository tree); the next step cuts the result.
+        # `extract` exits 1 when the section is missing or empty: a release with no notes is
+        # refused here, before anything is built or uploaded.
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python scripts/changelog_check.py extract "$VERSION" --link-base "https://github.com/${REPO}/blob/${TAG}/" > release-notes.md
+          python scripts/changelog_check.py extract "$VERSION" > release-notes.md
           test -s release-notes.md
       - name: Fit the release notes to the GitHub limit
         # A GitHub release body holds at most 125000 characters, and `gh release create` fails
