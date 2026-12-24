@@ -248,8 +248,8 @@ class LLMInterface(abc.ABC):
     primitive. Transitions are decided by rules, never by a method here.
 
     The async twins (``acomplete``, ``agenerate_response``,
-    ``aextract_field``, ``aextract_bulk_data``) are not abstract: the default of each runs the sync method on a worker thread (inline in
-    sync mode, inside ``run_sync``).
+    ``aextract_field``, ``aextract_bulk_data``) are not abstract: the default of each runs
+    the sync method on a worker thread (inline in sync mode, inside ``run_sync``).
 
     - A cancelled await returns at once but does NOT stop that thread, so a late
       result can land after the caller gave up.

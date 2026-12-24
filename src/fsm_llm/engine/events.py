@@ -371,9 +371,10 @@ async def abegin_turn(handle: TurnHandle | None) -> None:
 def _outcome(error: type[BaseException] | None, unchanged: bool) -> TurnOutcome:
     """The outcome of a turn, from its error type and whether the state blob is unchanged.
 
-    No error is ``committed``; an interrupt is ``interrupted``; any
-    other error is ``rolled_back`` when the end state equals the start one and ``abandoned``
-    when it does not (a partial Pass 1 commit the pipeline keeps). The compare covers the whole blob, history and summary included.
+    No error is ``committed``; an interrupt is ``interrupted``; any other error is
+    ``rolled_back`` when the end state equals the start one and ``abandoned`` when it does not
+    (a partial Pass 1 commit the pipeline keeps). The compare covers the whole blob, history
+    and summary included.
     """
     if error is None:
         return TurnOutcome.COMMITTED

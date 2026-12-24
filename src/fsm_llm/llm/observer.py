@@ -95,8 +95,8 @@ async def abegin_send(
 
 
 async def aend_send(handle: SendHandle | None, response: Any) -> None:
-    """Hand the provider reply to the observer: its
-    ``aend_send`` when its class has one, else its ``end_send``."""
+    """Hand the provider reply to the observer: its ``aend_send`` when its class has one, else
+    its ``end_send``."""
     if handle is None:
         return
     try:

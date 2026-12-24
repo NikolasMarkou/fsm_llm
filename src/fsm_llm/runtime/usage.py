@@ -7,8 +7,7 @@ a blob.
 
 An event is one call: an ``llm/response`` with all three inline token integers is an
 answered call with usage, any other response (an engine-logged reply,
-``unrecorded: true``) counts as ``usage_missing``, and a ``provider/error`` is a call that
-raised.
+``unrecorded: true``) counts as ``usage_missing``, and a ``provider/error`` is a call that raised.
 """
 
 from __future__ import annotations

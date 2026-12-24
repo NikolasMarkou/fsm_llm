@@ -137,9 +137,10 @@ def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
 class _UsageMeter:
     """The provider-call ledger of one interface instance: counters by kind.
 
-    ``record`` counts one answered call and ``record_error`` one call that raised. ``snapshot`` is a frozen
-    ``LLMUsage`` of the calls since the last reset; ``reset=True`` clears them in the
-    same critical section, so no call is lost between the read and the reset.
+    ``record`` counts one answered call and ``record_error`` one call that raised.
+    ``snapshot`` is a frozen ``LLMUsage`` of the calls since the last reset; ``reset=True``
+    clears them in the same critical section, so no call is lost between the read and the
+    reset.
     Every method holds one lock, never across a provider call.
     """
 

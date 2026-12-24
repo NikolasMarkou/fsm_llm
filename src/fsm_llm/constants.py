@@ -64,8 +64,8 @@ RESERVED_EMBEDDING_CALL_KWARGS = RESERVED_LLM_CALL_KWARGS | {"input"}
 
 # Usage-counter kinds (``LLMUsage.by_kind`` keys), one per call path of
 # ``LiteLLMInterface``: a call takes the ``usage_kind`` of its call type's profile
-# (``fsm_llm.llm.call_types``), and a call type with no profile (a ``complete`` request of the caller's own type)
-# is ``complete``.
+# (``fsm_llm.llm.call_types``), and a call type with no profile (a ``complete`` request
+# of the caller's own type) is ``complete``.
 USAGE_KIND_COMPLETE = "complete"
 # The one kind of ``LiteLLMEmbedder``: an embedding request (any batch size).
 USAGE_KIND_EMBED = "embed"

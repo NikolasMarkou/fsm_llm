@@ -98,9 +98,10 @@ class LiteLLMInterface(
 ):
     """The LiteLLM implementation of ``LLMInterface``, for any provider litellm routes.
 
-    Each ``a*`` method is the one body and the sync name is ``run_sync`` over it. Every public method raises ``LLMResponseError`` for a
-    provider, network or parse failure, chained from its cause. Each request is
-    counted once on the instance's usage meter (``usage()``, ``reset_usage()``).
+    Each ``a*`` method is the one body and the sync name is ``run_sync`` over it. Every
+    public method raises ``LLMResponseError`` for a provider, network or parse failure,
+    chained from its cause. Each request is counted once on the instance's usage meter
+    (``usage()``, ``reset_usage()``).
     """
 
     # (model, result) of the last successful get_supported_openai_params call.

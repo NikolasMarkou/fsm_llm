@@ -3,8 +3,8 @@ after the turn.
 
 The executor of such a state only DECIDES: it writes a ``running`` record, which rolls back
 with the turn. ``settle`` runs in the turn entries after the manager released the
-conversation: at the START and the END of ``aconverse`` and ``aadvance``. A ``BaseException`` leaves the record ``running`` and the next entry
-requests it again.
+conversation: at the START and the END of ``aconverse`` and ``aadvance``. A ``BaseException``
+leaves the record ``running`` and the next entry requests it again.
 """
 
 from __future__ import annotations

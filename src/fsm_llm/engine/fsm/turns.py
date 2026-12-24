@@ -1,6 +1,6 @@
 """The turn path of ``FSMManager`` (``TurnsMixin``): the turn guard, the locked turn (an
-``async def`` body, the sync names drive it through ``run_sync``) and
-the error arms. ``conv_lock`` is only ever taken non-blocking here.
+``async def`` body, the sync names drive it through ``run_sync``) and the error arms.
+``conv_lock`` is only ever taken non-blocking here.
 """
 
 from __future__ import annotations
@@ -50,9 +50,8 @@ def _claim_turn(
 ) -> tuple[TurnGate, GateTicket | None]:
     """Claim ``conversation_id`` for one turn under ``manager._lock``; return ``(conv_lock, ticket)``.
 
-    ``_lock`` is held for the claim
-    only. The ticket goes to ``_release_turn``, so the release does not depend on the
-    Context it runs in. A turn the lifetime budget refuses leaves nothing claimed and
+    ``_lock`` is held for the claim only. The ticket goes to ``_release_turn``, so the
+    release does not depend on the Context it runs in. A turn the lifetime budget refuses leaves nothing claimed and
     writes one ``decision`` event outside every manager lock.
     """
     try:

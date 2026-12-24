@@ -1,9 +1,9 @@
 """Write a pipeline once as ``async def`` and run it from sync code with no event loop.
 
 Kernel module (standard library only). A coroutine that never really suspends is stepped
-with ``send(None)`` on the caller's thread: :func:`run_sync` binds the
-``SYNC`` flag while it steps, and :func:`acall` reads it. A coroutine that really suspends
-in sync mode is a bug and raises :class:`SuspendedInSyncModeError`.
+with ``send(None)`` on the caller's thread: :func:`run_sync` binds the ``SYNC`` flag while it
+steps, and :func:`acall` reads it. A coroutine that really suspends in sync mode is a bug and
+raises :class:`SuspendedInSyncModeError`.
 
 Known limit: ``SYNC`` is a ``ContextVar``, so whatever copies the current Context while it is
 set takes the sync path: ``asyncio.run`` or ``create_task`` called inside a sync-mode step and
