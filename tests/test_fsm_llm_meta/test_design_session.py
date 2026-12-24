@@ -646,7 +646,6 @@ DESIGN_KEYS: dict[str, tuple[type, ...]] = {
     "editable": (bool,),
     "editable_reason": (str,),
     "model_label": (str,),
-    "banner": (str,),
     "versions": (list,),
     "can_undo": (bool,),
     "can_redo": (bool,),
@@ -654,7 +653,6 @@ DESIGN_KEYS: dict[str, tuple[type, ...]] = {
     "check": (dict, _NONE),
     "diff": (dict, _NONE),
     "run": (dict, _NONE),
-    "progress": (dict, _NONE),
 }
 VERSION_KEYS = {"number", "source", "change", "is_valid", "warning_count", "current"}
 SUGGESTION_KEYS = {"number", "severity", "code", "where", "title", "detail", "change"}

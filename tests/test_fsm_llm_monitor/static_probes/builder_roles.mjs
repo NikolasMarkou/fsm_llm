@@ -42,7 +42,7 @@ const cardsMany = design.summaryCardsHtml({ ...plainDoc(), roles: manyRoles }, '
 let current = plainDoc();
 let diff = null;
 let launchFail = null;
-const mk = () => ({ active: true, kind: 'fsm', loaded_name: null, editable: true, editable_reason: '', model_label: 'm/x', banner: 'b', versions: [{ number: 1, source: 'build', change: 'first', is_valid: true, warning_count: 0, current: true }, { number: 2, source: 'refine', change: 'second', is_valid: true, warning_count: 0, current: false }], suggestions: [], check: null, diff, run: null, progress: null, can_undo: false, can_redo: false });
+const mk = () => ({ active: true, kind: 'fsm', loaded_name: null, editable: true, editable_reason: '', model_label: 'm/x', versions: [{ number: 1, source: 'build', change: 'first', is_valid: true, warning_count: 0, current: true }, { number: 2, source: 'refine', change: 'second', is_valid: true, warning_count: 0, current: false }], suggestions: [], check: null, diff, run: null, can_undo: false, can_redo: false });
 serve(url => {
     if (url === '/api/fsm/launch') return launchFail !== null ? { fail: launchFail } : { instance_id: 'i1' };
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };

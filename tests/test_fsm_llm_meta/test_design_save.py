@@ -2,13 +2,13 @@
 
 Save is the ONE place a design session writes a file, on a user command, through a ``SavePort``. The
 default port writes into a library exactly as ``fsm-llm-meta --library`` does. The overwrite rule: an
-existing file is replaced only when this session loaded that name or created it by an earlier save (or
-the name was given as ``overwrite_names``). The model is a scripted double (no network). The rows hold:
+existing file is replaced only when this session loaded that name or created it by an earlier save. The
+model is a scripted double (no network). The rows hold:
 
 (a) a save into a library: an FSM, a workflow and an agent, the file written, the reply, the warnings;
 (b) NO file is written by anything but ``save`` (a whole session of builds, edits, tries, loads,
     adopts, undo and fixes leaves the library as it found it);
-(c) the overwrite rule, per folder and name, and ``overwrite_names``;
+(c) the overwrite rule, per folder and name;
 (d) names: the default, bad names, built-in ids of an executable;
 (e) the library's own refusals, in plain words, and a port that fails;
 (f) the injected port's contract: what it is given;

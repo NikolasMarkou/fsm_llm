@@ -11,18 +11,18 @@ and on the way out of a ``DraftVersion``, so a caller never changes a stored ver
 from __future__ import annotations
 
 import copy
-import json
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import FrozenInstanceError, dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any
 
 from fsm_llm.text import safe_text
 
+from .checks import KINDS
+
 __all__ = [
     "HISTORY_CAP",
-    "KINDS",
     "SOURCES",
     "DraftHistory",
     "DraftVersion",
@@ -32,115 +32,47 @@ __all__ = [
 # The most versions a history keeps (a long chat must stay bounded, and the spec already
 # embodies the older changes).
 HISTORY_CAP = 20
-KINDS = ("fsm", "workflow", "agent")
-SOURCES = ("build", "refine", "fix", "idea", "undo-parent", "load", "adopt")
+# "idea" is written by no command any more; an older session file may hold it
+SOURCES = ("build", "refine", "fix", "idea", "load", "adopt")
 _CHANGE_CHARS = 60
 
 
+@dataclass(frozen=True, kw_only=True)
 class DraftVersion:
     """One version of a draft. Immutable; ``artifact`` returns a fresh deep copy on every read.
 
-    ``artifact`` is the document as compiled, ``spec`` the model's compact spec text (``None``
-    for a document that has none), ``change`` the change text that made this version,
-    ``source`` one of ``SOURCES`` and ``created`` seconds since the epoch.
+    ``document`` is the document as compiled (read it through ``artifact``), ``spec`` the
+    model's compact spec text (``None`` for a document that has none), ``change`` the change
+    text that made this version, ``source`` one of ``SOURCES`` and ``created`` seconds since
+    the epoch.
     """
 
-    __slots__ = (
-        "_artifact",
-        "change",
-        "created",
-        "is_valid",
-        "kind",
-        "number",
-        "requirements",
-        "source",
-        "spec",
-        "warnings",
-    )
     number: int
     kind: str
-    spec: str | None
-    requirements: tuple[str, ...]
-    change: str
-    source: str
-    warnings: tuple[str, ...]
-    is_valid: bool
-    created: float
-    _artifact: dict[str, Any]
+    document: Mapping[str, Any] = field(repr=False, hash=False)
+    spec: str | None = field(default=None, repr=False)
+    requirements: Iterable[str] = ()
+    change: str = ""
+    source: str = "build"
+    warnings: Iterable[str] = ()
+    is_valid: bool = True
+    created: float = 0.0
 
-    def __init__(
-        self,
-        *,
-        number: int,
-        kind: str,
-        artifact: Mapping[str, Any],
-        spec: str | None = None,
-        requirements: Iterable[str] = (),
-        change: str = "",
-        source: str = "build",
-        warnings: Iterable[str] = (),
-        is_valid: bool = True,
-        created: float = 0.0,
-    ) -> None:
-        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-            raise ValueError(f"number must be an int of at least 1, got {number!r}")
-        if kind not in KINDS:
-            raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
-        if source not in SOURCES:
-            raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
-        if not isinstance(artifact, Mapping):
-            raise ValueError("artifact must be a mapping (the document as a dict)")
-        if spec is not None and not isinstance(spec, str):
-            raise ValueError("spec must be a string or None")
-        # One door for every field: object.__setattr__ because __setattr__ refuses.
-        put = object.__setattr__
-        put(self, "number", number)
-        put(self, "kind", kind)
-        put(self, "_artifact", copy.deepcopy(dict(artifact)))
-        put(self, "spec", spec)
-        put(self, "requirements", tuple(str(r) for r in requirements))
-        put(self, "change", str(change))
-        put(self, "source", source)
-        put(self, "warnings", tuple(str(w) for w in warnings))
-        put(self, "is_valid", bool(is_valid))
-        put(self, "created", float(created))
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise ValueError(f"kind must be one of {KINDS}, got {self.kind!r}")
+        if self.source not in SOURCES:
+            raise ValueError(f"source must be one of {SOURCES}, got {self.source!r}")
+        if not isinstance(self.document, Mapping):
+            raise ValueError("document must be a mapping (the document as a dict)")
+        object.__setattr__(self, "document", copy.deepcopy(dict(self.document)))
+        object.__setattr__(self, "requirements", tuple(self.requirements))
+        object.__setattr__(self, "warnings", tuple(self.warnings))
 
     @property
     def artifact(self) -> dict[str, Any]:
         """A deep copy of the stored document."""
-        return copy.deepcopy(self._artifact)
-
-    def __setattr__(self, name: str, value: object) -> None:
-        raise FrozenInstanceError(f"cannot assign to field {name!r}")
-
-    def __delattr__(self, name: str) -> None:
-        raise FrozenInstanceError(f"cannot delete field {name!r}")
-
-    def _key(self) -> tuple[Any, ...]:
-        return (
-            self.number,
-            self.kind,
-            json.dumps(self._artifact, sort_keys=True, default=str),
-            self.spec,
-            self.requirements,
-            self.change,
-            self.source,
-            self.warnings,
-            self.is_valid,
-            self.created,
-        )
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, DraftVersion) and self._key() == other._key()
-
-    def __hash__(self) -> int:
-        return hash(self._key())
-
-    def __repr__(self) -> str:
-        return (
-            f"DraftVersion(number={self.number}, kind={self.kind!r}, "
-            f"source={self.source!r}, is_valid={self.is_valid})"
-        )
+        return copy.deepcopy(dict(self.document))
 
 
 @dataclass(frozen=True)
@@ -223,7 +155,7 @@ class DraftHistory:
         version = DraftVersion(
             number=number,
             kind=kind,
-            artifact=artifact,
+            document=artifact,
             spec=spec,
             requirements=requirements,
             change=change,

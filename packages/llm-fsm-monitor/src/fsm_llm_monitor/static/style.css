@@ -2905,7 +2905,6 @@ tr.clickable-row:focus-visible,
 }
 .design-note > svg { flex-shrink: 0; margin-top: 2px; color: var(--info); }
 .design-note > div { flex: 1; min-width: 0; }
-.design-note .dbtn-ghost { margin-left: auto; flex-shrink: 0; }
 .design-note-warn { background: rgba(var(--warning-rgb), 0.08); border-color: rgba(var(--warning-rgb), 0.3); }
 .design-note-warn > svg { color: var(--warning); }
 

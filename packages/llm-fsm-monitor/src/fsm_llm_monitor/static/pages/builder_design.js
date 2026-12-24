@@ -82,7 +82,6 @@ let _mounted = false;
 let _known = false;          // the last reply carried a design object, active or not (a command typed before the first build is answered here)
 let _tab = 'draft';
 let _busy = false;
-let _bannerShown = '';       // the banner text the user dismissed
 let _suggestKey = null;      // the version the chat suggestion cards were drawn for
 let _progress = null;        // {stage, detail}
 let _began = 0;
@@ -179,7 +178,6 @@ export function reset() {
     _busy = false;
     _tab = 'draft';
     _suggestKey = null;
-    _bannerShown = '';
     _sessName = null;
     _keptName = null;
     _tryMessages = [''];
@@ -291,13 +289,6 @@ function _renderHeader() {
     _show('design-readonly', ro);
     _paint('design-readonly', ro
         ? `${ICON.lock}<div><strong>Read-only.</strong> ${esc(_text(reason || 'The builder cannot edit this artifact.', 400))} You can still edit the JSON by hand, go back with /undo, and use /show, /diff, /check and /try.</div>`
-        : '');
-
-    const banner = typeof d.banner === 'string' ? d.banner.trim() : '';
-    const showBanner = !!banner && banner !== _bannerShown;
-    _show('design-banner', showBanner);
-    _paint('design-banner', showBanner
-        ? `${ICON.info}<div>${esc(_text(banner, 600))}</div><button class="dbtn-ghost" type="button" data-action="design" data-design="dismiss-banner" data-fk="banner" aria-label="Dismiss this note">${ICON.x}</button>`
         : '');
 }
 
@@ -937,7 +928,6 @@ export function onAction(el) {
     }
     switch (ds.design) {
         case 'tab': _setTab(ds.tab); break;
-        case 'dismiss-banner': _bannerShown = typeof _design?.banner === 'string' ? _design.banner.trim() : ''; _renderHeader(); break;
         case 'cmd': _onChip(ds.cmd); break;
         case 'goto': runCommand('goto', { number: _num(ds.number) }, { echo: `/goto ${_num(ds.number)}` }); break;
         case 'fix': _fix({ numbers: [_num(ds.number)] }, `/fix ${_num(ds.number)}`); break;

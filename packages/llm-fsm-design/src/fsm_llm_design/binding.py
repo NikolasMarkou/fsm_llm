@@ -10,7 +10,6 @@ cannot be read.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -25,12 +24,10 @@ _Key = tuple[str, str]
 class LibraryBinding:
     """The names and library files a design session owns.
 
-    ``overwrite_names`` are library names the operator lets a save replace. The library
-    ``root`` is an argument of the calls that read it, ``None`` when there is none.
+    The library ``root`` is an argument of the calls that read it, ``None`` when there is none.
     """
 
-    def __init__(self, overwrite_names: Iterable[str] = ()) -> None:
-        self._overwrite_names = frozenset(overwrite_names)
+    def __init__(self) -> None:
         self._loaded_name: str | None = None
         self._last_saved: str | None = None
         # the (folder, name) files this session loaded or created: the only ones a save replaces
@@ -78,17 +75,12 @@ class LibraryBinding:
         self._last_saved = saved_as
 
     def may_replace(self, kind: str, name: str) -> bool:
-        """True when the session owns the file or the operator named it."""
-        return (library_folder(kind), name) in self._owned or (
-            name in self._overwrite_names
-        )
+        """True when the session owns the file."""
+        return (library_folder(kind), name) in self._owned
 
     def changed_since(self, root: Path | None, kind: str, name: str) -> bool:
-        """True when the session owns the file, the operator did not name it and it no longer
-        has the recorded digest."""
+        """True when the session owns the file and it no longer has the recorded digest."""
         # Ownership is by the digest recorded at load and after each save, compared at the next save too; never by name alone or by modified time.
-        if name in self._overwrite_names:
-            return False
         key = (library_folder(kind), name)
         recorded = self._digests.get(key)
         if key not in self._owned or recorded is None or root is None:

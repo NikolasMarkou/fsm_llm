@@ -9,8 +9,8 @@ const FSM = { name: 'Bot', initial_state: 'a', states: { a: { id: 'a', descripti
 const versionsOf = (n, current = n) => Array.from({ length: n }, (_, i) => ({ number: i + 1, source: i ? 'refine' : 'build', change: '', is_valid: true, warning_count: 0, current: i + 1 === current }));
 const sug = [{ number: 1, severity: 'warning', code: 'silent-state', where: 'b', title: 'Say something', detail: '', change: 'c' }];
 const mk = (over = {}) => ({
-    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm', banner: '',
-    versions: versionsOf(2), can_undo: true, can_redo: false, suggestions: sug, check: null, diff: null, run: null, progress: null, ...over,
+    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm',
+    versions: versionsOf(2), can_undo: true, can_redo: false, suggestions: sug, check: null, diff: null, run: null, ...over,
 });
 const fields = (over = {}) => ({ is_complete: true, artifact: FSM, artifact_json: JSON.stringify(FSM, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true, ...over });
 

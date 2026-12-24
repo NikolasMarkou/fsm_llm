@@ -4,9 +4,9 @@ import * as builder from '../static/pages/builder.js';
 let kind = 'fsm';
 const artifact = {}, commands = [];
 const design = () => ({
-    active: true, kind, loaded_name: null, editable: true, editable_reason: '', model_label: 'm', banner: '',
+    active: true, kind, loaded_name: null, editable: true, editable_reason: '', model_label: 'm',
     versions: [{ number: 1, source: 'build', change: 'first', is_valid: true, warning_count: 0, current: true }],
-    can_undo: false, can_redo: false, suggestions: [], check: null, diff: null, run: null, progress: null,
+    can_undo: false, can_redo: false, suggestions: [], check: null, diff: null, run: null,
 });
 serve(async (url, opts) => {
     if (url === '/api/builder/start') return {

@@ -224,7 +224,7 @@ class DurableMixin(_SessionSurface):
         version = DraftVersion(
             number=row.number,
             kind=saved.kind,
-            artifact=row.artifact,
+            document=row.artifact,
             spec=spec,
             requirements=self._carry_lines(row.requirements),
             change=row.change,

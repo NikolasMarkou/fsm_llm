@@ -415,10 +415,7 @@ def _banner(
         if library
         else "no library (/save, /load and /list need --library DIR)"
     )
-    lines = [f"Design chat: model {label}, {where}.", "Type /help for the commands."]
-    if snapshot.banner:
-        lines.append(snapshot.banner)
-    return lines
+    return [f"Design chat: model {label}, {where}.", "Type /help for the commands."]
 
 
 def run_chat(

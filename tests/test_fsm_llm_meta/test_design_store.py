@@ -55,7 +55,7 @@ def _version(number: int = 1, **kw: Any) -> DraftVersion:
     fields: dict[str, Any] = {
         "number": number,
         "kind": "fsm",
-        "artifact": _pizza(),
+        "document": _pizza(),
         "spec": None,
         "requirements": ("a pizza bot",),
         "change": f"change {number}",
@@ -223,6 +223,11 @@ class TestStrictRefusals:
                 document = _doc(1)
                 document["versions"][0]["source"] = source
                 assert "has the source" in _refused(document)
+
+    def test_a_source_of_an_older_release_still_loads(self):
+        document = _doc(2)
+        document["versions"][1]["source"] = "idea"
+        assert decode_design(document, name="s").versions[1].source == "idea"
 
     def test_every_refusal_is_one_plain_line(self):
         for mutate in (

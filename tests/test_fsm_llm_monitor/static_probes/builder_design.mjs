@@ -21,8 +21,8 @@ const versions = [
     { number: 3, source: 'fix', change: 'third', is_valid: false, warning_count: 1, current: true },
 ];
 const mk = (over = {}) => ({
-    active: true, kind: 'fsm', loaded_name: null, editable: true, editable_reason: '', model_label: 'm/x', banner: 'a measured limit', versions, can_undo: true, can_redo: false,
-    suggestions: sugg, check: findings, diff: null, run: null, progress: null, ...over,
+    active: true, kind: 'fsm', loaded_name: null, editable: true, editable_reason: '', model_label: 'm/x', versions, can_undo: true, can_redo: false,
+    suggestions: sugg, check: findings, diff: null, run: null, ...over,
 });
 const fields = (over = {}) => ({ is_complete: true, artifact: FSM, artifact_json: JSON.stringify(FSM, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true, ...over });
 
@@ -69,7 +69,7 @@ result.collect = {
     chipsDisabled: (html('builder-chips').match(/disabled/g) || []).length,
     placeholder: el('builder-message-input').placeholder,
     selected: ['draft', 'diagram', 'diff', 'checks', 'try', 'versions'].map(t => el(`dtab-${t}`).attrs['aria-selected']),
-    banner: html('design-banner'), bannerShown: shown('design-banner'), chipsRow: html('design-header-chips'),
+    chipsRow: html('design-header-chips'),
 };
 
 // --- 2. a build reply: versions, checks, suggestion cards in the chat, the legacy result moved into the Draft pane
@@ -278,17 +278,6 @@ result.readonly = {
     status: el('builder-status-slot') && el('builder-status').innerHTML,
 };
 
-// --- 14. the banner can be dismissed; the same text stays dismissed, a new text shows
-await begin(); await say('build it', 60);
-design.onAction({ dataset: { design: 'dismiss-banner' } });
-result.banner = { shown: shown('design-banner'), html: html('design-banner') };
-sendReply = { session_id: 's1', reply: 'again', internal_state: {}, ...fields(), design: mk() };
-await say('x', 40);
-result.banner.sameStays = shown('design-banner');
-sendReply = { session_id: 's1', reply: 'again', internal_state: {}, ...fields(), design: mk({ banner: 'a different limit' }) };
-await say('y', 40);
-result.banner.newShows = shown('design-banner') && html('design-banner').includes('a different limit');
-
 // --- 15. Open saved and Resume: lists (escaped), start bodies
 await design.loadStartLists();
 result.open = { btn: shown('builder-open-btn'), body: html('builder-open-body') };
@@ -321,7 +310,7 @@ result.parse = {
 // --- 18. every text field of a design is hostile at once: no pane, chip, card or chat bubble holds raw markup
 const H = HOSTILE;
 const hostile = {
-    active: true, kind: 'fsm', loaded_name: H, editable: false, editable_reason: H, model_label: H, banner: H,
+    active: true, kind: 'fsm', loaded_name: H, editable: false, editable_reason: H, model_label: H,
     versions: [{ number: 1, source: H, change: H, is_valid: false, warning_count: 2, current: true }],
     can_undo: false, can_redo: false,
     suggestions: [{ number: 1, severity: H, code: H, where: H, title: H, detail: H, change: H }],
@@ -333,7 +322,7 @@ const hostile = {
 await begin();
 sendReply = { session_id: 's1', response: H, internal_state: { builder_progress: { percentage: 'x', missing: [H] } }, ...fields({ artifact: hostileArt, artifact_json: JSON.stringify(hostileArt) }), design: hostile };
 await say(H, 60);
-const ids = ['design-header-chips', 'design-readonly', 'design-banner', 'design-checks', 'design-diff-controls', 'design-diff-body', 'design-try-composer', 'design-try-report', 'design-versions', 'builder-chips', 'builder-design-cards', 'design-diagram-empty'];
+const ids = ['design-header-chips', 'design-readonly', 'design-checks', 'design-diff-controls', 'design-diff-body', 'design-try-composer', 'design-try-report', 'design-versions', 'builder-chips', 'builder-design-cards', 'design-diagram-empty'];
 result.hostileAll = { bad: ids.filter(id => /<img/i.test(html(id))), chat: /<img/i.test(bubbles()), escapedSomewhere: ids.some(id => html(id).includes('&lt;img')) && bubbles().includes('&lt;img'), shown: shown('builder-workspace') };
 // --- 22. durable sessions (step 22): the name field, Save session with a name, the Kept as chip, the typed forms, Resume
 await begin(); await say('build it', 60);

@@ -16,8 +16,8 @@ const doc = (...ids) => ({
 const AB = doc('a', 'b'), ABC = doc('a', 'b', 'c');
 const versionsOf = (n, current = n) => Array.from({ length: n }, (_, i) => ({ number: i + 1, source: i ? 'adopt' : 'build', change: '', is_valid: true, warning_count: 0, current: i + 1 === current }));
 const mk = (over = {}) => ({
-    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm', banner: '',
-    versions: versionsOf(1), can_undo: false, can_redo: false, suggestions: [], check: null, diff: null, run: null, progress: null, ...over,
+    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm',
+    versions: versionsOf(1), can_undo: false, can_redo: false, suggestions: [], check: null, diff: null, run: null, ...over,
 });
 const fields = a => ({ is_complete: true, artifact: a, artifact_json: JSON.stringify(a, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true });
 
