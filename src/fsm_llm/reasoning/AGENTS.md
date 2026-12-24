@@ -17,12 +17,11 @@ Purpose: Structured reasoning as a library written in the graph language (`docs/
 | `strategies/` | Package data: `orchestrator.json` (id `reasoning.solve`), `classifier.json` (`reasoning.classifier`) and one `<name>.json` per strategy (`reasoning.<name>`). Each is an `fsm-llm/executable` 2.0 envelope with the FSM under `body.fsm`; a strategy adds `body.strategy` = `{aliases, results, solution_key}` |
 | `strategy_files.py` | The one reader of those files: `FSM_NAMES`, `STRATEGY_ORDER`, `load_document`, `load_fsm`, `strategy_facts`, `solution_keys`, `strategy_id`. Imports nothing else of the package. JSON takes no comment, so the rule comments of the files sit above `load_fsm` |
 | `solving.py` | `asolve`, `solve`, `solve_graph` (fits the orchestrator and the classifier to a registry), `failed_record`, `final_solution`, `reasoning_summary` |
-| `selection.py` | `strategy_choices` (the one eligibility rule), `StrategyChoice`, `eligible_choices`, `classification_intents`, `find_choice`, `builtin_choices`, `choices_for`, `PROBLEM_KEYS` |
+| `selection.py` | `strategy_choices` (the one eligibility rule), `StrategyChoice`, `eligible_choices`, `classification_intents`, `find_choice`, `builtin_choices`, `get_available_reasoning_types`, `PROBLEM_KEYS` |
 | `primitives.py` | `private_primitives` (the tools `reasoning_calculate`, `reasoning_select`, `reasoning_validate`), `strategy_for`, `validate_solution`, `execute_calculation`, `is_solution` |
 | `calculator.py` | `evaluate_expression`, `calculate`. Standard library only; imports nothing of `fsm_llm` |
 | `executables.py` | `builtin_executables` (each strategy as a `GraphExecutable`, then `reasoning.solve`), `strategy_builtins`, `strategy_registry` |
 | `constants.py` | `ReasoningType`, `OrchestratorStates`, `ContextKeys`, `Defaults`, `ORCHESTRATOR_HANDLER_ONLY_KEYS`, `SOLVE_DRIVER_KEYS`, the tool and executable ids, `solve_step_budget` |
-| `utilities.py` | `lookup_reasoning_type`, `map_reasoning_type`, `get_available_reasoning_types`, built from `selection.choices_for` on each call |
 | `exceptions.py` | `ReasoningError`, `ReasoningExecutionError`, `ReasoningRegistryError` |
 | `__init__.py` | The static `__all__` and the registration of the `reasoning` executable source |
 

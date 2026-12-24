@@ -23,8 +23,8 @@ from .exceptions import (
     ReasoningExecutionError,
     ReasoningRegistryError,
 )
+from .selection import get_available_reasoning_types
 from .solving import asolve, solve
-from .utilities import get_available_reasoning_types
 
 
 def _builtin_executables() -> list:

@@ -14,6 +14,11 @@ import json
 import pytest
 
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
+from fsm_llm.reasoning.selection import (
+    builtin_choices,
+    find_choice,
+    get_available_reasoning_types,
+)
 from fsm_llm.reasoning.solving import final_solution
 from fsm_llm.reasoning.strategy_files import (
     FSM_NAMES,
@@ -21,10 +26,6 @@ from fsm_llm.reasoning.strategy_files import (
     load_fsm,
     solution_keys,
     strategy_facts,
-)
-from fsm_llm.reasoning.utilities import (
-    get_available_reasoning_types,
-    map_reasoning_type,
 )
 
 # Every key the strategy table knew an alias for, plus case, space and unknown probes.
@@ -97,7 +98,7 @@ def _solution_order() -> list[str]:
     """The keys ``final_solution`` reads, in the order it reads them."""
     context = {
         key: f"answer:{key}"
-        for key in vars(ContextKeys).values()
+        for key in (*vars(ContextKeys).values(), *solution_keys())
         if isinstance(key, str)
     }
     order = []
@@ -119,10 +120,15 @@ def _solution_order() -> list[str]:
 
 
 def _tables() -> dict[str, object]:
+    choices = builtin_choices()
     return {
         "enum": [(m.name, m.value) for m in ReasoningType],
         "fsm_registry_keys": list(FSM_NAMES),
-        "aliases": {p: map_reasoning_type(p) for p in _ALIAS_PROBES},
+        # an unknown spelling is `analytical`, the fallback of every solve
+        "aliases": {
+            p: found.name if (found := find_choice(choices, p)) else "analytical"
+            for p in _ALIAS_PROBES
+        },
         "descriptions": list(get_available_reasoning_types().items()),
         "results_maps": _results_maps(),
         "solution_order": _solution_order(),

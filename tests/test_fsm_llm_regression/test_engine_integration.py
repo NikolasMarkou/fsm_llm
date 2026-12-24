@@ -8,13 +8,15 @@ the interaction between extensions and core.
 
 from __future__ import annotations
 
+import pytest
+
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.reasoning import solve
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
+from fsm_llm.reasoning.selection import builtin_choices, find_choice
 from fsm_llm.reasoning.solving import final_solution
 from fsm_llm.reasoning.strategy_files import solution_keys
-from fsm_llm.reasoning.utilities import map_reasoning_type
 from tests.test_fsm_llm_reasoning.test_engine_scripted import (
     _PROBLEM,
     _VALID_SCRIPT,
@@ -193,62 +195,31 @@ def _answer(context):
 class TestTypeMappingAliases:
     """ED-003: Natural language aliases must map to correct reasoning types."""
 
-    def test_math_maps_to_calculator(self):
-        assert map_reasoning_type("math") == ReasoningType.SIMPLE_CALCULATOR.value
+    @pytest.mark.parametrize(
+        "spelling, expected",
+        [
+            ("math", ReasoningType.SIMPLE_CALCULATOR),
+            ("calculator", ReasoningType.SIMPLE_CALCULATOR),
+            ("compute", ReasoningType.SIMPLE_CALCULATOR),
+            ("logic", ReasoningType.DEDUCTIVE),
+            ("logical", ReasoningType.DEDUCTIVE),
+            ("pattern", ReasoningType.INDUCTIVE),
+            ("observation", ReasoningType.INDUCTIVE),
+            ("innovative", ReasoningType.CREATIVE),
+            ("brainstorm", ReasoningType.CREATIVE),
+            ("evaluate", ReasoningType.CRITICAL),
+            ("assessment", ReasoningType.CRITICAL),
+            ("hypothesis", ReasoningType.ABDUCTIVE),
+            ("abduction", ReasoningType.ABDUCTIVE),
+            ("compare", ReasoningType.ANALOGICAL),
+            ("MATH", ReasoningType.SIMPLE_CALCULATOR),
+            ("Logic", ReasoningType.DEDUCTIVE),
+            ("  math  ", ReasoningType.SIMPLE_CALCULATOR),
+            *((kind.value, kind) for kind in ReasoningType),
+        ],
+    )
+    def test_a_spelling_names_its_strategy(self, spelling, expected):
+        assert find_choice(builtin_choices(), spelling).name == expected.value
 
-    def test_calculator_maps_to_calculator(self):
-        assert map_reasoning_type("calculator") == ReasoningType.SIMPLE_CALCULATOR.value
-
-    def test_compute_maps_to_calculator(self):
-        assert map_reasoning_type("compute") == ReasoningType.SIMPLE_CALCULATOR.value
-
-    def test_logic_maps_to_deductive(self):
-        assert map_reasoning_type("logic") == ReasoningType.DEDUCTIVE.value
-
-    def test_logical_maps_to_deductive(self):
-        assert map_reasoning_type("logical") == ReasoningType.DEDUCTIVE.value
-
-    def test_pattern_maps_to_inductive(self):
-        assert map_reasoning_type("pattern") == ReasoningType.INDUCTIVE.value
-
-    def test_observation_maps_to_inductive(self):
-        assert map_reasoning_type("observation") == ReasoningType.INDUCTIVE.value
-
-    def test_innovative_maps_to_creative(self):
-        assert map_reasoning_type("innovative") == ReasoningType.CREATIVE.value
-
-    def test_brainstorm_maps_to_creative(self):
-        assert map_reasoning_type("brainstorm") == ReasoningType.CREATIVE.value
-
-    def test_evaluate_maps_to_critical(self):
-        assert map_reasoning_type("evaluate") == ReasoningType.CRITICAL.value
-
-    def test_assessment_maps_to_critical(self):
-        assert map_reasoning_type("assessment") == ReasoningType.CRITICAL.value
-
-    def test_hypothesis_maps_to_abductive(self):
-        assert map_reasoning_type("hypothesis") == ReasoningType.ABDUCTIVE.value
-
-    def test_abduction_maps_to_abductive(self):
-        assert map_reasoning_type("abduction") == ReasoningType.ABDUCTIVE.value
-
-    def test_compare_maps_to_analogical(self):
-        assert map_reasoning_type("compare") == ReasoningType.ANALOGICAL.value
-
-    def test_case_insensitive(self):
-        assert map_reasoning_type("MATH") == ReasoningType.SIMPLE_CALCULATOR.value
-        assert map_reasoning_type("Logic") == ReasoningType.DEDUCTIVE.value
-
-    def test_whitespace_stripped(self):
-        assert map_reasoning_type("  math  ") == ReasoningType.SIMPLE_CALCULATOR.value
-
-    def test_unknown_still_defaults_to_analytical(self):
-        assert (
-            map_reasoning_type("quantum_teleportation")
-            == ReasoningType.ANALYTICAL.value
-        )
-
-    def test_all_canonical_names_map_to_themselves(self):
-        """Every ReasoningType enum value should map to itself."""
-        for rt in ReasoningType:
-            assert map_reasoning_type(rt.value) == rt.value
+    def test_an_unknown_spelling_names_none(self):
+        assert find_choice(builtin_choices(), "quantum_teleportation") is None

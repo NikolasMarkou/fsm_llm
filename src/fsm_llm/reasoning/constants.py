@@ -76,39 +76,10 @@ class ContextKeys:
     RETRY_COUNT = "retry_count"
     MAX_RETRIES_REACHED = "max_retries_reached"
 
-    # The hybrid strategy's back edge flag (critical_evaluation)
-    NEEDS_REFINEMENT = "needs_refinement"
-
     # Simple calculator specific
     CALCULATION_EXPRESSION = "calculation_expression"
     CALCULATION_RESULT = "calculation_result"
     CALCULATION_ERROR = "calculation_error"
-
-    # Analytical reasoning
-    INTEGRATED_ANALYSIS = "integrated_analysis"
-
-    # Deductive reasoning
-    CONCLUSION = "conclusion"
-
-    # Inductive reasoning
-    OBSERVATIONS = "observations"
-
-    # Creative reasoning
-    BEST_CREATIVE_SOLUTION = "best_creative_solution"
-
-    # Hybrid reasoning
-    PROBLEM_ASPECTS = "problem_aspects"
-    REASONING_MAP = "reasoning_map"
-    ANALYTICAL_BREAKDOWN = "analytical_breakdown"
-    COMPONENT_RELATIONSHIPS = "component_relationships"
-    LOGICAL_CONCLUSIONS = "logical_conclusions"
-    REASONING_CHAIN = "reasoning_chain"
-    CREATIVE_INSIGHTS = "creative_insights"
-    NOVEL_APPROACHES = "novel_approaches"
-    EVALUATION_RESULTS = "evaluation_results"
-
-    # Deductive sub-FSM result keys
-    DEDUCTIVE_CONCLUSION = "deductive_conclusion"
 
     # Calculation error details
     CALCULATION_ERROR_DETAILS = "calculation_error_details"

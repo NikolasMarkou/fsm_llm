@@ -242,7 +242,7 @@ class TestTheRetryRunsTheStrategyAgain:
         _solution, trace_info = _engine(llm).solve_problem(_PROBLEM)
 
         attempts = Defaults.MAX_RETRIES
-        assert len(llm.field_requests(ContextKeys.CONCLUSION)) == attempts
+        assert len(llm.field_requests("conclusion")) == attempts
         assert _visited(trace_info).count(CALL_STATE) == attempts
         assert _the_call(trace_info["final_context"])["status"] == "ok"
 
@@ -377,7 +377,7 @@ class TestTheChoice:
         assert llm.field_requests(ContextKeys.CLASSIFIED_PROBLEM_TYPE) == []
         assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.deductive"
         assert _the_call(context)["target"] == "reasoning.deductive"
-        assert ContextKeys.BEST_CREATIVE_SOLUTION not in context
+        assert "best_creative_solution" not in context
 
     def test_a_model_reply_cannot_claim_the_preferred_type(self) -> None:
         """D-054 (review iter1, concern 2): `preferred_reasoning_type` wins over the classifier
@@ -392,7 +392,7 @@ class TestTheChoice:
         assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.deductive"
         assert _the_call(context)["target"] == "reasoning.deductive"
         assert context.get(ContextKeys.PREFERRED_REASONING_TYPE) is None
-        assert ContextKeys.BEST_CREATIVE_SOLUTION not in context
+        assert "best_creative_solution" not in context
 
 
 class TestConstraints:
@@ -406,7 +406,7 @@ class TestConstraints:
         record = _the_call(context)
         assert (record["status"], record["reason"]) == ("ok", None)
         assert context[ContextKeys.CONSTRAINTS] == []
-        assert context[ContextKeys.DEDUCTIVE_CONCLUSION] == "Socrates is mortal"
+        assert context["deductive_conclusion"] == "Socrates is mortal"
 
     def test_a_callers_constraints_reach_the_strategy(self) -> None:
         seen: list[Any] = []

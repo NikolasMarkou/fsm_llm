@@ -32,7 +32,6 @@ from fsm_llm.reasoning.executables import strategy_registry
 from fsm_llm.reasoning.selection import (
     StrategyChoice,
     builtin_choices,
-    choices_for,
     find_choice,
     strategy_choices,
 )
@@ -44,7 +43,6 @@ from fsm_llm.reasoning.strategy_files import (
     solution_keys,
     strategy_id,
 )
-from fsm_llm.reasoning.utilities import lookup_reasoning_type, map_reasoning_type
 
 from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _engine, _ScriptedLLM
 from .test_executables import _script
@@ -266,29 +264,18 @@ class TestFindChoice:
         first.clear()
         assert len(builtin_choices()) == 9
         assert builtin_choices() is not builtin_choices()
-        assert choices_for(None) == builtin_choices()
 
 
 # ---- the utilities read the registry ------------------------------------------------------------
 
 
 class TestTheUtilitiesReadTheRegistry:
-    def test_map_reasoning_type_knows_a_user_strategy_by_name_and_alias(self) -> None:
-        registry = _registry(_document())
-        assert map_reasoning_type("pirate", registry=registry) == "pirate"
-        assert map_reasoning_type(" ARR ", registry=registry) == "pirate"
-        assert map_reasoning_type("math", registry=registry) == "simple_calculator"
-
-    def test_without_a_registry_it_is_the_builtin_nine(self) -> None:
-        warned = _warnings(lambda: map_reasoning_type("pirate"))
-        assert map_reasoning_type("pirate") == "analytical"
-        assert warned and "Unknown reasoning type 'pirate'" in warned[0]
-
-    def test_lookup_returns_none_for_an_unknown_spelling_and_logs_nothing(self) -> None:
-        registry = _registry(_document())
-        assert lookup_reasoning_type("arr", registry=registry) == "pirate"
-        assert lookup_reasoning_type("arr") is None
-        assert _warnings(lambda: lookup_reasoning_type("nothing")) == []
+    def test_a_user_strategy_is_found_by_name_and_alias(self) -> None:
+        choices = strategy_choices(_registry(_document()))
+        assert find_choice(choices, "pirate").name == "pirate"
+        assert find_choice(choices, " ARR ").name == "pirate"
+        assert find_choice(choices, "math").name == "simple_calculator"
+        assert find_choice(builtin_choices(), "arr") is None
 
     def test_the_description_table_lists_the_user_strategy_after_the_nine(self) -> None:
         listed = get_available_reasoning_types(registry=_registry(_document()))
