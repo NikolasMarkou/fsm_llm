@@ -13,12 +13,6 @@ from .flow import strongly_connected_components
 if TYPE_CHECKING:
     from .result import FSMValidationResult
 
-# Caps of the cycle search (a dense graph has factorially many simple cycles):
-# the most cycles reported, and the most steps of work (one step is one
-# transition looked at, plus the states each start can still return through).
-MAX_REPORTED_CYCLES = 100
-MAX_CYCLE_SEARCH_STEPS = 200_000
-
 
 class GraphMixin:
     """The graph analysis of ``FSMValidator`` (stages 4 to 6 of ``validate``): complexity, cycles, paths."""
@@ -70,43 +64,15 @@ class GraphMixin:
                     )
 
     def _detect_cycles(self):
-        """Report cycles (INFO) and trap regions (one WARNING per trap component).
+        """Report each loop of the graph once: INFO, or a WARNING when it is a trap.
 
-        A trap is a strongly connected component of reachable states that loops
-        (two or more states, or a self-loop) and from which no terminal state can
-        be reached: a conversation that enters it can never end.
-        """
-        cycles, capped = self._search_cycles()
-        traps = self._find_trap_components()
-        trapped = {state_id for component in traps for state_id in component}
-
-        if not cycles and not traps and not capped:
-            self.result.add_info("No cycles detected in the FSM")
-            return
-
-        for cycle in cycles:
-            if not set(cycle) <= trapped:
-                self.result.add_info(f"Cycle detected: {' → '.join(cycle)}")
-        if capped:
-            self.result.add_info(
-                f"Cycle search stopped at its cap ({MAX_REPORTED_CYCLES} cycles or "
-                f"{MAX_CYCLE_SEARCH_STEPS} steps): more cycles may exist than are listed"
-            )
-        for component in traps:
-            states_str = ", ".join(f"'{state_id}'" for state_id in component)
-            self.result.add_warning(
-                f"Trap cycle with no path to a terminal state: {states_str} "
-                "(a conversation that enters it can never end)"
-            )
-
-    def _find_trap_components(self) -> list[list[str]]:
-        """Every looping SCC of reachable states that cannot reach a terminal state,
-        members and components in state-definition order.
-
-        The trap set is "reachable minus can-reach-a-terminal" grouped by SCC, never a per-cycle escape check; Tarjan stays iterative.
+        A loop is a strongly connected component of two or more states, or a state with an
+        edge to itself. It is a trap when no terminal state can be reached from it: a
+        conversation that enters it can never end. The INFO line names one shortest cycle
+        through the first state of the component.
         """
         order = {state_id: i for i, state_id in enumerate(self.states)}
-        adjacency: dict[str, list[str]] = {
+        adjacency = {
             state_id: [
                 target
                 for transition in state.get("transitions", [])
@@ -114,21 +80,35 @@ class GraphMixin:
             ]
             for state_id, state in self.states.items()
         }
-
         reverse: dict[str, list[str]] = {state_id: [] for state_id in adjacency}
         for state_id, targets in adjacency.items():
             for target in targets:
                 reverse[target].append(state_id)
         can_finish = reachable_from(reverse, self._get_terminal_states())
-
-        reachable = self._get_reachable_states()
-        trapped = [s for s in self.states if s in reachable and s not in can_finish]
-        trapped_set = set(trapped)
-        successors = {s: [t for t in adjacency[s] if t in trapped_set] for s in trapped}
-
-        components = strongly_connected_components(successors, order)
-        looping = [c for c in components if len(c) > 1 or c[0] in successors[c[0]]]
-        return sorted(looping, key=lambda c: order[c[0]])
+        loops = [
+            component
+            for component in strongly_connected_components(adjacency, order)
+            if len(component) > 1 or component[0] in adjacency[component[0]]
+        ]
+        if not loops:
+            self.result.add_info("No cycles detected in the FSM")
+        traps = []
+        for component in sorted(loops, key=lambda members: order[members[0]]):
+            first = component[0]
+            if first not in can_finish:
+                traps.append(", ".join(f"'{state_id}'" for state_id in component))
+                continue
+            ways = [
+                [first] if target == first else self._find_shortest_path(target, first)
+                for target in adjacency[first]
+            ]
+            cycle = min((way for way in ways if way), key=len)
+            self.result.add_info(f"Cycle detected: {' → '.join([first, *cycle[:-1]])}")
+        for states_str in traps:
+            self.result.add_warning(
+                f"Trap cycle with no path to a terminal state: {states_str} "
+                "(a conversation that enters it can never end)"
+            )
 
     def _analyze_paths(self):
         """INFO: the shortest path from the initial state to each terminal state."""
@@ -168,87 +148,6 @@ class GraphMixin:
             for state_id, state in self.states.items()
             if not state.get("transitions", [])
         }
-
-    def _find_cycles(self) -> list[list[str]]:
-        """Every simple cycle reachable from the initial state, up to the caps.
-
-        A cycle is a closed path that repeats no state; a self-loop is a cycle of
-        one state. Each cycle is listed once, starting at the member the
-        depth-first walk from the initial state reaches first.
-        """
-        return self._search_cycles()[0]
-
-    def _search_cycles(self) -> tuple[list[list[str]], bool]:
-        """``(cycles, capped)``: the simple cycles reachable from the initial state
-        and whether a cap stopped the search before it was complete.
-
-        At most ``MAX_REPORTED_CYCLES`` cycles, in order of their start state (the
-        DFS discovery order), then of the transitions. ``capped`` is True only when
-        more cycles may exist. Never raises on a missing or unknown target.
-        """
-        # Iterative (recursion limit); never skip a previously visited target (drops real cycles) and never remove the two caps.
-        adjacency: dict[str, list[str]] = {}
-        for state_id, state in self.states.items():
-            targets: list[str] = []
-            for transition in state.get("transitions", []):
-                target = transition.get("target_state", "")
-                if target in self.states and target not in targets:
-                    targets.append(target)
-            adjacency[state_id] = targets
-
-        # Discovery order of a depth-first walk from the initial state.
-        order: dict[str, int] = {}
-        pending = [self.initial_state]
-        while pending:
-            node = pending.pop()
-            if node in order or node not in adjacency:
-                continue
-            order[node] = len(order)
-            pending.extend(reversed(adjacency[node]))
-        reverse: dict[str, list[str]] = {node: [] for node in order}
-        for node in order:
-            for target in adjacency[node]:
-                reverse[target].append(node)
-
-        cycles: list[list[str]] = []
-        steps = 0
-        for start in order:
-            floor = order[start]
-            # A cycle needs a way back into `start` from a state of larger order.
-            if not any(order[p] >= floor for p in reverse[start]):
-                continue
-            # Only states of larger order that can get back to `start` matter.
-            allowed = {start}
-            queue = [start]
-            while queue:
-                for pred in reverse[queue.pop()]:
-                    steps += 1
-                    if order[pred] >= floor and pred not in allowed:
-                        allowed.add(pred)
-                        queue.append(pred)
-            if steps > MAX_CYCLE_SEARCH_STEPS:
-                return cycles, True
-            path = [start]
-            on_path = {start}
-            frames = [iter(adjacency[start])]
-            while frames:
-                for target in frames[-1]:
-                    steps += 1
-                    if steps > MAX_CYCLE_SEARCH_STEPS:
-                        return cycles, True
-                    if target == start:
-                        if len(cycles) == MAX_REPORTED_CYCLES:
-                            return cycles, True
-                        cycles.append(list(path))
-                    elif target in allowed and target not in on_path:
-                        path.append(target)
-                        on_path.add(target)
-                        frames.append(iter(adjacency[target]))
-                        break
-                else:
-                    frames.pop()
-                    on_path.discard(path.pop())
-        return cycles, False
 
     def _find_shortest_path(self, start: str, end: str) -> list[str] | None:
         """The shortest path of state ids from *start* to *end*, or None when there is none."""
