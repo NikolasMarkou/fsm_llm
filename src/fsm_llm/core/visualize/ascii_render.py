@@ -60,11 +60,15 @@ def _box(*rows: str) -> list[str]:
 
 
 def _legend(graph: FSMGraph) -> list[str]:
-    """What each symbol of the diagram means; a symbol the graph cannot show is left out."""
+    """What each symbol of the diagram means."""
     legend = ["Legend:", "  ╔═══╗  - Initial state", "  ┏━━━┓  - Terminal state"]
     if any(node.is_initial and node.is_terminal for node in graph.nodes):
         legend.append("  ╔═══╗  - State that is both initial and terminal")
-    legend.append(f"  {_ARROW}  - Transition")
+    legend += [
+        f"  ↓ {_ARROW}  - Forward transition",
+        f"  ↑ {_ARROW}  - Backward transition (loop)",
+        "  ⟲  - Self-loop",
+    ]
     if any(node.requires for node in graph.nodes):
         legend += [
             f"  {_INPUT}  - State that collects user input",
