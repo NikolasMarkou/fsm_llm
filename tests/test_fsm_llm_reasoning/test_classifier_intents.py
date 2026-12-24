@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,7 +33,6 @@ from tests.test_fsm_llm_reasoning.test_engine_scripted import (
     _ScriptedLLM,
 )
 
-REPO = Path(__file__).resolve().parents[2]
 _NO_VALUE = "No recommended reasoning type was produced"
 
 

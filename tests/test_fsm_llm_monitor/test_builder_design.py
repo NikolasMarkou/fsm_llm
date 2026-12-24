@@ -21,7 +21,6 @@ from tests.test_fsm_llm_monitor.test_library_executables import _registry
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"
-EXAMPLES = ROOT / "examples" / "basic"
 START = {"model": "m"}
 
 

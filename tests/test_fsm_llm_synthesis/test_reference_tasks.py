@@ -1,12 +1,8 @@
-"""The reference tasks of the retired synthesis bench and their user-turn loop, offline."""
+"""The grader of the reference tasks of the retired synthesis bench."""
 
 from tests.test_fsm_llm_synthesis.reference_tasks import (
     holds,
 )
-
-
-def _typed(value: str) -> int | str:
-    return int(value) if value.isdigit() else value
 
 
 class TestTheGrader:

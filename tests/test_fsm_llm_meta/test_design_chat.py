@@ -14,7 +14,7 @@ from fsm_llm_design.chat import run_chat
 
 from .conftest import ScriptedMetaLLM, agent_reply
 from .test_design_session import CountingLLM
-from .test_meta_fsm import _clean, _hollow
+from .test_meta_fsm import _clean
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"
@@ -73,13 +73,6 @@ def _fsm_session(*edits: Any, **kw: Any) -> tuple[DesignSession, CountingLLM]:
     session = _session(llm, **kw)
     session.start()
     object.__setattr__(llm, "calls", 0)  # count from here: the opening is not a command
-    return session, llm
-
-
-def _hollow_session(*edits: Any, **kw: Any) -> tuple[DesignSession, CountingLLM]:
-    llm = CountingLLM(builds=[_hollow(), *edits])
-    session = _session(llm, **kw)
-    session.start()
     return session, llm
 
 
@@ -221,69 +214,6 @@ class TestWritesNothingBySelf:
         assert _files(tmp_path) == ["fsms/pizza.json"]
         pizza = json.loads((tmp_path / "fsms" / "pizza.json").read_text("utf-8"))
         assert pizza == json.loads((DESIGN / "pizza.json").read_text("utf-8"))
-
-
-# --------------------------------------------------------------------------- (g) one transcript
-
-
-EXPECTED = """\
-Design chat: model m, library {TMP}.
-Type /help for the commands.
-
-Welcome! I can help you build:
-  1. An FSM (Finite State Machine) for stateful conversations
-  2. A Workflow: steps that run existing executables, one after another
-  3. An Agent: a task prompt over a built-in agent pattern (no tools)
-
-Describe what you'd like to create.
-> a bot that asks a pizza size
-Noted. Say 'build it' when you're ready.
-> build it
-Build complete!
-
-Here is the FSM I built:
-
-=== FSM Builder Status ===
-Name: Bot
-Description: A bot
-Initial state: ask
-States (2):
-  - ask [INITIAL]: ask state
-    extraction: Extract size...
-    response: Reply in ask...
-    collects: size
-    -> done: go
-  - done [TERMINAL]: done state
-
-Validation: passed (no errors)
-
-This is version 1. Say what to change, or use /show, /check, /try and /save.
-
-2 suggestions:
-1. [warning] State 'ask' asks for data and then moves on without it (ask): state 'ask' declares required_context_keys but every edge out of it is unconditional: it moves on without the data
-2. [warning] State 'done' says nothing (done): state 'done' has no response_instructions: the bot says nothing there
-/fix N or /fix all applies them.
-> Ask which size the customer wants
-Version 2 is the draft now. done
-2 warning(s); /check lists them.
-
-The suggestions are the same as before (/suggest lists them).
-> /undo
-Back to version 1.
-> /fix all
-Fixing 2 suggestions: (1) State 'ask' asks for data and then moves on without it; (2) State 'done' says nothing.
-Version 2 is the draft now. done
-2 warning(s); /check lists them.
-Checks after the fix: 0 errors, 2 warnings.
-Still open: (1) State 'ask' asks for data and then moves on without it; (2) State 'done' says nothing.
-> /try hello | large
-The fsm try ran.
-> /save pizza
-Saved the fsm as 'pizza' ({TMP}/fsms/pizza.json).
-The library noted 2 warnings:
-- state 'ask' declares required_context_keys but every edge out of it is unconditional: it moves on without the data
-- state 'done' has no response_instructions: the bot says nothing there
-> /quit"""
 
 
 # --------------------------------------------------------------------------- (h) planted mutants

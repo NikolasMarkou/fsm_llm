@@ -47,23 +47,6 @@ def _preset(doc_id: str, base: str, **options: Any) -> dict[str, Any]:
     }
 
 
-def _verified(registry: ExecutableRegistry, doc_id: str, calls: list[str], **kw: Any):
-    def never(answer: str, context: dict[str, Any]) -> bool:
-        calls.append(answer)
-        return False
-
-    return create_agent(
-        doc_id,
-        [lookup],
-        registry=registry,
-        llm_interface=runs.ScriptedModel("lookup"),
-        **kw,
-        model="m",
-        max_iterations=5,
-        verification_fn=never,
-    )
-
-
 class TestOptionsAreCheckedAtConstruction:
     def _doc(self) -> dict[str, Any]:
         # a user file over the shipped preset

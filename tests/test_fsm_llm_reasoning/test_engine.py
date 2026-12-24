@@ -11,8 +11,7 @@ from fsm_llm.reasoning.constants import ContextKeys
 from fsm_llm.reasoning.primitives import private_primitives
 from fsm_llm.reasoning.primitives import strategy_for as _choose_strategy
 from fsm_llm.reasoning.selection import builtin_choices
-from fsm_llm.reasoning.solving import final_solution
-from fsm_llm.reasoning.strategy_files import load_fsm, solution_keys
+from fsm_llm.reasoning.strategy_files import load_fsm
 
 
 def _strategy_for(recommended, preferred):
@@ -81,12 +80,3 @@ class TestTheChoicePrimitive:
     def test_constraints_default_to_an_empty_list_and_a_callers_value_is_kept(self):
         recorded = load_fsm("orchestrator")["states"]["record_selection"]["set"]
         assert recorded[ContextKeys.CONSTRAINTS] == {"var": ["constraints", []]}
-
-
-def _answer(context):
-    keys = (
-        ContextKeys.FINAL_SOLUTION,
-        ContextKeys.PROPOSED_SOLUTION,
-        *solution_keys(),
-    )
-    return final_solution(context, keys)

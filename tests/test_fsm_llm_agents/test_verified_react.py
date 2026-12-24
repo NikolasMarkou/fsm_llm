@@ -19,16 +19,6 @@ def _registry():
     return reg
 
 
-def _agent(max_verify_retries=1, **settings):
-    return Agent(
-        "verified_react",
-        tools=_registry(),
-        model="mock/model",
-        max_verify_retries=max_verify_retries,
-        **settings,
-    )
-
-
 class TestConstruction:
     def test_invalid_retries(self):
         with pytest.raises(Exception):

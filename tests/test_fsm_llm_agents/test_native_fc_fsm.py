@@ -24,7 +24,6 @@ from fsm_llm.agents.native_fc_turns import (
 )
 from fsm_llm.agents.outcome import run_owned_keys
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
-from fsm_llm.core.definitions import CompletionResponse
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.testing import final_reply, tool_call_reply
 from tests.agent_reads import fsm_for_run
@@ -83,9 +82,6 @@ class _Answer(BaseModel):
     """The output schema of the repair tests."""
 
     answer: str
-
-
-_MALFORMED = CompletionResponse(kind="malformed")
 
 
 def _run(

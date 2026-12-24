@@ -90,17 +90,6 @@ def _assemble(reply: Any, roles: RoleFacts | None = FACTS):
     return draft.document, outcome, errors
 
 
-def _walk(node: Any):
-    """Every key of a JSON structure, depth first."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            yield key
-            yield from _walk(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from _walk(item)
-
-
 class TestSchemaAndPrompt:
     def test_with_no_connection_the_prompt_says_to_leave_model_out(self):
         prompt = build_artifact_prompt(ArtifactType.FSM, "a bot", roles=NO_MODELS)
@@ -258,12 +247,3 @@ class TestGatesAreUntouchedAndTheBuilderIsOperatorOrigin:
             "[model] body.fsm sets a roles table: a model may not"
         ]
         assert operator.is_valid, operator.errors
-
-
-class _Spy:
-    def __init__(self, real: Any) -> None:
-        self.real, self.catalogs = real, []
-
-    def __call__(self, data: Any, *args: Any, **kwargs: Any) -> Any:
-        self.catalogs.append(kwargs.get("catalog"))
-        return self.real(data, *args, **kwargs)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from fsm_llm.core.codes import Status
@@ -19,8 +17,6 @@ from fsm_llm.reasoning.strategy_files import (
 
 from .test_executables import _llm, _registry
 
-REPO = Path(__file__).resolve().parents[2]
-FIXTURES = REPO / "tests" / "fixtures" / "executables" / "reasoning"
 PROBLEM = {"problem_statement": "Is Socrates mortal?"}
 
 

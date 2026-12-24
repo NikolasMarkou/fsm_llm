@@ -51,11 +51,6 @@ def _attempt_one(name: str, run: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _keys_only(outcome: dict[str, Any]) -> dict[str, Any]:
-    """*outcome* with each tool's parameters read as key names (the graph omits the values)."""
-    return {**outcome, "tools": [[n, sorted(p)] for n, p in outcome["tools"]]}
-
-
 class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
     """Every request of the five preset rows differs from the handler path by an enumerated kind or not at all."""
 

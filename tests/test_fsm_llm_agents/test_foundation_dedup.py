@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -16,8 +15,6 @@ from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry
 from tests.agent_reads import tool_calls
-
-SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
 
 @pytest.fixture

@@ -17,7 +17,6 @@ from __future__ import annotations
 import io
 import shutil
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -29,13 +28,11 @@ from fsm_llm.meta.exceptions import MetaBuilderError
 from fsm_llm_design import DesignSession
 from fsm_llm_design import cli as design_cli
 
-from .conftest import ScriptedMetaLLM, workflow_reply
+from .conftest import ScriptedMetaLLM
 from .test_design_chat import GREETING_FSM
 from .test_design_session import CountingLLM, _ops
 
-ROOT = Path(__file__).resolve().parents[2]
 _MODEL = "test/model"
-_WORKFLOW = workflow_reply(("a", "reasoning.analytical", "input"), name="Flow")
 
 
 def _say_start(text: str) -> str:
@@ -133,10 +130,6 @@ class TestRoleFlags:
         off, on = sessions
         assert off["roles"] is None
         assert on["roles"] == RoleFacts.allow_list()
-
-
-def _say(text: str) -> dict[str, Any]:
-    return {"op": "update_state", "state_id": "ask", "response_instructions": text}
 
 
 # --------------------------------------------------------------------------- (c) --edit

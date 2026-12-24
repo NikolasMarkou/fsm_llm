@@ -7,7 +7,6 @@ the model different bytes (STOP IF 2 of the plan).
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -16,7 +15,6 @@ from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH, REQUEST_BYTES_PAT
 
 _GOLDEN = json.loads(REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _GRAPH = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
-_ROOT = Path(__file__).resolve().parents[2]
 
 
 class TestGoldenFixture:

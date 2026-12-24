@@ -30,10 +30,6 @@ def _pass(output: str, context: dict[str, Any]) -> EvaluationResult:
     return EvaluationResult(passed=True, score=1.0, feedback="ok")
 
 
-def _fail(output: str, context: dict[str, Any]) -> EvaluationResult:
-    return EvaluationResult(passed=False, score=0.1, feedback="no")
-
-
 class _Judge:
     """A scripted evaluator: one verdict per call, the last one repeats; it records its calls."""
 

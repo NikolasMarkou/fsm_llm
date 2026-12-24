@@ -19,14 +19,6 @@ from .test_meta_fsm import _clean
 REQUEST = "a bot that asks a size"
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 100.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 class WatchLLM(CountingLLM):
     """A scripted model that records the stage the session was in at every call it receives."""
 

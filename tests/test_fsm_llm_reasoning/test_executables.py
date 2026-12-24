@@ -7,7 +7,6 @@ import asyncio
 import os
 import subprocess
 import sys
-from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -289,12 +288,6 @@ def _fail_the_run(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> None
         raise error
 
     monkeypatch.setattr(API, "arun_until_terminal", fail)
-
-
-def _chain(*errors: BaseException) -> BaseException:
-    for outer, cause in pairwise(errors):
-        outer.__cause__ = cause
-    return errors[0]
 
 
 def _context(**members: Any) -> RunContext:

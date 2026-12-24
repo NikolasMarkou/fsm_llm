@@ -925,8 +925,6 @@ class TestObservationWrapper:
 # the tool names, so `reply_budget` keeps a fixed margin for extra keys
 # --------------------------------------------------------------
 
-_REASON = "I need to read the next page of this concept to answer the question "
-
 
 def _long_registry(cid: str) -> ToolRegistry:
     concept = _concept(cid, type="Reference Document", title="T" * 150, body=_LONG_BODY)

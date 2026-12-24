@@ -36,11 +36,6 @@ from tests.test_fsm_llm_regression.support import package_dirs
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")
 _SETTINGS = {"model", "max_iterations", "timeout_seconds"}
 _ALLOWED = {*_SETTINGS, "event_log", "registry", "tools", "context"}
-_GOLDEN = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "agent_preview_golden.json").read_text(
-        encoding="utf-8"
-    )
-)
 
 
 @pytest.fixture(autouse=True)

@@ -133,45 +133,6 @@ class TestUiMatchesServerLimits:
         assert all(1 <= n <= MAX_QUERY_LIMIT for n in found), found
 
 
-def _minimal_fsm_dict():
-    """Minimal valid FSM definition for testing."""
-    return {
-        "name": "TestFSM",
-        "description": "A test FSM",
-        "initial_state": "start",
-        "persona": "test",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "Start state",
-                "conversation": {
-                    "purpose": "Begin",
-                    "extraction_instructions": "Extract greeting",
-                    "response_instructions": "Greet",
-                },
-                "transitions": [
-                    {
-                        "target_state": "end",
-                        "description": "User done",
-                        "priority": 100,
-                        "conditions": [],
-                    }
-                ],
-            },
-            "end": {
-                "id": "end",
-                "description": "End state",
-                "conversation": {
-                    "purpose": "Finish",
-                    "extraction_instructions": "None",
-                    "response_instructions": "Say goodbye",
-                },
-                "transitions": [],
-            },
-        },
-    }
-
-
 class TestFSMDictToSnapshot:
     """The info-panel snapshot of a definition dict (`/api/fsm/load`)."""
 

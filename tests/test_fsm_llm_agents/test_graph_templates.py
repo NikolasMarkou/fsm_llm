@@ -168,9 +168,6 @@ def _expand(name: str, registry: ToolRegistry, **options: Any) -> Any:
     return definition
 
 
-_NAMES = ["lookup", "convert", "report", "ping"]
-
-
 class TestTheOneCallState:
     def test_the_approval_variant_marks_the_call_state(self):
         plain = _expand("react", _Shop().tools).states

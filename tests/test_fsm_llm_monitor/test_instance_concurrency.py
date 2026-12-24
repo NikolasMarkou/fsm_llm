@@ -553,17 +553,6 @@ class TestTheLockBelongsToTheRunningLoop:
         assert builder_sessions._builder_store.lock() is first
 
 
-_PATHS = (
-    "success",
-    "worker_error",
-    "no_model",
-    "construction",
-    "timeout",
-    "cancel",
-    "late_failure",
-)
-
-
 # --- one lock scope for launch capacity, the setter, the registry snapshot, the usage fold ---
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")

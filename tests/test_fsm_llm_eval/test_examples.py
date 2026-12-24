@@ -18,8 +18,6 @@ import pytest
 from fsm_llm.eval import EvalError
 from tests.test_fsm_llm_eval.support import scorer
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
 _OK_SCRIPT = """\
 import os, sys
 print("model=" + os.environ["LLM_MODEL"])

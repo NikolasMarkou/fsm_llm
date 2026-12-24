@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
-from pathlib import Path
 from typing import Any
 
 from fsm_llm_design import (
@@ -21,9 +19,6 @@ from .test_design_session import (
     _session,
 )
 from .test_meta_fsm import _clean, _hollow
-
-ROOT = Path(__file__).resolve().parents[2]
-DESIGN = ROOT / "tests" / "fixtures" / "design"
 
 SPEAK_DONE = {
     "op": "update_state",
@@ -50,15 +45,6 @@ def _change_of(prompt: str) -> str:
         .split("]\n", 1)[1]
         .split("\n[CHANGE REQUEST END]")[0]
     )
-
-
-def _library(tmp_path: Path, **docs: str) -> Path:
-    """A library holding fixtures: ``name=fixture`` (``fsm:`` or ``exe:`` folder prefix)."""
-    for name, source in docs.items():
-        folder = "fsms" if source in ("pizza", "appt", "ticket") else "executables"
-        (tmp_path / folder).mkdir(exist_ok=True)
-        shutil.copy(DESIGN / f"{source}.json", tmp_path / folder / f"{name}.json")
-    return tmp_path
 
 
 # --------------------------------------------------------------------------- (a) suggestions

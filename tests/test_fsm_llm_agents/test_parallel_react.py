@@ -39,12 +39,6 @@ def _registry():
     return reg
 
 
-def _agent(max_parallel=4):
-    return Agent(
-        "parallel_react", _registry(), model="mock/model", max_parallel=max_parallel
-    )
-
-
 class TestConstruction:
     def test_empty_registry_rejected(self):
         with pytest.raises(Exception):

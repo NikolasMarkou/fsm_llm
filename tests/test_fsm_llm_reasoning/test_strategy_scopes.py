@@ -6,12 +6,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.core.definitions import DataExtractionResponse
-from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.reasoning.executables import strategy_id
 from fsm_llm.reasoning.strategy_files import load_fsm
-from fsm_llm.testing import ScriptedLLM
 
 CHAT = (
     "abductive",
@@ -23,7 +18,6 @@ CHAT = (
     "hybrid",
     "inductive",
 )
-PROBLEM = ["problem_statement", "problem_components", "constraints", "problem_type"]
 
 
 def _keys(state: dict[str, Any]) -> list[str]:
@@ -71,44 +65,3 @@ class TestTheFiles:
         for name in ("orchestrator", "classifier", "simple_calculator"):
             for state in load_fsm(name)["states"].values():
                 assert "context_scope" not in state
-
-
-# ---- a verbose model --------------------------------------------------------------------------
-
-
-def _text(key: str, chars: int) -> str:
-    base = f"{key} considered at length. "
-    return (base * (chars // len(base) + 1))[:chars]
-
-
-class _Verbose(ScriptedLLM):
-    """A model that answers every field with ``chars`` characters and the bulk pass with nothing."""
-
-    def __init__(self, chars: int) -> None:
-        super().__init__(
-            extraction_data={}, default_response=_text("reply", chars // 3)
-        )
-        self.chars = chars
-
-    def extract_field(self, request: Any) -> Any:
-        assert self.extraction_data is not None
-        self.extraction_data[request.field_name] = _text(request.field_name, self.chars)
-        return super().extract_field(request)
-
-    def extract_bulk_data(self, request: Any) -> DataExtractionResponse:
-        self.call_history.append(("extract_bulk_data", request))
-        return DataExtractionResponse(extracted_data={})
-
-    def prompts(self) -> list[str]:
-        return [request.system_prompt for _, request in self.call_history]
-
-
-def _run(name: str, chars: int) -> tuple[Any, _Verbose]:
-    registry = ExecutableRegistry()
-    registry.load_sources()
-    llm = _Verbose(chars)
-    result = registry.get(strategy_id(name)).run(
-        {"problem_statement": "Why does the team ship late every sprint?"},
-        context=RunContext(llm_interface=llm, registry=registry),
-    )
-    return result, llm

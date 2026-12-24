@@ -13,7 +13,6 @@ and the request bytes are the file's: the graph golden holds the bytes).
 from __future__ import annotations
 
 import json
-import time
 from typing import Any
 
 import pytest
@@ -450,21 +449,6 @@ def test_a_cut_judge_field_on_the_closing_turn_is_truncated():
     result = _agent(max_rounds=2, llm=model).run("Find the thing")
 
     assert _ending(result) == ("failed", "truncated")
-
-
-def _broken(name: str, body: Any, **definition: Any):
-    return lambda: ToolDefinition(
-        name=name,
-        description="broken",
-        parameter_schema={"properties": {"proposition": {}, "rounds": {}}},
-        execute_fn=body,
-        **definition,
-    )
-
-
-def _hang(proposition: Any, rounds: Any) -> int:
-    time.sleep(0.5)
-    return 0
 
 
 class TestThePrimitiveIsPrivate:
