@@ -101,32 +101,6 @@ def apis_idle(apis: list[Any]) -> bool:
     )
 
 
-def chain_document(ident: str = "chain") -> dict[str, Any]:
-    from tests.test_fsm_llm import kind_corpus as kc
-
-    return {
-        "schema": "fsm-llm/executable",
-        "schema_version": "2.0",
-        "id": ident,
-        "contract": {"inputs": ["topic"], "outputs": ["result"]},
-        "body": {
-            "fsm": kc._fsm(
-                "Chain",
-                "a",
-                kc._state(
-                    "a",
-                    extraction_instructions="Extract the result.",
-                    required_context_keys=["result"],
-                    response_instructions="A.",
-                    transitions=[kc._go("b")],
-                ),
-                kc._state("b", response_instructions="B.", transitions=[kc._go("c")]),
-                kc._state("c", response_instructions="C."),
-            )
-        },
-    }
-
-
 def _first_ts(log: Any, cid: str) -> tuple[str, str]:
     first = next(iter(log.read(cid)), {})
     return (str(first.get("ts", "")), cid)

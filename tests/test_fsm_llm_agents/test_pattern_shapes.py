@@ -27,7 +27,7 @@ _Problems = list[str]
 
 #: The one loop that keeps the ``think`` -> ``select`` shape (a graph template). The shipped ``react`` and
 #: ``reflexion`` are graph templates (no ``think`` -> ``act`` fallback edge: the call states are generated
-#: and the model's stop is the ``no_tool`` route; their shape is pinned by ``test_graph_pattern_bytes.py``
+#: and the model's stop is the ``no_tool`` route; their shape is pinned by ``test_request_bytes.py``
 #: and ``test_premature_terminate_guard.py``). The ``think`` rules below read the graph instances too.
 _LOOPS = ("parallel_react",)
 

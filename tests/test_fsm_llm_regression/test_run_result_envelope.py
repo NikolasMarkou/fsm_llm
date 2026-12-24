@@ -6,9 +6,6 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.meta.definitions import MetaBuilderResult
 
-DIGEST = "a" * 64
-
-
 ENVELOPE_ROWS = [
     ("MetaBuilderResult", lambda: MetaBuilderResult(artifact_type="fsm")),
 ]

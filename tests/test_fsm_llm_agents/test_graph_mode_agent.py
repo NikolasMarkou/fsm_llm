@@ -23,11 +23,9 @@ from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.agent_reads import spied, tool_calls, watch
-from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
 
-_GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _ROWS = tuple(runs.GRAPH_ROWS)
 _NEVER = {"terminate_at": None, "pass_at": None}
 _SECRET = "sk-live-0123456789abcdefSECRETVALUE"

@@ -63,9 +63,3 @@ class TestRemoteAgentTimeout:
         agent.__class__.__name__ = "TestAgent"
         server = AgentServer(agent=agent)
         assert server._timeout == 300.0
-
-
-def _has_httpx():
-    import importlib.util
-
-    return importlib.util.find_spec("httpx") is not None

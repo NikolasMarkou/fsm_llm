@@ -1001,8 +1001,7 @@ def graph_request_bytes() -> dict[str, Any]:
     """``row -> {requests, outcome}`` of one scripted graph run: the graph request-byte golden.
 
     Written by ``python -m tests.executables_corpus --write`` (``tests/fixtures/executables/
-    pattern_graph_request_bytes.json``); never edited by hand. The graph form's OWN golden: the rows
-    that differ from the handler path differ by the named differences of ``tests/graph_differences.py``.
+    pattern_graph_request_bytes.json``); never edited by hand.
     """
     out = {}
     for name in GRAPH_ROWS:

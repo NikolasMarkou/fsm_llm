@@ -397,16 +397,6 @@ class _EmbeddingProvider:
         )
 
 
-def _patch_embedding(monkeypatch, provider: _EmbeddingProvider) -> None:
-    """Route core's binding and litellm's module function to ``provider``."""
-    import litellm
-
-    import fsm_llm.llm.providers.embedder
-
-    monkeypatch.setattr(fsm_llm.llm.providers.embedder, "embedding", provider)
-    monkeypatch.setattr(litellm, "embedding", provider)
-
-
 class TestNormalizeToolInput:
     """RA-01 / D-017: the typed ``any`` grammar can only carry an object as a JSON string."""
 
@@ -691,3 +681,30 @@ class TestRegisterFunctionShapes:
         result = registry.execute(ToolCall(tool_name="two", parameters={"limit": 3}))
         assert result.success is False
         assert runs == []
+
+
+@pytest.mark.parametrize(
+    ("properties", "given", "expected"),
+    [
+        ({"q": {"type": "string"}}, {}, {"q": "the task"}),
+        ({"q": {"type": "array"}}, {}, {"q": ["the task"]}),
+        ({"q": {"type": "string"}}, {"q": "mine"}, {"q": "mine"}),
+        # prose in a parameter that is no text would be a TypeError inside the tool
+        ({"n": {"type": "integer"}}, {}, {}),
+        ({"q": {"type": "string"}, "r": {"type": "string"}}, {}, {}),
+    ],
+)
+def test_an_empty_input_is_the_task_for_a_tool_with_one_text_parameter(
+    properties, given, expected
+):
+    from fsm_llm.agents.tools import recover_tool_input
+
+    registry = ToolRegistry()
+    registry.register_function(
+        lambda params: None,
+        name="t",
+        description="t",
+        parameter_schema={"properties": properties, "required": list(properties)},
+    )
+    assert recover_tool_input(registry, "t", given, "the task") == expected
+    assert recover_tool_input(registry, "missing", given, "the task") == given

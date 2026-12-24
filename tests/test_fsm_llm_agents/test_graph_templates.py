@@ -1,7 +1,7 @@
 """The react and reflexion graph templates over tools of other shapes.
 
-``test_graph_pattern_bytes.py`` pins the 16 rows of the shipped ``search`` and ``calc`` (one string
-parameter each) against the handler path. These rows run the same documents on a registry the corpus never
+``test_request_bytes.py`` pins the 16 rows of the shipped ``search`` and ``calc`` (one string
+parameter each). These rows run the same documents on a registry the corpus never
 had: tools of one, two and three parameters (one of them optional with a default), one with none, one that
 needs approval. They show that the one ``call`` state passes the right arguments, that the approval
 variant asks once per flagged call and never for an unflagged one, that a refusal runs nothing, and that the

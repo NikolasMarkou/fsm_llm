@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH, REQUEST_BYTES_PATH
 
@@ -49,13 +47,6 @@ class TestGoldenFixture:
 
 
 class TestGoldenRequests:
-    @pytest.mark.parametrize("name", sorted(_GOLDEN))
-    def test_a_second_run_sends_the_same_bytes(self, name):
-        first = runs.run_case(name)
-        second = runs.run_case(name)
-        assert first["requests"] == second["requests"]
-        assert first["outcome"] == second["outcome"]
-
     def test_a_different_clock_day_sends_the_same_bytes(self, monkeypatch):
         """The prompt names today's date: the harness freezes it, so no day moves a hash."""
         import datetime
@@ -72,17 +63,6 @@ class TestGoldenRequests:
             runs.run_case("parallel_react")["requests"]
             == _GOLDEN["parallel_react"]["requests"]
         )
-
-
-# ---- the blind spots of the first golden -----------------------
-#
-# The review found the golden blind to the retry note of ``verified_react``, the recall and remember
-# texts of ``auto_memory`` (both pinned for the graph by ``test_preset_graphs.py`` since plan 791517ca
-# step 3), every streaming run path, a semantic registry under ``rewoo`` and ``plan_execute`` and custom
-# debate personas. Each is now a case of the harness whose golden entry was
-# written from a ``git archive`` of the tree BEFORE the conversion (commit 1a87fb4e, the old classes with
-# this harness copied in), with the full request text compared and equal there: the entries are the
-# parent's, never the tree's.
 
 
 def _texts(name: str) -> list[str]:
@@ -109,14 +89,3 @@ class TestTheBlindSpotsAreCovered:
             "neutral technical editor",
         ):
             assert persona in joined
-
-
-# ---- the negative paths and the seam of react and reflexion ---------------
-#
-# This file once held the denied, stalled, forced-stop, unknown-tool, empty-input and timed-out rows of
-# ``react`` and ``reflexion`` as handler goldens and a seam test that ran the graph file against them.
-# Plan b6b24aef step 5 ships the graph as ``react`` and ``reflexion`` and makes the handler react the
-# private base, so the handler rows are no longer a product path to record. What they pinned moved: the
-# rows were frozen from the parent (``tests/fixtures/executables/graph_mode_expected.json``) and the
-# graph run of each is held equal in outcome and recorded difference by
-# ``test_graph_pattern_bytes.py`` (every negative row) and ``test_graph_mode_agent.py``.

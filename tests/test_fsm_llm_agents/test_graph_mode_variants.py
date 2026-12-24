@@ -72,8 +72,8 @@ def _tools_of(approval: bool) -> ToolRegistry:
 _STALE = (
     "the graph requests of this cell are not the ones its recorded explanation was made for: "
     "the graph template changed; the handler path no longer exists to re-record the cell "
-    "(tests/handler_frozen.py), so review the change against the golden and the named kinds of "
-    "tests/graph_differences.py and update the cell by hand-reviewed freeze"
+    "(tests/handler_frozen.py), so review the change against the golden "
+    "and update the cell by hand-reviewed freeze"
 )
 
 
@@ -136,7 +136,7 @@ _SCRIPTS = {
     "pass_at_2": {"terminate_at": None, "pass_at": 2},
 }
 
-#: The cells whose REQUESTS differ from the handler path beyond the named kinds of ``graph_differences``
+#: The cells whose REQUESTS differ from the handler path
 #: while the result is equal (or, for the two cells above, differs by D-017): a value of one context key
 #: that the final reply prompt shows (`should_terminate` of a react forced stop with approval,
 #: `max_iterations_reached` of a reflexion forced pass) or a different number of requests (the graph

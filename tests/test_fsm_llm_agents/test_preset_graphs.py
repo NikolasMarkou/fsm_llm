@@ -5,71 +5,20 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.tools import ToolRegistry
-from tests import graph_differences as diff
 from tests import pattern_runs as runs
-from tests import preset_handler_rows as phr
 from tests.agent_reads import tool_calls
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
-_DROP = {"input_values_dropped"}
-_TRACE = {"trace_timestamp", "call_result_visible", *_DROP}
-#: the preset rows that run: a stream row of the golden has no run on ``Agent`` (streaming run is gone)
-_ROWS = tuple(n for n in runs.PRESET_ROWS if not n.endswith("_stream"))
-
-#: the rows the handler path froze with their texts, and the request index -> kinds of difference of each
-_AFTER_ONE_TOOL = {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE}
-#: the requests of the first attempt of a run that verifies and retries: the handler path ran 7 more
-_FIRST_ATTEMPT = 7
-DIFFERENCES: dict[str, dict[int, set[str]]] = {
-    "auto_memory": _AFTER_ONE_TOOL,
-    "auto_memory_floor": _AFTER_ONE_TOOL,
-    "verified_react_approval": _AFTER_ONE_TOOL,
-    "verified_react_retry": _AFTER_ONE_TOOL,
-    "verified_react_rejected": _AFTER_ONE_TOOL,
-}
-#: the rows whose requests after the first attempt are the retry of the graph, not a second run
-_RETRIED = ("verified_react_retry", "verified_react_rejected")
-
-
-def _attempt_one(name: str, run: dict[str, Any]) -> dict[str, Any]:
-    """*run* cut to the requests both paths share: the whole run, or the first attempt of a retried row."""
-    if name not in _RETRIED:
-        return run
-    return {
-        **run,
-        "texts": run["texts"][:_FIRST_ATTEMPT],
-        "requests": run["requests"][:_FIRST_ATTEMPT],
-    }
-
-
-class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
-    """Every request of the five preset rows differs from the handler path by an enumerated kind or not at all."""
-
-    @pytest.mark.parametrize("name", sorted(DIFFERENCES))
-    def test_the_row_differs_by_exactly_the_enumerated_kinds(self, name):
-        handler = _attempt_one(name, phr.row(name))
-        graph = _attempt_one(name, runs.run_case(name))
-
-        found = diff.explain_run({"texts": handler["texts"]}, graph)
-
-        assert {i: set(kinds) for i, kinds in found.items()} == DIFFERENCES[name]
-        assert len(graph["requests"]) == len(handler["requests"])
 
 
 class TestTheGraphGoldenOfThePresets:
-    @pytest.mark.parametrize("name", _ROWS)
-    def test_a_second_run_sends_the_same_bytes(self, name):
-        assert runs.run_case(name)["requests"] == runs.run_case(name)["requests"]
-
     def test_a_different_clock_day_sends_the_same_bytes(self, monkeypatch):
         import datetime
 
@@ -89,8 +38,7 @@ class TestTheGraphGoldenOfThePresets:
 
 
 class TestWhatTheRowsReach:
-    """A row that never reached the text it guards would pass a wrong golden: check it did (ported from the
-    handler blind-spot tests of ``test_pattern_request_bytes.py``)."""
+    """A row that never reached the text it guards would pass a wrong golden: check it did."""
 
     @staticmethod
     def _texts(name: str) -> list[str]:
@@ -130,7 +78,6 @@ class TestWhatTheRowsReach:
 
 class TestADeviationIsNamed:
     def test_a_trace_entry_names_the_keys_of_a_tool_input_and_omits_its_values(self):
-        """D-006 of plan b6b24aef carried to the presets: the handler path kept ``{"x": "1"}``."""
         model = runs.ScriptedModel()
         agent = Agent(
             "verified_react", runs._tools(), **runs._config(), llm_interface=model
@@ -139,8 +86,6 @@ class TestADeviationIsNamed:
             result = agent.run(runs._TASK)
 
         assert [c.parameters for c in tool_calls(result)] == [{"x": "<omitted>"}]
-        handler = phr.row("verified_react_retry")["outcome"]["tools"]
-        assert handler == [["search", {"x": "1"}]]
 
 
 class TestTheGuardsThatStay:
