@@ -1,14 +1,12 @@
 """Pass 2 of ``MessagePipeline`` (``Pass2Mixin``): the reply from the post-transition state, the
-greeting, the stream variant, the response request builder and the context scope rule.
+greeting, the response request builder and the context scope rule.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
-from contextlib import AsyncExitStack, aclosing
 from typing import Any
 
-from fsm_llm.aio import acall, acall_stream
+from fsm_llm.aio import acall
 from fsm_llm.constants import (
     CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT,
     METADATA_KEY_NESTED_FRAME,
@@ -46,100 +44,6 @@ class Pass2Mixin(_PipelineSurface):
         instance.last_response_generation = ResponseGenerationResponse(message=text)
         instance.context.conversation.add_system_message(text)
         return text
-
-    async def _stream_response_generation_pass(
-        self,
-        instance: FSMInstance,
-        user_message: str | None,
-        extraction_response: DataExtractionResponse,
-        transition_occurred: bool,
-        previous_state: str | None,
-        conversation_id: str,
-    ) -> AsyncGenerator[str, None]:
-        """Stream Pass 2: yield response tokens as they arrive (an async generator; the
-        sync stream is ``iterate_sync`` over it).
-
-        Yields nothing, and makes no LLM call, for a turn that ended on a
-        silent state.
-        """
-        log = logger.bind(conversation_id=conversation_id)
-
-        current_state = self.get_state(instance, conversation_id)
-
-        say_text = kind_of(current_state).say_text(current_state, instance.context.data)
-        if say_text is not None:
-            # A static reply or an `llm` state's own text: one chunk, no model call.
-            # Stored like a streamed reply: an abandoned stream keeps it, a stream that errors
-            # does not (the rule below).
-            persist_say = True
-            try:
-                yield say_text
-            except GeneratorExit:
-                raise
-            except BaseException:
-                persist_say = False
-                raise
-            finally:
-                if persist_say:
-                    self._say_reply(instance, say_text)
-            return
-
-        if _is_silent(current_state):
-            # As in `_execute_response_generation_pass`: no chunk, no call, nothing
-            # appended to the history.
-            log.debug("Silent state: no response")
-            return
-
-        request = self._build_response_request(
-            instance,
-            current_state,
-            conversation_id,
-            user_message,
-            extraction_response,
-            transition_occurred,
-            previous_state,
-            stream=True,
-        )
-
-        # Accumulate chunks to store in conversation history
-        chunks: list[str] = []
-        persist = True
-        # Clause order is the mechanism: GeneratorExit keeps the partial reply the user saw, any other BaseException drops it; never put BaseException first.
-        # The role scope is a label and is NEVER held across the `yield` below: it wraps the
-        # one await that opens the logged call and each await of the next chunk, so the
-        # consumer's own code never runs inside it.
-        llm = self.llm_for(instance, current_state)
-        async with AsyncExitStack() as opened:
-            with role_scope(self.role_label(instance, current_state)):
-                call = await opened.enter_async_context(
-                    allm_call(llm, "response_stream", request, stream=True)
-                )
-            try:
-                async with aclosing(
-                    call.astream(acall_stream(llm, "generate_response_stream", request))
-                ) as stream:
-                    chunk_iter = stream.__aiter__()
-                    while True:
-                        with role_scope(self.role_label(instance, current_state)):
-                            try:
-                                chunk = await chunk_iter.__anext__()
-                            except StopAsyncIteration:
-                                break
-                        chunks.append(chunk)
-                        yield chunk
-            except GeneratorExit:
-                raise
-            except BaseException:
-                persist = False
-                raise
-            finally:
-                # Store the reply when the stream completed or was abandoned, never when it errored (`persist` is False).
-                # Two separate conditions, never one flag: `persist` is False only for an error, and an empty JOINED text (never the chunk list) is not stored.
-                full_message = "".join(chunks)
-                call.stream_done(full_message)
-                if full_message and persist:
-                    instance.context.conversation.add_system_message(full_message)
-                    log.debug("Streaming response generation completed")
 
     # ----------------------------------------------------------
     # Initial response generation
@@ -257,15 +161,13 @@ class Pass2Mixin(_PipelineSurface):
         extraction_response: DataExtractionResponse | None,
         transition_occurred: bool,
         previous_state: str | None,
-        *,
-        stream: bool = False,
     ) -> ResponseGenerationRequest:
-        """Build the Pass-2 request of the turn, the stream turn or the greeting.
+        """Build the Pass-2 request of the turn or the greeting.
 
         The caller has already ruled out a silent state. ``extraction_response`` is the Pass-1
         result, or ``None`` for the greeting, which then has no extracted data, a ``""``
         message in the prompt and ``None`` in the request. A terminal state carries the
-        structured output format; ``stream`` asks for plain text unless that format is set.
+        structured output format.
         """
         fsm_def = self.fsm_resolver(instance.fsm_id)
         greeting = extraction_response is None
@@ -306,7 +208,6 @@ class Pass2Mixin(_PipelineSurface):
                 role=role,
             )
 
-        # Stream plain text unless the terminal state carries a structured output format; the JSON envelope is never requested here.
         system_prompt = self.response_generation_prompt_builder.build_response_prompt(
             instance=instance,
             state=current_state,
@@ -317,7 +218,6 @@ class Pass2Mixin(_PipelineSurface):
             # None (a step without a user message) selects the prompt's no-message
             # wording; the greeting keeps the conversational wording built for "".
             user_message="" if greeting else user_message,
-            plain_text_response=stream and output_response_format is None,
             context=context,
             rejected_corrections=rejected_corrections,
             extraction_failed=extraction_failed,

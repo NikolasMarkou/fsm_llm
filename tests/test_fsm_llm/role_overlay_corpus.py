@@ -113,12 +113,6 @@ def _echo_class() -> type:
                 reasoning="echo",
             )
 
-        def generate_response_stream(self, request):  # type: ignore[no-untyped-def]
-            self.call_history.append(("generate_response_stream", request))
-            state = state_in_prompt(request.system_prompt) or "x"
-            yield "reply "
-            yield f"from {state}"
-
     return Echo
 
 
@@ -131,9 +125,7 @@ def _lines(llm: Any) -> list[str]:
 
 
 def _run(
-    definition: dict[str, Any],
-    stream: bool,
-    roles_factory: Callable[[], Any] | None,
+    definition: dict[str, Any], roles_factory: Callable[[], Any] | None
 ) -> dict[str, Any]:
     import copy
 
@@ -147,13 +139,10 @@ def _run(
             kwargs["roles"] = roles_factory()
         api = API.from_definition(copy.deepcopy(definition), **kwargs)
         conversation_id, _ = api.start_conversation()
-        if stream:
-            "".join(api.converse_stream(MESSAGES[0], conversation_id))
-        else:
-            for message in MESSAGES:
-                if api.has_conversation_ended(conversation_id):
-                    break
-                api.converse(message, conversation_id)
+        for message in MESSAGES:
+            if api.has_conversation_ended(conversation_id):
+                break
+            api.converse(message, conversation_id)
         api.close()
     except Exception as exc:
         error = type(exc).__name__
@@ -166,10 +155,7 @@ def record_case(
     roles_factory: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
     """The record of one definition (see the module contract)."""
-    return {
-        "turns": _run(definition, False, roles_factory),
-        "stream": _run(definition, True, roles_factory),
-    }
+    return {"turns": _run(definition, roles_factory)}
 
 
 def build_record(

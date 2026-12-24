@@ -1,4 +1,4 @@
-"""``CallMixin``: the non-streaming request of ``LiteLLMInterface`` and the reasoning-trace
+"""``CallMixin``: the request of ``LiteLLMInterface`` and the reasoning-trace
 readers it uses, plus ``warn_bypassed_twins``, the subclass guard for sync overrides.
 
 This module imports neither litellm nor ``providers/litellm.py``.
@@ -21,7 +21,6 @@ from fsm_llm.logging import logger
 # The sync names of ``LiteLLMInterface`` whose async twin a subclass must override with them.
 _SYNC_TWINS = (
     "generate_response",
-    "generate_response_stream",
     "extract_field",
     "extract_bulk_data",
     "complete",
@@ -76,7 +75,6 @@ class CallMixin:
             call_type: str,
             *,
             response_format: dict[str, Any] | None = None,
-            stream: bool = False,
             tools: list[dict[str, Any]] | None = None,
             tool_choice: str | dict[str, Any] | None = None,
             temperature: float | None = None,
@@ -91,7 +89,7 @@ class CallMixin:
         *,
         temperature: float | None = None,
     ) -> Any:
-        """Make one non-streaming provider call and return the raw reply.
+        """Make one provider call and return the raw reply.
 
         ``temperature`` is per call (``None`` keeps the interface's). Raises
         ``LLMResponseError`` for a reply with no choices, no message or no content

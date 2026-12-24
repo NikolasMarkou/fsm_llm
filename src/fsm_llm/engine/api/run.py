@@ -1,4 +1,4 @@
-"""Bounded message-free runs of ``API`` (``RunMixin``): ``run_until_terminal`` and its stream, the
+"""Bounded message-free runs of ``API`` (``RunMixin``): ``run_until_terminal``, the
 budgets, the ``before_step`` hook rounds, the dwell rule (``dwell_steps``) and the exempt-state
 check.
 """
@@ -17,7 +17,7 @@ from collections.abc import (
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass
 
-from fsm_llm.aio import SYNC, acall, acall_stream, iterate_sync, run_sync
+from fsm_llm.aio import SYNC, acall, run_sync
 from fsm_llm.constants import DEFAULT_DWELL_STEPS
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
@@ -71,7 +71,7 @@ def _seconds_exempt_set(states: Collection[str]) -> frozenset[str]:
     return frozenset(checked_key_names(states, argument="seconds_exempt_states"))
 
 
-# The one bounded-run sequence of both run loops: ended check and budgets before every step, asked again after the hook; never hold a lock across the yield or copy it in a subpackage.
+# The one bounded-run sequence of the run loop: ended check and budgets before every step, asked again after the hook; never hold a lock across the yield or copy it in a subpackage.
 async def _run_rounds(
     api: _ApiSurface,
     conversation_id: str,
@@ -81,7 +81,8 @@ async def _run_rounds(
     seconds_exempt: frozenset[str] = frozenset(),
     context_hook: _BeforeStep | None = None,
     dwell_steps: int | None = None,
-    outcome: _RunOutcome | None = None,
+    *,
+    outcome: _RunOutcome,
     stop_at_conversation: bool = False,
 ) -> AsyncGenerator[int, None]:
     """Yield 1, 2, ... once for each step a bounded run is allowed to take.
@@ -129,20 +130,17 @@ async def _run_rounds(
         # A top waiting on its own record is asked here, before both budgets, with one waiting-only settle: no hook, no step, no charge, never the general settle.
         waiting = await settled_suspension(api, conversation_id)
         if waiting is not None:
-            if outcome is not None:
-                outcome.suspended = waiting
+            outcome.suspended = waiting
             return
         if stop_at_conversation and _at_conversation(api, conversation_id):
-            if outcome is not None:
-                outcome.suspended = Reason.NEEDS_USER_INPUT
+            outcome.suspended = Reason.NEEDS_USER_INPUT
             return
         check_seconds()
         if steps_done >= max_steps:
             raise RunBudgetExceededError("steps", max_steps, steps_done)
         # The dwell rule is asked once per round, after the budgets and before the hooks; another pending stop wins, and the visit counter counts only when the definition reads it.
         if dwell is not None and dwell.stalled(api, conversation_id):
-            if outcome is not None:
-                outcome.suspended = Reason.NEEDS_USER_INPUT
+            outcome.suspended = Reason.NEEDS_USER_INPUT
             return
         # The context hook runs before the caller's at each step, never at the ended-frame offer (a charge there counts a step that never runs).
         hooks = [h for h in (context_hook, before_step) if h is not None]
@@ -356,8 +354,8 @@ class RunMixin(_ApiSurface):
                 exempt,
                 hook,
                 dwell_steps,
-                outcome,
-                stop_at_conversation,
+                outcome=outcome,
+                stop_at_conversation=stop_at_conversation,
             )
         ) as rounds:
             async for _ in rounds:
@@ -367,95 +365,6 @@ class RunMixin(_ApiSurface):
             # a step that ended a frame cannot carry it: the caller asks `get_suspension`
             results[-1] = _stamped(results[-1], outcome.suspended)
         return tuple(results)
-
-    def run_until_terminal_stream(
-        self,
-        conversation_id: str,
-        *,
-        max_steps: int,
-        max_seconds: float | None = None,
-        before_step: Callable[[int], None] | None = None,
-        seconds_exempt_states: Collection[str] = (),
-        dwell_steps: int | None = DEFAULT_DWELL_STEPS,
-        stop_at_conversation: bool = False,
-    ) -> Iterator[str]:
-        """Run message-free steps until the conversation ends, streaming the
-        replies.
-
-        The stream form of ``run_until_terminal``: the same arguments, rounds
-        and budgets, each step run by ``advance_stream``. Only reply text is
-        yielded. Arguments and the conversation ID are checked at CALL time
-        (``ValueError``); nothing else runs before the first ``next()``, and
-        the wall-clock budget is measured from it. No lock is held between
-        steps. Closing the stream early releases the conversation and keeps
-        the steps already run and the partial reply.
-
-        A stream that ended with no error while ``has_conversation_ended``
-        answers False was stopped by ``dwell_steps`` or waits on a record of
-        its own (``get_suspension``). ``RunBudgetExceededError`` and
-        ``FSMError`` are raised while iterating.
-        """
-        return iterate_sync(
-            self.arun_until_terminal_stream(
-                conversation_id,
-                max_steps=max_steps,
-                max_seconds=max_seconds,
-                before_step=before_step,
-                seconds_exempt_states=seconds_exempt_states,
-                dwell_steps=dwell_steps,
-                stop_at_conversation=stop_at_conversation,
-            )
-        )
-
-    def arun_until_terminal_stream(
-        self,
-        conversation_id: str,
-        *,
-        max_steps: int,
-        max_seconds: float | None = None,
-        before_step: Callable[[int], Awaitable[None] | None] | None = None,
-        seconds_exempt_states: Collection[str] = (),
-        dwell_steps: int | None = DEFAULT_DWELL_STEPS,
-        stop_at_conversation: bool = False,
-    ) -> AsyncGenerator[str, None]:
-        """The async twin of ``run_until_terminal_stream``: a plain function (arguments and
-        id are checked now) that returns a lazy async generator, each step an
-        ``aadvance_stream``."""
-        _check_run_budgets(max_steps, max_seconds)
-        _check_dwell_steps(dwell_steps)
-        max_steps, max_seconds, hook = context_run(
-            self._context, max_steps, max_seconds
-        )
-        # Existence check at call time, holding no lock afterwards. An ended
-        # conversation (terminal, or already closed and remembered) is valid
-        # and streams nothing; an unknown ID raises ``ValueError`` here.
-        exempt = self._checked_exempt_states(
-            conversation_id, seconds_exempt_states, before_step
-        )
-
-        # Lazy nested closure, as in ``converse_stream`` (see the comment there).
-        rounds_args = (self, conversation_id, max_steps, max_seconds, before_step)
-
-        async def _stream() -> AsyncGenerator[str, None]:
-            # a stop by the dwell rule just ends the rounds: the stream yields text only
-            async with aclosing(
-                _run_rounds(
-                    *rounds_args,
-                    exempt,
-                    hook,
-                    dwell_steps,
-                    stop_at_conversation=stop_at_conversation,
-                )
-            ) as rounds:
-                async for _ in rounds:
-                    with _closed_conversation_ends_run(self, conversation_id):
-                        async with aclosing(
-                            acall_stream(self, "advance_stream", conversation_id)
-                        ) as chunks:
-                            async for chunk in chunks:
-                                yield chunk
-
-        return _stream()
 
     def _checked_exempt_states(
         self,

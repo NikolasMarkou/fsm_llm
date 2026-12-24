@@ -1,4 +1,4 @@
-"""Tests for Strands-adapted features: schema enforcement, invocation state, streaming, resume from a log."""
+"""Resume from a directory log: state, no start side effects, ``WorkingMemory``."""
 
 from __future__ import annotations
 
@@ -73,11 +73,6 @@ class MockLLM(LLMInterface):
             message=self.response_text,
         )
 
-    def generate_response_stream(self, request):
-        self.last_request = request
-        for word in self.response_text.split():
-            yield word + " "
-
     def extract_field(self, request):
         from fsm_llm.core.definitions import FieldExtractionResponse
 
@@ -86,21 +81,6 @@ class MockLLM(LLMInterface):
             value="test",
             confidence=1.0,
         )
-
-
-# ================================================================
-# Feature #12: Schema-Enforced Output
-# ================================================================
-
-
-# ================================================================
-# Feature #11: Invocation State (Hidden Metadata Buffer)
-# ================================================================
-
-
-# ================================================================
-# Feature #2: Response Streaming
-# ================================================================
 
 
 # ================================================================

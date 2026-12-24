@@ -203,7 +203,7 @@ class MessagePipeline(
 
     def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface:
         """The interface that serves the EXTRACTION and REPLY calls of *state* (field and bulk
-        extraction, the Ollama memo gate, the reply, the stream and the greeting).
+        extraction, the Ollama memo gate, the reply and the greeting).
 
         With no role, or a role that names no model, it is the frame's own interface
         (``frame_interface``: the same object, never a wrapper); else the catalog's interface

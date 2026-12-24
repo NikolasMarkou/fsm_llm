@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from fsm_llm.aio import iterate_sync, run_sync
+from fsm_llm.aio import run_sync
 from fsm_llm.context import clean_context_keys
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -243,8 +243,7 @@ def _think_initial_fsm_dict(response_instructions) -> dict:
 
 class TestGenerateInitialResponseSkipsEmptyInstructions:
     """F-LIVE-01 (plan-2026-09-20-0d9c218e iter-2 step 1): the greeting of a
-    silent initial state must say nothing, as the sync and streaming Pass-2
-    sites do. Without it, an agent whose initial state is a ``think`` state
+    silent initial state must say nothing, as the Pass-2 site does. Without it, an agent whose initial state is a ``think`` state
     gets one unsuppressed completion whose prose lands in history before any
     tool runs. Plan 07ad3f8c step 16: no LLM interface call at all.
     """
@@ -401,85 +400,16 @@ class TestProcessPass2FailureIsAtomic:
             "Pass-2 failure left the metadata mutation committed"
         )
 
-    # -- 8525c797 D-002: an interrupt rolls the whole turn back, like a cancel --------
-
-
-class TestProcessStreamPass2FailureIsAtomic:
-    """NC2: the H2 turn-atomicity contract must hold for the STREAMING path too.
-    `process_stream` runs Pass 1 fully (may commit a transition + extracted data),
-    then streams Pass 2. A mid-stream Pass-2 failure must restore the pre-turn
-    in-memory instance state (current_state / context.data / working_memory /
-    metadata) so a retry evaluates against the state the user was actually
-    responded from — byte-for-byte the same guarantee `process()` gives. See
-    decisions.md D-004 (mirrors H2/D-012/D-013).
-    """
-
-    def test_stream_pass2_failure_reverts_transition_and_extraction(self):
+    def test_a_rolled_back_turn_restores_the_previous_reply_record(self):
         llm = _make_mock_llm()
-        configure_mock_extract_field(llm, {"user_name": "Alice"})
-        # Streaming Pass 2 blows up mid-stream, AFTER Pass 1 committed the
-        # deterministic start -> end transition and the user_name extraction.
-        llm.generate_response_stream.side_effect = RuntimeError("stream boom")
-
-        pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
-        instance = _make_instance()
-
-        # Consuming the generator must surface the mid-stream exception.
-        with pytest.raises(RuntimeError, match="stream boom"):
-            list(
-                iterate_sync(
-                    pipeline.aprocess_stream(instance, "My name is Alice", "conv-1")
-                )
-            )
-
-        # ...and the turn must be atomic: state + context reverted to pre-turn.
-        assert instance.current_state == "start", (
-            "Streaming Pass-2 failure left the Pass-1 transition committed"
-        )
-        assert "user_name" not in instance.context.data, (
-            "Streaming Pass-2 failure left the Pass-1 extraction committed"
-        )
-
-    def test_stream_pass2_failure_reverts_working_memory_and_metadata(self):
-        """NC2 completeness (mirrors D-013): a mid-stream Pass-2 failure must also
-        revert the two separate mutable FSMContext fields, working_memory and
-        metadata, not just current_state + context.data.
-        """
-        from fsm_llm.memory import WorkingMemory
-
-        instance = _make_instance()
-        instance.context.working_memory = WorkingMemory()
-        assert instance.context.working_memory.get("scratch", "turn_key") is None
-        assert "turn_meta" not in instance.context.metadata
-
-        llm = _make_mock_llm()
-        llm.generate_response_stream.side_effect = _mutate_then_fail(
-            instance, "stream boom"
-        )
-        pipeline = _make_pipeline(llm=llm)
-
-        with pytest.raises(RuntimeError, match="stream boom"):
-            list(iterate_sync(pipeline.aprocess_stream(instance, "Hello", "conv-1")))
-
-        assert instance.context.working_memory.get("scratch", "turn_key") is None, (
-            "Streaming Pass-2 failure left the working_memory mutation committed"
-        )
-        assert "turn_meta" not in instance.context.metadata, (
-            "Streaming Pass-2 failure left the metadata mutation committed"
-        )
-
-    # -- 8525c797 D-002 and D-010: interrupts and the stream's reply record ----------
-
-    def test_a_rolled_back_stream_turn_restores_the_previous_reply_record(self):
-        llm = _make_mock_llm()
-        llm.generate_response_stream.side_effect = RuntimeError("stream boom")
+        llm.generate_response.side_effect = RuntimeError("pass-2 boom")
         pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
         previous = ResponseGenerationResponse(message="previous reply", reasoning="old")
         instance.last_response_generation = previous
 
-        with pytest.raises(RuntimeError, match="stream boom"):
-            list(iterate_sync(pipeline.aprocess_stream(instance, "Hi", "conv-1")))
+        with pytest.raises(RuntimeError, match="pass-2 boom"):
+            run_sync(pipeline.aprocess(instance, "Hi", "conv-1"))
 
         assert instance.last_response_generation is previous
 
@@ -489,7 +419,7 @@ class TestIntrospectionRecordsBelongToTheTurn:
     turn: a silent state runs no Pass 2 and a BLOCKED turn runs no classifier, so the
     records of an earlier turn must not stay visible beside a cleared
     `transition_classification` (A5). The rollback rows above and
-    `test_a_rolled_back_stream_turn_restores_the_previous_reply_record` keep the
+    `test_a_rolled_back_turn_restores_the_previous_reply_record` keep the
     prior records on a failed turn: the clear sits after the snapshot.
     """
 
@@ -590,13 +520,6 @@ class TestIntrospectionRecordsBelongToTheTurn:
             assert instance.last_transition_decision is None
             assert instance.last_response_generation is None
 
-    def test_a_silent_blocked_stream_turn_clears_the_transition_decision(self):
-        with self._api_in_the_silent_state() as (api, conv_id, instance):
-            assert list(api.converse_stream("anything", conv_id)) == []
-            assert api.get_current_state(conv_id) == "billing"
-            assert instance.last_transition_decision is None
-            assert instance.last_response_generation is None
-
     @staticmethod
     def _arm_failing_arrival(api, instance) -> None:
         """An arrival that fails: it raises in Pass 1, which sits outside the restore
@@ -634,15 +557,6 @@ class TestIntrospectionRecordsBelongToTheTurn:
             self._arm_failing_arrival(api, instance)
             with pytest.raises(Exception, match="arrival boom"):
                 asyncio.run(api.aconverse("anything", conv_id))
-            self._assert_the_earlier_records_stand(instance, decision, reply)
-
-    def test_a_pass_one_failure_keeps_both_records_stream(self):
-        with self._api_in_the_silent_state() as (api, conv_id, instance):
-            decision = instance.last_transition_decision
-            reply = instance.last_response_generation
-            self._arm_failing_arrival(api, instance)
-            with pytest.raises(Exception, match="arrival boom"):
-                list(api.converse_stream("anything", conv_id))
             self._assert_the_earlier_records_stand(instance, decision, reply)
 
     def test_a_pass_one_failure_keeps_the_committed_pass_one_data(self):

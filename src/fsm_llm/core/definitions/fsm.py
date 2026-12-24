@@ -388,8 +388,7 @@ class FSMContext(BaseModel):
     Prompt reach: non-hidden buffer data sits under ``data`` (``data`` wins
     on collision) in ``get_merged_data()``, which feeds the transition
     evaluator's working context and the Pass-2 ``<current_context>`` block at
-    all three sites (``_execute_response_generation_pass``,
-    ``_stream_response_generation_pass``, ``generate_initial_response``),
+    both sites (``_execute_response_generation_pass``, ``agenerate_initial_response``),
     scoped by ``read_keys``. ``get_user_visible_data()`` (the same merge
     without internal keys) feeds the Pass-1 per-field extraction prompt (a
     field whose ``context_keys`` is left at its default) and both classifier

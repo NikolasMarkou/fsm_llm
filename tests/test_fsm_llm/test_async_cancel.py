@@ -21,7 +21,6 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import (
     ConversationBusyError,
-    FSMError,
     ResponseGenerationResponse,
     RunBudgetExceededError,
 )
@@ -38,16 +37,13 @@ from tests.test_fsm_llm.test_async_engine import (
     _VOLATILE,
     _Gated,
     _run_api,
-    _stream_api,
-    _Streaming,
 )
 
 _BOUND = 10  # seconds: a wait that would hang fails instead
 
 
-class _Parking(_Streaming):
-    """The ``at``-th model await after ``park`` (counted from 1; a stream chunk counts) sets
-    ``entered``, runs ``dirty`` (the commits of a handler) and waits until it is cancelled."""
+class _Parking(_Gated):
+    """The ``at``-th model await after ``park`` (counted from 1) sets ``entered``, runs ``dirty`` (the commits of a handler) and waits until it is cancelled."""
 
     calls = 0
     park_at = 0
@@ -199,12 +195,8 @@ class TestASyncOnlyInterface:
 
 
 # ----------------------------------------------------------------------------------------------
-# Step 4.2: streams and the run loop
+# The run loop
 # ----------------------------------------------------------------------------------------------
-
-
-async def _next(stream) -> str:
-    return await stream.__anext__()
 
 
 class TestTheWaitForm:
@@ -273,75 +265,6 @@ class TestTheWaitForm:
 
 
 class TestKnownLimits:
-    async def test_a_consumer_cancelled_in_its_own_await_abandons_the_stream(self):
-        """A cancel in the CONSUMER's code (the loop body, here its own await) never reaches
-        the stream: that is abandonment, not rollback. The partial reply stays and the
-        conversation stays claimed while the stream object lives, until ``aclose`` frees it.
-        Kills (documented rule): none; fails when the rule changes, as a fix would."""
-        api, _ = _stream_api()
-        cid, _ = await api.astart_conversation()
-        stream = api.aconverse_stream("hi", cid)
-        got, parked = [], asyncio.Event()
-
-        async def consumer() -> None:
-            async for chunk in stream:
-                got.append(chunk)
-                parked.set()
-                await asyncio.Event().wait()  # the consumer's own await (a socket send)
-
-        task = asyncio.create_task(consumer())
-        await asyncio.wait_for(parked.wait(), _BOUND)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        assert got == ["a"]
-        assert not _gate_is_free(api, cid)
-        with pytest.raises(FSMError, match="already being processed"):
-            await api.aconverse("again", cid)
-        await stream.aclose()  # the abandonment ends here: the partial reply is kept
-        assert api.get_conversation_history(cid)[-2:] == [
-            {"user": "hi"},
-            {"system": "a"},
-        ]
-        assert _gate_is_free(api, cid)
-        assert await api.aconverse("again", cid) == "abc"
-
-    async def test_the_task_that_ran_a_streams_first_step_owns_the_conversation_between_chunks(
-        self,
-    ):
-        """The claim is bound in the Context of the task that ran the stream's FIRST step. After
-        a hand-off to another task to drain, a sibling is refused, and the first task still
-        reads the conversation mid-turn (it could end it as well). Kills (documented rule):
-        none."""
-        api, _ = _stream_api()
-        cid, _ = await api.astart_conversation()
-        read_now = asyncio.Event()
-
-        async def sibling() -> dict:  # created BEFORE the claim: it holds no ticket
-            await read_now.wait()
-            return api.get_data(cid)
-
-        sibling_task = asyncio.create_task(sibling())
-        stream = api.aconverse_stream("hi", cid)
-        assert await stream.__anext__() == "a"  # the claim is bound in THIS task
-        parked, go_on, got = asyncio.Event(), asyncio.Event(), []
-
-        async def drain() -> None:
-            async for chunk in stream:
-                got.append(chunk)
-                parked.set()
-                await go_on.wait()
-
-        drainer = asyncio.create_task(drain())
-        await asyncio.wait_for(parked.wait(), _BOUND)
-        read_now.set()
-        with pytest.raises(ConversationBusyError):
-            await sibling_task
-        assert api.get_data(cid) is not None  # the first task passes the gate mid-turn
-        go_on.set()
-        await asyncio.wait_for(drainer, _BOUND)
-        assert got == ["b", "c"] and _gate_is_free(api, cid)
-
     async def test_a_second_run_loop_on_a_busy_conversation_fails_with_the_gate_refusal(
         self,
     ):

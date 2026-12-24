@@ -12,10 +12,9 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from typing import NoReturn
 
-from fsm_llm.constants import USAGE_KIND_STREAM
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     CompletionRequest,
@@ -50,8 +49,7 @@ class _AsyncMirror(LLMInterface):
 
     Each ``a<name>`` calls ``self.<name>`` inline, with no ``to_thread``: the same
     result, records, meter counts and errors, and a subclass override of the sync
-    method is honoured. ``agenerate_response_stream`` is lazy like the sync
-    generator, which is released (and so closed) when the consumer stops early.
+    method is honoured.
     """
 
     async def acomplete(self, request: CompletionRequest) -> CompletionResponse:
@@ -61,12 +59,6 @@ class _AsyncMirror(LLMInterface):
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
         return self.generate_response(request)
-
-    async def agenerate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> AsyncGenerator[str, None]:
-        for chunk in self.generate_response_stream(request):
-            yield chunk
 
     async def aextract_field(
         self, request: FieldExtractionRequest
@@ -284,8 +276,6 @@ class ScriptedLLM(_Metered, _AsyncMirror):
         - ``responses``: ``{state_id: reply_text}`` for ``generate_response``,
           the state read with ``state_in_prompt``; ``default_response`` is the
           reply for any other state (``None``: such a call is unscripted).
-        - ``stream_chunks``: what ``generate_response_stream`` yields; empty
-          (the default) streams the one scripted reply as a single chunk.
         - ``model``: ``None`` by default. A classification entry that names a
           different ``model`` makes the engine build a real interface, so
           leave it ``None`` unless a test needs the attribute.
@@ -310,7 +300,6 @@ class ScriptedLLM(_Metered, _AsyncMirror):
         extraction_data: dict[str, object] | None = None,
         responses: dict[str, str] | None = None,
         default_response: str | None = None,
-        stream_chunks: Iterable[str] = (),
         model: str | None = None,
     ) -> None:
         if isinstance(replies, str):
@@ -324,7 +313,6 @@ class ScriptedLLM(_Metered, _AsyncMirror):
         )
         self.responses: dict[str, str] = dict(responses or {})
         self.default_response = default_response
-        self.stream_chunks: tuple[str, ...] = tuple(stream_chunks)
         self.model = model
         self.requests: list[CompletionRequest] = []
         self.call_history: list[tuple[str, object]] = []
@@ -447,24 +435,6 @@ class ScriptedLLM(_Metered, _AsyncMirror):
         response = ResponseGenerationResponse(message=text, reasoning="scripted reply")
         _meter_of(self).record(_KIND_GENERATE, response)
         return response
-
-    def generate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> Iterator[str]:
-        self.call_history.append(("generate_response_stream", request))
-        chunks = self.stream_chunks
-        if not chunks:
-            text = self._scripted_text(request)
-            if text is None:
-                self._unscripted(
-                    USAGE_KIND_STREAM,
-                    "generate_response_stream",
-                    request,
-                    self._no_reply_why(request),
-                )
-            chunks = (text,)
-        _meter_of(self).record(USAGE_KIND_STREAM, None)
-        yield from chunks
 
 
 def hash_embed(dim: int = 8) -> Callable[[str], list[float]]:

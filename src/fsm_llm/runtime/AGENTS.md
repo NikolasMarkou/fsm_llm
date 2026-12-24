@@ -18,7 +18,7 @@ Purpose: The event log every `API` writes: one append-only run of lines per conv
 | `log.py` | `EventLog`: the choice of store (a root or memory), the envelope, the checkpoint rule, the writer table with `max_open_writers` eviction, reads and queries, blobs, `lane_call`, `lane_after`, `open_existing`, `release`, `drop`, `close`, `prune`; `warn_on_failure` |
 | `tool_events.py` | `ToolEventsMixin` of `EventLog`: `tool_begin`, `tool_end`, `approval_request` |
 | `scope.py` | `TurnScope` in a `ContextVar`, `bind`, `activate`, `emit`, `log_request`, `alog_request`, the request observer and the tool observer of a scope |
-| `calls.py` | `allm_call`, `LlmCall`: the recorder of one engine model call and of a stream's joined reply |
+| `calls.py` | `allm_call`, `LlmCall`: the recorder of one engine model call |
 | `events.py` | `EventType`, `TurnOutcome`, the error classes, `encode_event`, `decode_event`, `canonical_json`, `to_jsonable`, `check_depth` |
 | `constants.py` | The caps (`MAX_EVENT_BYTES`, `MAX_BLOB_BYTES`, `MAX_PAYLOAD_DEPTH`, `MAX_INLINE_BYTES`), directory names, the conversation id rule, `LANE_COUNT`, `LANE_WAIT_SECONDS`, `DEFAULT_MAX_OPEN_WRITERS` |
 | `blobs.py` | `BlobStore`: write-if-absent files named by sha256 (temp file, fsync, `os.replace`), re-hashed on every read |
@@ -72,7 +72,7 @@ Lanes (async mode):
 - A boundary write is one whole job on the lane thread of the ROOT conversation id, FIFO per tree; with `aio.SYNC` set it runs inline. Never queue appends as data, split a blob and its line across threads, use the default executor or a process-global pool, or make `Lanes` global. A new async write path goes through `EventLog.lane_call` or `lane_after`.
 - A cancelled await returns at once and its job still runs. The `provider/error` of the cancelled request is queued on the same lane behind it: never shield or await in that arm, and never narrow it to `Exception`.
 - A body that reads live objects (the request, the state) is built on the loop before the job exists.
-- A deferred write (`lane_after(..., ordered=True)`: the joined reply of a stream, `stack/push`) makes every later `append` of the tree wait for it, bounded by `LANE_WAIT_SECONDS`; past the bound the append is refused, never made out of order. A lane thread never waits for a lane: `settle` returns `False` at once there.
+- A deferred write (`lane_after(..., ordered=True)`: `stack/push`, the `turn/end` of a closed turn) makes every later `append` of the tree wait for it, bounded by `LANE_WAIT_SECONDS`; past the bound the append is refused, never made out of order. A lane thread never waits for a lane: `settle` returns `False` at once there.
 
 Privacy and redaction:
 - Levels: `values` (the default) stores prompts, replies, user messages and states as blobs; `shape` stores no blob and no `*_ref`, marks every event `lvl`, and can never be folded, forked or resumed (`LogPrivacyError`).
@@ -83,7 +83,7 @@ Privacy and redaction:
 - The hook runs inside the log (`put_json` and the inline arguments of a tool call), after the built-in filters, on a deep copy, and in async mode on a lane thread. It must be pure and deterministic. Any failure is `EventPayloadError` and the checkpoint it guards fails.
 
 Scope:
-- The scope is a `ContextVar`, never process-global. A worker thread sees it only when started with a copied Context. Never hold the binding across a `yield` (`aio.asteps`, `LlmCall.astream`).
+- The scope is a `ContextVar`, never process-global. A worker thread sees it only when started with a copied Context. Never hold the binding across a `yield`.
 - An interface with a request observer is logged by the scope's observer; any other interface is logged by `allm_call`, which switches the inner observer off so a wrapped `LiteLLMInterface` is not logged twice.
 - `purpose` and `role` on an event are labels resolved on the caller's side. Nothing decides on them.
 

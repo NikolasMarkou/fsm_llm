@@ -231,8 +231,7 @@ class TestTheScopeAndTheTable:
         assert resolve_purpose("a call type nobody listed") is Purpose.COMPLETE
         assert purpose_of("") is Purpose.COMPLETE
 
-    def test_the_table_covers_every_usage_call_type(self) -> None:
-        assert "response_stream" in CALL_PROFILES
+    def test_the_table_names_purposes_only(self) -> None:
         assert {p.purpose for p in CALL_PROFILES.values()} <= set(Purpose)
 
     def test_embedding_has_no_purpose(self) -> None:

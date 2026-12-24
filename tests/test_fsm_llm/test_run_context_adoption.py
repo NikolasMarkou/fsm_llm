@@ -458,14 +458,7 @@ class TestReasoningReactUnderContext:
 
 import ast
 
-_RUN_LOOPS = frozenset(
-    {
-        "run_until_terminal",
-        "arun_until_terminal",
-        "run_until_terminal_stream",
-        "arun_until_terminal_stream",
-    }
-)
+_RUN_LOOPS = frozenset({"run_until_terminal", "arun_until_terminal"})
 _SWEPT = ("agents", "reasoning")
 #: a call site that may run a loop with no hook, as ``"<path under fsm_llm>:<line>": reason``;
 #: empty on purpose: a runner that skips the hook is silently outside the cancel and the ledger
@@ -529,7 +522,7 @@ class TestEveryRunLoopPassesTheHook:
             "    api.run_until_terminal(c, max_steps=1)\n"  # line 2: direct, unhooked
             "    api.arun_until_terminal(c, before_step=hook)\n"  # 3: direct, hooked
             "    acall(api, 'run_until_terminal', c)\n"  # 4: string-named, unhooked
-            "    acall(api, 'run_until_terminal_stream', c, before_step=hook)\n"  # 5
+            "    acall(api, 'arun_until_terminal', c, before_step=hook)\n"  # 5
             "    other(api, 'run_until_terminal_x', c)\n"  # 6: not a loop
             "    api.run_until_terminal(c, before_step=None)\n"  # 7: a literal None is no hook
         )
@@ -811,24 +804,16 @@ def _ctx_api(
 
 
 def _run_loop(api: Any, cid: str, how: str, **kw: Any) -> Any:
-    """One bounded run through the sync name, the async twin, or either stream; chunks or results."""
+    """One bounded run through the sync name or the async twin."""
     import asyncio
 
     kw.setdefault("max_steps", 10)
     if how == "run":
         return api.run_until_terminal(cid, **kw)
-    if how == "arun":
-        return asyncio.run(api.arun_until_terminal(cid, **kw))
-    if how == "stream":
-        return list(api.run_until_terminal_stream(cid, **kw))
-
-    async def collect() -> list[str]:
-        return [c async for c in api.arun_until_terminal_stream(cid, **kw)]
-
-    return asyncio.run(collect())
+    return asyncio.run(api.arun_until_terminal(cid, **kw))
 
 
-_LOOPS = ("run", "arun", "stream", "astream")
+_LOOPS = ("run", "arun")
 
 
 @pytest.mark.usefixtures("no_model")
@@ -904,8 +889,7 @@ class TestApiTakesAContext:
 
 @pytest.mark.usefixtures("no_model")
 class TestApiRunLoopsComposeTheContextHook:
-    """``run_until_terminal``, ``arun_until_terminal`` and both streams run ONE fresh context hook
-    per call, before the caller's own ``before_step``, at each step and not at the ended-frame
+    """``run_until_terminal`` and ``arun_until_terminal`` run ONE fresh context hook per call, before the caller's own ``before_step``, at each step and not at the ended-frame
     offer; the ledger counts the steps and a set token stops the run before the step."""
 
     @pytest.mark.parametrize("how", _LOOPS)

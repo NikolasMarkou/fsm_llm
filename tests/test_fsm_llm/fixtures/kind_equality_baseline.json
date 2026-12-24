@@ -523,38 +523,7 @@
    "greet",
    "choose",
    "confirm"
-  ],
-  "stream": {
-   "requests": [
-    {
-     "bytes": 1866,
-     "method": "generate_response",
-     "sha256": "7b41cc065c8c31f39452afd392703ba02ed168b433cf441fd7ec0cd233e32945"
-    },
-    {
-     "bytes": 747,
-     "method": "extract_field",
-     "sha256": "0d5c0094c14c903a5121b17512190d8576afe5bd740576c38672c0825599ca9f"
-    },
-    {
-     "bytes": 847,
-     "method": "extract_field",
-     "sha256": "27e29cebf8641b3dba9d29c169c54dec1e43c19bda24e825d8c03f7cea89fd77"
-    },
-    {
-     "bytes": 2654,
-     "method": "complete",
-     "sha256": "3f112d785cb5546d661af8e75246cf1ff53e16872150faa696f7fe2e7ef01d7a"
-    },
-    {
-     "bytes": 2343,
-     "method": "generate_response_stream",
-     "sha256": "4f5d424b50b83f450b61a8c9d2632d602588729dd3f1077049abebccf0a67b40"
-    }
-   ],
-   "state": "choose",
-   "text": "Hello"
-  }
+  ]
  }
 },
 "schema": {"fsm_schema_properties":["description","handler_only_keys","initial_state","name","persona","roles","states","version"],"state_fields":["call","clear","context_scope","conversation","description","id","llm","origin","parallel","result","role","set","transition_classification","transitions","wait"],"state_schema_properties":["call","clear","context_scope","conversation","description","id","llm","origin","parallel","result","role","set","transition_classification","transitions","wait"]}

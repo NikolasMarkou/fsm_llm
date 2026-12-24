@@ -24,7 +24,7 @@ def record_cut_off(
     (a field, or an llm state's result key) once. The record is a new dict each call, so
     a snapshot a caller holds never changes. The key is internal (never in a prompt or
     ``API.get_data``) and the turn bodies remove it before they start, so it describes
-    the current turn only. A streamed reply is never flagged.
+    the current turn only.
     """
     # ONE cut-off key, set from the `truncated` flag of the LLM layer: do NOT re-derive the cut from text in an agent or add a second key per kind of reply.
     data = instance.context.data

@@ -28,8 +28,8 @@ class ConversationBusyError(FSMError):
 
 
 class RunBudgetExceededError(FSMError):
-    """A bounded run (``API.run_until_terminal`` or its stream form) spent a
-    budget before the conversation ended.
+    """A bounded run (``API.run_until_terminal``) spent a budget before the conversation
+    ended.
 
     Raised before the step that would exceed the budget, so every step already run is
     kept and the conversation stays usable. A state that stays BLOCKED on every step ends

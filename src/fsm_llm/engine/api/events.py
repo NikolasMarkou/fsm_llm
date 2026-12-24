@@ -1,4 +1,4 @@
-"""The event log of ``API``: setup, the turn scope, the stream scope, the start record, the
+"""The event log of ``API``: setup, the turn scope, the start record, the
 stack and restore records, the release of a finished conversation and the close.
 
 Module-level functions taking the API, never a mixin called through ``self``: a
@@ -17,12 +17,12 @@ import contextvars
 import copy
 import os
 import uuid
-from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import partial
 from typing import Any
 
-from fsm_llm.aio import SYNC, asteps
+from fsm_llm.aio import SYNC
 from fsm_llm.core.codes import MessageSource
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.engine.events import (
@@ -82,18 +82,6 @@ def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManage
     own lookup raises the public error."""
     scope = _scope_of(api, conversation_id)
     return nullcontext() if scope is None else activate(scope)
-
-
-def event_stream(
-    api: _ApiSurface, conversation_id: str, stream: AsyncGenerator[str, None]
-) -> AsyncGenerator[str, None]:
-    """Return ``aio.asteps`` over *stream* (*stream* itself for an id with no stack): the
-    scope is bound only while the stream runs a step, so a consumer on another thread or
-    task never resets a token it did not set."""
-    scope = _scope_of(api, conversation_id)
-    if scope is None:
-        return stream
-    return asteps(lambda: activate(scope), stream)
 
 
 def child_event_scope(

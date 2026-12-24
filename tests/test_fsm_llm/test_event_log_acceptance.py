@@ -16,7 +16,7 @@ from fsm_llm.core.definitions import FSMError
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.observer import OBSERVED_CALL_KEYS
 from fsm_llm.runtime import EventLog, canonical_json
-from tests.test_fsm_llm.event_log_support import _chunk, _reply, tree_bytes
+from tests.test_fsm_llm.event_log_support import _reply, tree_bytes
 from tests.test_fsm_llm.test_event_log_producers import (
     _CHILD,
     _FSM,
@@ -77,15 +77,11 @@ class _Provider:
         if text == self.fail_on:
             self.fail_on = None
             raise RuntimeError("provider down")
-        return (
-            iter([_chunk(text[:2]), _chunk(text[2:])])
-            if kwargs.get("stream")
-            else _reply(text)
-        )
+        return _reply(text)
 
 
 def _scenario(log: EventLog | None) -> SimpleNamespace:
-    """Start, a tie, a push and pop, a stream, a transcript write, a failed advance and its retry."""
+    """Start, a tie, a push and pop, a turn, a transcript write, a failed advance and its retry."""
     provider = _Provider(fail_on="all done")
     llm = LiteLLMInterface(
         model="gpt-4o", api_key=_KEY, api_base=_BASE, extra_headers=_HEADERS
@@ -106,7 +102,7 @@ def _scenario(log: EventLog | None) -> SimpleNamespace:
         api.push_fsm(cid, copy.deepcopy(_CHILD))
         replies.append(api.converse("hello child", cid))
         api.pop_fsm(cid)
-        replies.append("".join(api.converse_stream("go", cid)))
+        replies.append(api.converse("go", cid))
         api.update_context(
             cid,
             {
@@ -146,7 +142,6 @@ class TestTheLogTest:
         assert requests[0]["seq"] < first_turn and requests[0]["frame"] == 0
         assert {e["call_type"] for e in requests} == _PROVIDER_KINDS
         assert {e["frame"] for e in requests} == {0, 1}  # a pushed child's calls too
-        assert any(e["stream"] for e in requests)
         for event, kwargs in zip(requests, sent, strict=True):
             expected = canonical_json(
                 {k: kwargs[k] for k in OBSERVED_CALL_KEYS if k in kwargs}
@@ -154,7 +149,7 @@ class TestTheLogTest:
             assert log.get_blob(event["prompt_ref"]) == expected
             assert canonical_json(log.get_json(event["prompt_ref"])) == expected
             assert (event["source"], event["model"]) == ("provider", "gpt-4o")
-            assert event["stream"] is bool(kwargs.get("stream"))
+            assert "stream" not in event
 
     def test_the_failed_call_is_an_error_event_and_its_retry_a_new_request(
         self, log: EventLog, tmp_path: Path

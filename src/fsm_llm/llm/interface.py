@@ -8,11 +8,10 @@ from __future__ import annotations
 import abc
 import json
 import os
-from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
-from contextlib import aclosing
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from fsm_llm.aio import aiterate, aoffload
+from fsm_llm.aio import aoffload
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -249,9 +248,8 @@ class LLMInterface(abc.ABC):
     primitive. Transitions are decided by rules, never by a method here.
 
     The async twins (``acomplete``, ``agenerate_response``,
-    ``agenerate_response_stream``, ``aextract_field``, ``aextract_bulk_data``) are not
-    abstract: the default of each runs the sync method on a worker thread (inline in
-    sync mode, inside ``run_sync`` or ``iterate_sync``).
+    ``aextract_field``, ``aextract_bulk_data``) are not abstract: the default of each runs
+    the sync method on a worker thread (inline in sync mode, inside ``run_sync``).
 
     - A cancelled await returns at once but does NOT stop that thread, so a late
       result can land after the caller gave up.
@@ -274,17 +272,6 @@ class LLMInterface(abc.ABC):
         request and must be honoured. Raises ``LLMResponseError`` on failure.
         """
         pass
-
-    def generate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> Iterator[str]:
-        """Yield the Pass 2 reply as text chunks.
-
-        The default calls ``generate_response`` and yields the whole message as
-        one chunk.
-        """
-        response = self.generate_response(request)
-        yield response.message
 
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
         """Extract one named field from user input.
@@ -339,20 +326,6 @@ class LLMInterface(abc.ABC):
     ) -> ResponseGenerationResponse:
         """The async twin of ``generate_response``: the default runs it on a worker thread."""
         return await aoffload(self.generate_response, request)
-
-    async def agenerate_response_stream(
-        self, request: ResponseGenerationRequest
-    ) -> AsyncGenerator[str, None]:
-        """The async twin of ``generate_response_stream``.
-
-        The default steps the sync generator one ``next`` per worker-thread call and
-        closes it when the stream ends, fails or the consumer stops early (then once
-        the step in flight ends).
-        """
-        chunks = await aoffload(self.generate_response_stream, request)
-        async with aclosing(aiterate(chunks)) as steps:
-            async for chunk in steps:
-                yield chunk
 
     async def aextract_field(
         self, request: FieldExtractionRequest

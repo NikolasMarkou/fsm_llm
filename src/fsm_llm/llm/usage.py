@@ -13,9 +13,6 @@ import threading
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
-from fsm_llm.constants import (
-    USAGE_KIND_STREAM,
-)
 from fsm_llm.core.definitions import LLMCallCounts, LLMUsage
 
 from .call_types import profile_of
@@ -41,8 +38,8 @@ def _token_count(value: Any) -> int:
 def usage_counts(response: Any) -> tuple[int, int, int] | None:
     """(prompt, completion, total) tokens of a provider reply; ``None`` if absent.
 
-    Read defensively: ``usage`` may be a dict or an object, may be missing
-    (streamed replies carry none), and its fields may be missing or not ints.
+    Read defensively: ``usage`` may be a dict or an object, may be missing,
+    and its fields may be missing or not ints.
     A missing ``total_tokens`` is the sum of the other two.
     """
     usage = _reply_field(response, "usage")
@@ -62,10 +59,8 @@ class UsageRecord(NamedTuple):
     counts: tuple[int, int, int] | None = None
 
 
-def usage_kind(call_type: str, stream: bool) -> str:
-    """The usage kind of a call: ``stream`` when streamed, else by call type, else ``complete``."""
-    if stream:
-        return USAGE_KIND_STREAM
+def usage_kind(call_type: str) -> str:
+    """The usage kind of a call: by call type, else ``complete``."""
     return profile_of(call_type).usage_kind
 
 
@@ -142,10 +137,10 @@ def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
 class _UsageMeter:
     """The provider-call ledger of one interface instance: counters by kind.
 
-    ``record`` counts one answered call (a streamed call passes ``None`` and counts as
-    usage-missing) and ``record_error`` one call that raised. ``snapshot`` is a frozen
-    ``LLMUsage`` of the calls since the last reset; ``reset=True`` clears them in the
-    same critical section, so no call is lost between the read and the reset.
+    ``record`` counts one answered call and ``record_error`` one call that raised.
+    ``snapshot`` is a frozen ``LLMUsage`` of the calls since the last reset; ``reset=True``
+    clears them in the same critical section, so no call is lost between the read and the
+    reset.
     Every method holds one lock, never across a provider call.
     """
 

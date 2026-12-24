@@ -1,27 +1,21 @@
 """The engine-call recorder: ``allm_call`` and ``LlmCall``.
 
 ``async with allm_call(llm, "completion", request) as call: ...; await call.aresponse(reply)``.
-A stream reads its chunks through ``call.astream(chunks)`` and calls
-``call.stream_done(joined_text)`` in its ``finally``.
 
-An observed interface (``is_observed``) is logged by the request observer of the scope; the
-call only adds the joined reply of a stream and a mid-stream error. Any other interface is
-logged here: ``llm/request`` BEFORE the call, ``llm/response`` after, ``provider/error``
-when an ``Exception`` escapes or the call is cancelled. A stream that raised writes no
-``llm/response``. One cut by an interrupt or a cancel is no provider outage: its
-``stream_done`` writes ``llm/response`` with ``abandoned`` and no ``provider/error`` follows.
+An observed interface (``is_observed``) is logged by the request observer of the scope and
+the call adds nothing. Any other interface is logged here: ``llm/request`` BEFORE the call,
+``llm/response`` after, ``provider/error`` when an ``Exception`` escapes or the call is
+cancelled.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextvars
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from typing import Any
 
-from fsm_llm.aio import SYNC
 from fsm_llm.llm.interface import interface_model
 from fsm_llm.llm.observer import install_observer, is_observed, reset_observer
 from fsm_llm.llm.purpose import resolve_purpose
@@ -29,7 +23,6 @@ from fsm_llm.runtime.events import EventType
 from fsm_llm.runtime.scope import (
     SCOPE,
     SOURCE_ENGINE,
-    SOURCE_PROVIDER,
     TurnScope,
     alog_request,
     error_fields,
@@ -46,15 +39,10 @@ class LlmCall:
     __slots__ = (
         "_call_type",
         "_done",
-        "_errored",
-        "_exhausted",
-        "_logs_reply",
         "_purpose",
         "_replying",
         "_request_seq",
         "_scope",
-        "_source",
-        "_stream",
         "_tools_sent",
     )
 
@@ -63,10 +51,7 @@ class LlmCall:
         scope: TurnScope | None,
         request_seq: int | None,
         call_type: str,
-        source: str,
         *,
-        logs_reply: bool,
-        stream: bool = False,
         purpose: str = "",
         tools_sent: bool = False,
     ) -> None:
@@ -75,22 +60,12 @@ class LlmCall:
         self._scope = scope
         self._request_seq = request_seq
         self._call_type = call_type
-        self._source = source
-        self._logs_reply = logs_reply
-        self._stream = stream
         self._done = False
-        self._exhausted = False
-        self._errored = False
         self._replying = False  # an ``aresponse`` job is queued or running
 
-    def _link(self) -> int | None:
-        if self._request_seq is not None or self._scope is None:
-            return self._request_seq
-        return self._scope.observer.last_request_seq
-
     def response(self, reply: Any) -> None:
-        """Record the reply of a non-streamed call (once; a no-op when the observer did)."""
-        if self._scope is None or not self._logs_reply or self._done:
+        """Record the reply (once; a no-op for a call this recorder does not log)."""
+        if self._scope is None or self._done:
             return
         self._done = True
         self._scope.settled(self._request_seq)
@@ -98,7 +73,7 @@ class LlmCall:
             self._scope,
             EventType.LLM_RESPONSE,
             request_seq=self._request_seq,
-            source=self._source,
+            source=SOURCE_ENGINE,
             call_type=self._call_type,
             purpose=self._purpose,
             **response_fields(self._scope.log, reply, wrap=type(reply).__name__),
@@ -106,7 +81,7 @@ class LlmCall:
 
     async def aresponse(self, reply: Any) -> None:
         """The async twin of ``response``: the reply blob and line are ONE lane job."""
-        if self._scope is None or not self._logs_reply or self._done:
+        if self._scope is None or self._done:
             return
         self._scope.settled(self._request_seq)
         self._replying = (
@@ -114,74 +89,6 @@ class LlmCall:
         )
         await self._scope.log.lane_call(self._scope.root_id, self.response, reply)
         self._replying = False
-
-    def astream(self, chunks: AsyncGenerator[str, None]) -> AsyncGenerator[str, None]:
-        """Yield the chunks of *chunks* and remember how the stream ended.
-
-        An engine-logged call switches the inner request observer off only WHILE each chunk
-        is being produced, never across a ``yield``.
-        """
-        if self._scope is None:
-            return chunks
-        return self._aproduce(chunks)
-
-    async def _aproduce(
-        self, chunks: AsyncGenerator[str, None]
-    ) -> AsyncGenerator[str, None]:
-        suppress = self._source == SOURCE_ENGINE
-        try:
-            while True:
-                token = install_observer(None) if suppress else None
-                try:
-                    chunk = await chunks.__anext__()
-                except StopAsyncIteration:
-                    self._exhausted = True
-                    return
-                except Exception:
-                    self._errored = True
-                    raise
-                finally:
-                    if token is not None:
-                        reset_observer(token)
-                yield chunk
-        finally:
-            await chunks.aclose()
-
-    # In async mode the blob and the `llm/response` line are one lane job, queued and never awaited, with every flag read here on the loop; never skip or split it.
-    def stream_done(self, text: str, *, abandoned: bool | None = None) -> None:
-        """Record the joined reply of a streamed call (once), and whether the reader gave up.
-
-        *abandoned* ``None`` is read from ``astream``: abandoned unless the chunks ran out. A
-        stream that raised writes nothing here: its ``provider/error`` is the outcome.
-        """
-        scope = self._scope
-        if scope is None or self._done or self._errored:
-            return
-        self._done = True
-        if abandoned is None:
-            abandoned = not self._exhausted
-        body = {"source": self._source, "response_type": "stream", "text": text}
-        line = {
-            "request_seq": self._link(),
-            "source": self._source,
-            "call_type": self._call_type,
-            "purpose": self._purpose,
-            "stream": True,
-            "abandoned": bool(abandoned),
-        }
-
-        def write() -> None:
-            fields = response_fields(scope.log, body, wrap=None)
-            write_quietly(scope, EventType.LLM_RESPONSE, **line, **fields)
-
-        if SYNC.get():
-            write()
-        else:
-            scope.log.lane_after(
-                scope.root_id,
-                partial(contextvars.copy_context().run, write),
-                ordered=True,
-            )
 
     def _failed(self, error: BaseException) -> None:
         if self._scope is None or self._done:
@@ -191,52 +98,30 @@ class LlmCall:
         write_quietly(
             self._scope,
             EventType.PROVIDER_ERROR,
-            request_seq=self._link(),
-            source=self._source,
+            request_seq=self._request_seq,
+            source=SOURCE_ENGINE,
             call_type=self._call_type,
             purpose=self._purpose,
             **error_fields(error, tools_sent=self._tools_sent),
-            **({"stream": True} if self._stream else {}),
         )
 
 
-_NO_CALL = LlmCall(None, None, "", "", logs_reply=False)
+_NO_CALL = LlmCall(None, None, "")
 
 
 @asynccontextmanager
 async def allm_call(
-    interface: Any, call_type: str, request: Any, *, stream: bool = False
+    interface: Any, call_type: str, request: Any
 ) -> AsyncIterator[LlmCall]:
     """Wrap one engine model call so the log holds its request and outcome. The request of an engine-logged call is ONE lane job (the
     body is built on the loop first; inline in sync mode); an observed interface logs through
     the request observer of the scope."""
     scope = SCOPE.get()
-    if scope is None:
+    if scope is None or is_observed(interface):
         yield _NO_CALL
         return
     purpose = resolve_purpose(call_type).value
     tools_sent = getattr(request, "tools", None) is not None
-    if is_observed(interface):
-        # an earlier call of this scope must not be the link of a stream that never sends
-        scope.observer.last_request_seq = None
-        observed = LlmCall(
-            scope,
-            None,
-            call_type,
-            SOURCE_PROVIDER,
-            logs_reply=False,
-            stream=stream,
-            purpose=purpose,
-            tools_sent=tools_sent,
-        )
-        try:
-            yield observed
-        except Exception as exc:
-            # `_send` logs the error of a non-streamed call; a stream fails while it is read.
-            if stream:
-                observed._failed(exc)
-            raise
-        return
     seq = await alog_request(
         scope,
         lambda: {
@@ -249,37 +134,21 @@ async def allm_call(
         call_type=call_type,
         purpose=purpose,
         model=interface_model(interface),
-        stream=bool(stream),
         **role_field(),
     )
-    with _recorded(scope, seq, call_type, purpose, tools_sent, stream) as call:
+    with _recorded(scope, seq, call_type, purpose, tools_sent) as call:
         yield call
 
 
 @contextmanager
 def _recorded(
-    scope: TurnScope,
-    seq: int,
-    call_type: str,
-    purpose: str,
-    tools_sent: bool,
-    stream: bool,
+    scope: TurnScope, seq: int, call_type: str, purpose: str, tools_sent: bool
 ) -> Iterator[LlmCall]:
     """Yield the ``LlmCall`` of an engine-logged request written as *seq*. A failure is written
     inline, except behind the reply job of a cancelled ``aresponse`` (on the tree's lane)."""
-    call = LlmCall(
-        scope,
-        seq,
-        call_type,
-        SOURCE_ENGINE,
-        logs_reply=True,
-        stream=bool(stream),
-        purpose=purpose,
-        tools_sent=tools_sent,
-    )
-    # An inner LiteLLMInterface (a wrapper) must not log the call a second time. A stream
-    # is read after this block yields, so `LlmCall.astream` switches the observer off per chunk.
-    token = None if stream else install_observer(None)
+    call = LlmCall(scope, seq, call_type, purpose=purpose, tools_sent=tools_sent)
+    # An inner LiteLLMInterface (a wrapper) must not log the call a second time.
+    token = install_observer(None)
     try:
         yield call
     except (Exception, asyncio.CancelledError) as exc:
@@ -290,5 +159,4 @@ def _recorded(
             call._failed(exc)
         raise
     finally:
-        if token is not None:
-            reset_observer(token)
+        reset_observer(token)

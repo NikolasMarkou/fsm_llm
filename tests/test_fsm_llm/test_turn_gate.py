@@ -248,8 +248,9 @@ class TestRelease:
 
 class TestAsyncGeneratorFinalizer:
     async def test_an_asyncgen_finalizer_releases_without_a_loop_error(self):
-        """A stream abandoned without ``aclose``: its ``finally`` runs in the finalizer task,
-        another Context. The release goes by ticket and a token reset would raise there."""
+        """An async generator abandoned without ``aclose``: its ``finally`` runs in the
+        finalizer task, another Context. The release goes by ticket and a token reset would
+        raise there."""
         gate = TurnGate()
         loop = asyncio.get_running_loop()
         errors: list[Any] = []

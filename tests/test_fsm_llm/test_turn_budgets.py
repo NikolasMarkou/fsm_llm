@@ -60,8 +60,6 @@ _KID: dict[str, Any] = {
 _TURNS: dict[str, Callable[[API, str], object]] = {
     "converse": lambda api, cid: api.converse("hi", cid),
     "advance": lambda api, cid: api.advance(cid),
-    "converse_stream": lambda api, cid: list(api.converse_stream("hi", cid)),
-    "advance_stream": lambda api, cid: list(api.advance_stream(cid)),
 }
 _ENTRY = pytest.mark.parametrize("entry", list(_TURNS))
 
@@ -94,7 +92,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
 
 
 def _llm() -> ScriptedLLM:
-    return ScriptedLLM(default_response="ok", stream_chunks=["o", "k"])
+    return ScriptedLLM(default_response="ok")
 
 
 def _api(definition: dict[str, Any] | None = None, **kw: Any) -> tuple[API, str]:
@@ -155,11 +153,11 @@ class TestOff:
 
 
 class TestCounting:
-    def test_the_four_entries_share_one_count(self) -> None:
-        api, cid = _api(max_steps=4)
+    def test_the_entries_share_one_count(self) -> None:
+        api, cid = _api(max_steps=2)
         for turn in _TURNS.values():
             turn(api, cid)
-        assert _taken(api, cid) == 4
+        assert _taken(api, cid) == 2
         for turn in _TURNS.values():
             with pytest.raises(Spent):
                 turn(api, cid)
@@ -170,15 +168,6 @@ class TestCounting:
         api.converse("one", cid)
         with pytest.raises(Spent):
             api.converse("two", cid)
-
-    def test_a_stream_counts_at_its_first_next_never_at_the_call(self) -> None:
-        """Mutant: the stream is not counted, or is counted when it is opened."""
-        api, cid = _api(max_steps=1)
-        stream = api.converse_stream("a", cid)
-        assert _taken(api, cid) == 0
-        api.converse("b", cid)
-        with pytest.raises(Spent):
-            list(stream)
 
     def test_a_rolled_back_turn_still_counts(self) -> None:
         """Mutant: the counter is refunded on rollback (kept in the snapshot)."""

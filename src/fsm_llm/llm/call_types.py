@@ -23,8 +23,7 @@ class CallProfile:
     """What one call type implies.
 
     Attributes:
-        usage_kind: the usage counter of the call (a streamed call is ``stream`` whatever
-            its type).
+        usage_kind: the usage counter of the call.
         purpose: the event-log label of the call when no purpose scope is set.
         json_reply: the reply is parsed as JSON, so the call runs at temperature 0 on Ollama.
         free_text: the reply stays free text even beside a ``response_format`` (Pass 2 with
@@ -63,7 +62,6 @@ CALL_PROFILES: Mapping[str, CallProfile] = MappingProxyType(
         "response_generation": CallProfile(
             usage_kind="generate", purpose=Purpose.REPLY, free_text=True
         ),
-        "response_stream": CallProfile(purpose=Purpose.REPLY),
         # the engine fallback logs the greeting under its own call type
         "greeting": CallProfile(usage_kind="generate", purpose=Purpose.REPLY),
         "completion": CallProfile(),

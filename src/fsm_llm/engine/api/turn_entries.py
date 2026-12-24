@@ -1,24 +1,21 @@
 """The turn entries of ``API`` (``TurnEntriesMixin``): ``start_conversation``, ``converse``,
-``advance`` and the two streams, their async twins, and the helpers every entry shares.
+``advance``, their async twins, and the helpers every entry shares.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncGenerator, Iterator
-from contextlib import aclosing
 from typing import Any
 
-from fsm_llm.aio import acall, acall_stream, iterate_sync, run_sync
+from fsm_llm.aio import acall, run_sync
 from fsm_llm.core.definitions import AdvanceResult
 from fsm_llm.logging import logger
 
 from .budget import budget_kwargs
-from .calls import Settled, settle, upkeep_before_turn
+from .calls import settle, upkeep_before_turn
 from .events import (
     arecord_started,
     event_scope,
-    event_stream,
     start_event_id,
     start_event_scope,
 )
@@ -45,7 +42,7 @@ def _with_greetings(
 
 
 # An Exception of the END settle never loses the committed turn; never catch a cancel here.
-async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
+async def _settle_after(api: _ApiSurface, conversation_id: str) -> list[str]:
     """The END settle of a turn entry, after the turn committed.
 
     Returns the greetings of the children pushed (empty when settle raised an ``Exception``,
@@ -61,71 +58,11 @@ async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
             "(run_lost) and retries the pop of a frame call that ended: "
             f"{type(error).__name__}: {error}"
         )
-        return Settled()
-
-
-def _open_stream(
-    api: _ApiSurface,
-    conversation_id: str,
-    doing: str,
-    do: str,
-    manager_name: str,
-    *args: Any,
-) -> AsyncGenerator[str, None]:
-    """The one stream entry of ``API``: the eager id check, then the lazy async generator.
-
-    The id is resolved NOW (``ValueError`` if unknown), so a stream never iterated holds
-    nothing.
-    """
-    with api_errors(f"Error {doing} message", f"Failed to {do} message"):
-        # _get_current_fsm_conversation_id already refreshed _last_accessed.
-        current_fsm_id = api._get_current_fsm_conversation_id(conversation_id)
-
-    # The conversation gate is taken lazily in the stream's first step (an abandoned stream leaks nothing); this stays a module-level generator, never a self-dispatched method.
-    async def _stream() -> AsyncGenerator[str, None]:
-        with api_errors(f"Error {doing} message", f"Failed to {do} message"):
-            sent = False
-            frame_id = current_fsm_id
-            # A pending request (an abandoned stream, a restore, a resume, a failed
-            # greeting) is applied BEFORE the frame is read, so the message goes to the
-            # child it pushes; its greetings come first.
-            started = await settle(api, conversation_id)
-            started = await upkeep_before_turn(api, conversation_id, started)
-            for greeting in started:
-                yield greeting
-                sent = True
-            if started.changed:
-                frame_id = api._get_current_fsm_conversation_id(conversation_id)
-            lead = "\n" if sent else ""
-            async with aclosing(
-                event_stream(
-                    api,
-                    conversation_id,
-                    acall_stream(api.fsm_manager, manager_name, frame_id, *args),
-                )
-            ) as chunks:
-                async for chunk in chunks:
-                    if not chunk:
-                        # an empty delta carries no text: it spends neither the lead
-                        # newline nor `sent` (a later settle greeting would get a
-                        # newline with nothing before it)
-                        yield chunk
-                        continue
-                    yield lead + chunk
-                    lead = ""
-                    sent = True
-            # Only at the NORMAL end (never in the `finally`: an abandoned or cancelled
-            # stream defers to the next entry's settle). A pushed child's greeting is one
-            # more chunk. See the settle comment in `calls.py`.
-            for greeting in await _settle_after(api, conversation_id):
-                yield f"\n{greeting}" if sent else greeting
-                sent = True
-
-    return _stream()
+        return []
 
 
 class TurnEntriesMixin(_ApiSurface):
-    """The turn entries of ``API``: start a conversation and run one turn, sync, as a stream."""
+    """The turn entries of ``API``: start a conversation and run one turn."""
 
     def start_conversation(
         self,
@@ -272,70 +209,3 @@ class TurnEntriesMixin(_ApiSurface):
                 )
             waiting = None if result.ended else suspension_of(self, conversation_id)
             return result if waiting is None else _stamped(result, waiting)
-
-    def converse_stream(self, user_message: str, conversation_id: str) -> Iterator[str]:
-        """Process a message, streaming the reply.
-
-        Pass 1 (extraction and transitions) runs fully, then Pass 2 yields the
-        reply chunks as they arrive; nothing when the turn ended on a silent
-        state. The conversation id is resolved at CALL time (``ValueError`` if
-        unknown, and the idle timer is refreshed), so a stream that was created
-        and not yet iterated cannot skip validation or be reaped as stale.
-        """
-        return iterate_sync(
-            _open_stream(
-                self,
-                conversation_id,
-                "streaming",
-                "stream",
-                "process_message_stream",
-                user_message,
-            )
-        )
-
-    def aconverse_stream(
-        self, user_message: str, conversation_id: str
-    ) -> AsyncGenerator[str, None]:
-        """The async twin of ``converse_stream``: a plain function (the id is checked now)
-        that returns a lazy async generator; ``async for`` over it yields the same chunks."""
-        return _open_stream(
-            self,
-            conversation_id,
-            "streaming",
-            "stream",
-            "process_message_stream",
-            user_message,
-        )
-
-    def advance_stream(self, conversation_id: str) -> Iterator[str]:
-        """Run one step of the current state with no user message, streaming
-        the reply.
-
-        The stream form of ``advance``: the same turn, resolved on the top of
-        the FSM stack at CALL time (``ValueError`` for an unknown ID), run
-        lazily. A silent state yields no chunk. Read the outcome afterwards
-        with ``get_current_state`` and ``has_conversation_ended``. The
-        conversation is claimed at the first ``next()`` (``FSMError`` when it
-        has ended or a turn is already running) and released when the stream
-        finishes, fails or is closed; a stream closed early keeps the partial
-        reply in the history and keeps the step.
-        """
-        return iterate_sync(
-            _open_stream(
-                self,
-                conversation_id,
-                "streaming a step without a",
-                "stream a step without a",
-                "advance_stream",
-            )
-        )
-
-    def aadvance_stream(self, conversation_id: str) -> AsyncGenerator[str, None]:
-        """The async twin of ``advance_stream`` (see ``aconverse_stream``)."""
-        return _open_stream(
-            self,
-            conversation_id,
-            "streaming a step without a",
-            "stream a step without a",
-            "advance_stream",
-        )

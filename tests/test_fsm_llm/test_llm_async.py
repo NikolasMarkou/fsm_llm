@@ -29,7 +29,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LiteLLMEmbedder, LiteLLMInterface
 from fsm_llm.llm import observer as obs
 from fsm_llm.logging import logger
-from tests.test_fsm_llm.event_log_support import _chunk
 
 _PROVIDER = "fsm_llm.llm.providers.litellm"
 _PARAMS = {"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]}
@@ -135,17 +134,6 @@ def _warnings():
 
 class TestTheSendFamilyOnBothTransports:
     """``_send`` and ``_asend`` share one family: the same feeding on every outcome."""
-
-    async def test_a_streamed_request_is_a_call_with_usage_missing_on_both(
-        self,
-    ) -> None:
-        for transport in ("sync", "async"):
-            llm = _llm()
-            with _providers(lambda **_: iter(["a", "b"])):
-                await _send(llm, transport, {**_PARAMS, "stream": True})
-            usage = llm.usage()
-            assert (usage.calls, usage.usage_missing) == (1, 1)
-            assert set(usage.by_kind) == {"stream"}
 
     async def test_a_refusing_begin_send_stops_the_call_on_either_transport(
         self,
@@ -302,31 +290,6 @@ class TestEveryMethodGivesTheSameOnBothNames:
             assert (llm.usage().calls, llm.usage().errors) == (1, 1), method
 
 
-# --- the stream: lazy, equal on both names, closing it closes the provider stream ------
-
-
-_STREAM_REQUEST = _METHODS["generate_response"][0]
-_STREAMS: dict[str, tuple[Any, ...]] = {
-    "success": (_chunk("Hel"), _chunk("lo")),
-    "empty": (_chunk(""), _chunk(None)),
-    "failure_midway": (_chunk("Hel"), RuntimeError("boom")),
-}
-
-
-async def _stream(llm: LiteLLMInterface, transport: str) -> list[Any]:
-    """The chunks the stream gave, then the error it ended with (if any)."""
-    out: list[Any] = []
-    try:
-        if transport == "sync":
-            out.extend(llm.generate_response_stream(_STREAM_REQUEST()))
-        else:
-            async for chunk in llm.agenerate_response_stream(_STREAM_REQUEST()):
-                out.append(chunk)
-    except Exception as exc:
-        out.append((type(exc).__name__, str(exc)))
-    return out
-
-
 # --- the real library: litellm's own ``mock_response`` answers, no network, no patch -----
 
 
@@ -334,7 +297,6 @@ async def _stream(llm: LiteLLMInterface, transport: str) -> list[Any]:
 
 _TWINS = (
     "generate_response",
-    "generate_response_stream",
     "extract_field",
     "extract_bulk_data",
     "complete",
@@ -350,13 +312,12 @@ async def _a(self: Any, *args: Any, **kwargs: Any) -> None:
 # --- one body per method, one send family: read from the source, so a copy cannot hide ---
 
 _PROVIDERS_DIR = Path(__file__).resolve().parents[2] / "src/fsm_llm/llm/providers"
-# public sync name -> the providers file that holds it; each is only `return run_sync|iterate_sync(self.a<name>(...))`
+# public sync name -> the providers file that holds it; each is only `return run_sync(self.a<name>(...))`
 _WRAPPERS = {
     "generate_response": "litellm.py",
     "extract_field": "litellm.py",
     "extract_bulk_data": "litellm.py",
     "complete": "litellm.py",
-    "generate_response_stream": "litellm.py",
     "_make_llm_call": "call.py",
 }
 

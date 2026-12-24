@@ -109,7 +109,6 @@ class RequestMixin:
         call_type: str,
         *,
         response_format: dict[str, Any] | None = None,
-        stream: bool = False,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
         temperature: float | None = None,
@@ -118,8 +117,7 @@ class RequestMixin:
         """Build the ``litellm.completion(**call_params)`` kwargs of every request.
 
         This is the one request builder: do not split it per caller, do not change
-        ``max_retries`` to ``num_retries``, and ``stream=True`` only adds
-        ``"stream": True``. A user turn without text is filled by
+        ``max_retries`` to ``num_retries``. A user turn without text is filled by
         ``_fill_empty_user_turns``; the caller's list is not mutated.
 
         ``response_format`` is sent only when the model supports it (else a
@@ -147,8 +145,6 @@ class RequestMixin:
         call_params["max_tokens"] = (
             self.max_tokens if max_tokens is None else max_tokens
         )
-        if stream:
-            call_params["stream"] = True
         # The tool request rules live here, not in an agent: `tools` and `tool_choice` only with tools, never beside a `response_format`, `seed` only when set.
         # Both tool rules hold whatever `call_type` says: a tool turn never gets a `response_format` and never the structured temperature 0.
         if tools is not None:
@@ -161,8 +157,7 @@ class RequestMixin:
 
         # Do NOT force structured output for response_generation: the reply is
         # user-facing natural language unless an explicit response_format was
-        # given. So this branch never fires for a streaming call (its call_type
-        # is always "response_generation") and never for a tool turn.
+        # given. This branch never fires for a tool turn.
         if (
             tools is None
             and supported_params
