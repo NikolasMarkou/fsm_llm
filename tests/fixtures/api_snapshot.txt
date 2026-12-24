@@ -1,6 +1,6 @@
 # fsm_llm
 fsm_llm.API class
-  def __init__(self, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], llm_interface: LLMInterface | None = None, model: str | None = None, api_key: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_history_size: int = 5, max_message_length: int = 1000, transition_config: TransitionEvaluatorConfig | None = None, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None, approver: Any = None, event_log: EventLog | str | os.PathLike[str] | None = None, max_steps: int | None = None, max_seconds: float | None = None, context: Any = None, **llm_kwargs)
+  def __init__(self, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], llm_interface: LLMInterface | None = None, model: str | None = None, api_key: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None, approver: Any = None, event_log: EventLog | str | os.PathLike[str] | None = None, max_steps: int | None = None, max_seconds: float | None = None, context: Any = None, **llm_kwargs)
   def aadvance(self, conversation_id: str) -> AdvanceResult
   def aadvance_stream(self, conversation_id: str) -> AsyncGenerator[str, None]
   def aconverse(self, user_message: str, conversation_id: str) -> str
@@ -75,7 +75,6 @@ fsm_llm.ClassificationResult class(BaseModel)
   field confidence: float required
   field entities: dict[str, str | None] = factory
   classmethod def coerce_entity_values(cls, v: Any) -> dict[str, str | None]
-  property is_below_default_threshold
 fsm_llm.ClassificationSchema class(BaseModel)
   field intents: list[IntentDefinition] required
   field fallback_intent: str required
@@ -134,10 +133,7 @@ fsm_llm.ConversationStateConfig class(BaseModel)
 fsm_llm.DEFAULT_BUFFERS = ('core', 'scratch', 'environment', 'reasoning')
 fsm_llm.DEFAULT_HIDDEN_BUFFERS = {'metadata'}
 fsm_llm.DataExtractionPromptBuilder class(BasePromptBuilder)
-  def __init__(self, config: DataExtractionPromptConfig | None = None)
   def build_extraction_source_sections(self, instance: FSMInstance, context: dict[str, Any]) -> list[str]
-fsm_llm.DataExtractionPromptConfig class(BasePromptConfig)
-  def __init__(self, max_history_messages: int = 5, max_token_budget: int = 3000, history_strategy: HistoryManagementStrategy = HistoryManagementStrategy.HYBRID, max_context_keys: int = 200, chars_per_token: float = 2.5, token_estimation_factor: float = 1.3, utf8_expansion_factor: float = 1.5, cdata_overhead_tokens: int = 50, include_conversation_history: bool = True, include_persona: bool = True, filter_internal_context: bool = True, internal_key_prefixes: list[str] = <factory>, deterministic_output: bool = True, verbose_logging: bool = False) -> None
 fsm_llm.DataExtractionResponse class(BaseModel)
   field extracted_data: dict[str, Any] = factory
   field confidence: float = 1.0
@@ -176,6 +172,7 @@ fsm_llm.FSMGraphEdge class(BaseModel)
   field target: str required
   field description: str = ''
   field priority: int required
+  field requires: tuple[str, ...] = ()
 fsm_llm.FSMGraphNode class(BaseModel)
   field id: str required
   field description: str = ''
@@ -184,6 +181,7 @@ fsm_llm.FSMGraphNode class(BaseModel)
   field is_terminal: bool = False
   field kind: str = 'conversation'
   field role: str | None = None
+  field requires: tuple[str, ...] = ()
 fsm_llm.FSMInstance class(BaseModel)
   field fsm_id: str required
   field current_state: str required
@@ -193,7 +191,7 @@ fsm_llm.FSMInstance class(BaseModel)
   field last_transition_decision: ClassificationResult | None = None
   field last_response_generation: ResponseGenerationResponse | None = None
 fsm_llm.FSMManager class
-  def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None, response_generation_prompt_builder: ResponseGenerationPromptBuilder | None = None, field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None, **removed: Any)
+  def __init__(self, fsm_loader: Callable[[str], FSMDefinition] = load_fsm_definition, llm_interface: LLMInterface | None = None, data_extraction_prompt_builder: DataExtractionPromptBuilder | None = None, response_generation_prompt_builder: ResponseGenerationPromptBuilder | None = None, field_extraction_prompt_builder: FieldExtractionPromptBuilder | None = None, transition_evaluator: TransitionEvaluator | None = None, max_history_size: int = 5, max_message_length: int = 1000, max_fsm_cache_size: int = 64, *, targets: TargetResolver | None = None, roles: RoleCatalog | None = None, tools: ToolSource | None = None)
   def aadvance(self, conversation_id: str, log: Any = None) -> AdvanceResult
   def aadvance_stream(self, conversation_id: str, log: Any = None) -> AsyncGenerator[str, None]
   def advance(self, conversation_id: str, log: Any = None) -> AdvanceResult
@@ -216,7 +214,6 @@ fsm_llm.FSMManager class
   def peek_turn(self, conversation_id: str) -> tuple[str, bool] | None
   def process_message(self, conversation_id: str, message: str, log: Any = None) -> str
   def process_message_stream(self, conversation_id: str, message: str, log: Any = None) -> Iterator[str]
-  def prune_orphaned_locks(self) -> list[str]
   def resolve_state_definition(self, instance: FSMInstance, conversation_id: str | None = None) -> State
   def seed_restored_conversation(self, conversation_id: str, *, summary: str | None, history: list[dict[str, str]], provenance: dict[str, Any] | None, working_memory: Any, internal_context: Mapping[str, Any] | None = None) -> None
   def set_conversation_state(self, conversation_id: str, state_name: str) -> None
@@ -243,10 +240,7 @@ fsm_llm.FieldExtractionConfig class(BaseModel)
   field confidence_threshold: float = 0.0
   def validate_validation_rule_keys(self) -> FieldExtractionConfig
 fsm_llm.FieldExtractionPromptBuilder class(BasePromptBuilder)
-  def __init__(self, config: FieldExtractionPromptConfig | None = None)
   def build_field_extraction_prompt(self, instance: FSMInstance, field_config: FieldExtractionConfig, user_message: str | None, dynamic_context: dict[str, Any] | None = None) -> str
-fsm_llm.FieldExtractionPromptConfig class(BasePromptConfig)
-  def __init__(self, max_history_messages: int = 5, max_token_budget: int = 3000, history_strategy: HistoryManagementStrategy = HistoryManagementStrategy.HYBRID, max_context_keys: int = 200, chars_per_token: float = 2.5, token_estimation_factor: float = 1.3, utf8_expansion_factor: float = 1.5, cdata_overhead_tokens: int = 50, include_conversation_history: bool = True, include_persona: bool = True, filter_internal_context: bool = True, internal_key_prefixes: list[str] = <factory>, deterministic_output: bool = True, verbose_logging: bool = False, include_context_data: bool = True) -> None
 fsm_llm.FieldExtractionRequest class(BaseModel)
   field system_prompt: str required
   field user_message: str | None required
@@ -348,7 +342,6 @@ fsm_llm.MultiClassificationResult class(BaseModel)
   field intents: list[IntentScore] required
   property primary
 fsm_llm.ResponseGenerationPromptBuilder class(BasePromptBuilder)
-  def __init__(self, config: ResponsePromptConfig | None = None)
   def build_response_prompt(self, instance: FSMInstance, state: State, fsm_definition: FSMDefinition, extracted_data: dict[str, Any] | None = None, transition_occurred: bool = False, previous_state: str | None = None, user_message: str | None = '', plain_text_response: bool = False, context: dict[str, Any] | None = None, rejected_corrections: dict[str, Any] | None = None, extraction_failed: bool = False, nested_frame: bool = False, role: Role | None = None) -> str
 fsm_llm.ResponseGenerationRequest class(BaseModel)
   field system_prompt: str required
@@ -360,10 +353,7 @@ fsm_llm.ResponseGenerationRequest class(BaseModel)
 fsm_llm.ResponseGenerationResponse class(BaseModel)
   field message: str required
   field reasoning: str | None = None
-  field message_type: str = 'response'
   field truncated: bool = False
-fsm_llm.ResponsePromptConfig class(BasePromptConfig)
-  def __init__(self, max_history_messages: int = 5, max_token_budget: int = 3000, history_strategy: HistoryManagementStrategy = HistoryManagementStrategy.HYBRID, max_context_keys: int = 200, chars_per_token: float = 2.5, token_estimation_factor: float = 1.3, utf8_expansion_factor: float = 1.5, cdata_overhead_tokens: int = 50, include_conversation_history: bool = True, include_persona: bool = True, filter_internal_context: bool = True, internal_key_prefixes: list[str] = <factory>, deterministic_output: bool = True, verbose_logging: bool = False, include_extracted_data: bool = True, enable_response_guidelines: bool = True, enable_persona_guidance: bool = True) -> None
 fsm_llm.RoleCatalog class
   def __init__(self, connections: Mapping[str, LLMInterface | Callable[[], LLMInterface]] | None = None, *, tools: ToolRegistry | None = None, approvals: Mapping[str, HumanInTheLoop] | None = None) -> None
   def built_interfaces(self) -> tuple[LLMInterface, ...]
@@ -415,12 +405,9 @@ fsm_llm.TransitionEvaluationResult class(str, Enum)
   TransitionEvaluationResult.AMBIGUOUS = 'ambiguous'
   TransitionEvaluationResult.BLOCKED = 'blocked'
 fsm_llm.TransitionEvaluator class
-  def __init__(self, config: TransitionEvaluatorConfig | None = None)
-  def evaluate_transitions(self, current_state: State, context: FSMContext, extracted_data: dict[str, Any] | None = None) -> TransitionEvaluation
+  def evaluate_transitions(self, current_state: State, context: FSMContext) -> TransitionEvaluation
   def transition_passes(self, transition: Transition, context: dict[str, Any]) -> bool
   def winning_targets(self, transitions: list[Transition], context: dict[str, Any]) -> list[str]
-fsm_llm.TransitionEvaluatorConfig class
-  def __init__(self, strict_condition_matching: bool = True, detailed_logging: bool = False) -> None
 fsm_llm.TransitionOption class(BaseModel)
   field target_state: str required
   field description: str required
@@ -536,7 +523,6 @@ fsm_llm.core.codes.ToolErrorCode class(str, Enum)
 fsm_llm.core.codes.current_message_source def() -> MessageSource
 fsm_llm.core.codes.message_source def(source: MessageSource | str) -> Iterator[MessageSource]
 fsm_llm.core.codes.status_of_stop_reason def(stop_reason: str) -> tuple[Status, Reason | None]
-fsm_llm.core.codes.status_of_tool_status def(tool_status: str) -> tuple[Status, Reason | None]
 # fsm_llm.core.names
 fsm_llm.core.names.NameCollisionError class(NameRegistryError)
 fsm_llm.core.names.NameNotFoundError class(NameRegistryError)
@@ -651,7 +637,6 @@ fsm_llm.engine.executables.ExecutableRegistry class
   property mounted_tools
   def non_frame_kind(self, target_id: str) -> str | None
   def pin(self, executable: Executable) -> None
-  def rebuild(self, template_identity: str, record: Mapping[str, Any], expected_instance_identity: str) -> Instance
   def register(self, executable: Executable) -> Executable
   def reload(self) -> ReloadReport
   def resolve_primitive(self, target_id: str, *, conversation_id: str | None = None) -> ResolvedPrimitive | None
@@ -695,7 +680,6 @@ fsm_llm.engine.executables.Runner class
   def anotify(self, handle: str, notice: str, payload: Any = None, *, correlation: str | int | None = None, source: MessageSource | str = MessageSource.USER) -> RunResult | None
   def apublish(self, notice: str, payload: Any = None, *, correlation: str | int | None = None, source: MessageSource | str = MessageSource.USER) -> dict[str, RunResult | Exception]
   def aresume(self, handle: str, *, message: str | None = None) -> RunResult
-  def aspawn(self, parent_handle: str, executable_id: str, inputs: Mapping[str, Any], *, handle: str, inbox: Sequence[Mapping[str, Any]] = (), member: str | None = None, context: Any = None, site: Mapping[str, Any] | None = None) -> Reason | None
   def aspawn_all(self, parent_handle: str, requests: Sequence[Mapping[str, Any]], *, context: Any = None) -> list[Reason | None]
   def astart(self, executable_id: str, inputs: Mapping[str, Any] | None = None) -> RunResult
   def close(self) -> None
@@ -722,7 +706,6 @@ fsm_llm.core.definitions.executable.Contract class(BaseModel)
   field inputs: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field outputs: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field input_templates: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=2000)])]] = factory
-fsm_llm.core.definitions.executable.ENVELOPE_1X_REFUSAL = 'this is a 1.x executable document, which this release does not read: convert it with `fsm-llm-validate --upgrade` of llm-fsm 0.16'
 fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_DEFAULT = '2.0'
 fsm_llm.core.definitions.executable.ExecutableDocumentError class(ExecutableError, ValueError)
   def __init__(self, message: str, *, problems: Sequence[str] = (), details: dict[str, Any] | None = None)
@@ -763,14 +746,9 @@ fsm_llm.core.definitions.executable.StrategyDecl class(BaseModel)
   field aliases: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field results: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field solution_key: str required
-fsm_llm.core.definitions.executable.WORKFLOW_REFUSAL = 'a `workflow` body is no longer read: convert it with `fsm-llm-validate --upgrade` of llm-fsm 0.16, or rebuild it as a graph'
 fsm_llm.core.definitions.executable.adapter_label def(document: object) -> str | None
-fsm_llm.core.definitions.executable.executable_json_schema def() -> dict[str, Any]
-fsm_llm.core.definitions.executable.has_workflow_body def(document: object) -> bool
-fsm_llm.core.definitions.executable.is_envelope_1x def(document: object) -> bool
 fsm_llm.core.definitions.executable.parse_executable def(data: object) -> ExecutableEnvelope
 fsm_llm.core.definitions.executable.scan_placeholders def(node: Any) -> tuple[set[str], set[str]]
-fsm_llm.core.definitions.executable.schema_text def() -> str
 # fsm_llm.core.definitions.executable_instance
 fsm_llm.core.definitions.executable_instance.TemplateExpansionError class(InstantiationError)
   def __init__(self, code: str)
@@ -838,10 +816,9 @@ fsm_llm.core.definitions.executable_pattern.resolve_options def(body: GraphBody,
 # fsm_llm.core.definitions.schema
 fsm_llm.core.definitions.schema.EXECUTABLE_SCHEMA_ID = 'fsm-llm/executable'
 fsm_llm.core.definitions.schema.SCHEMA_VERSION_DEFAULT = '6.0'
-fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, int] | None
 # fsm_llm.agents
 fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)
-  def __init__(self, pattern: str | ExecutableEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, roles: Any = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
+  def __init__(self, pattern: str | ExecutableEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, roles: Any = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
   def as_executable(self, id: str) -> Any
   def parsed(self, result: RunResult) -> BaseModel | None
@@ -892,11 +869,9 @@ fsm_llm.agents.HumanInTheLoop class
   def should_escalate_on_confidence(self, confidence: float) -> bool
 fsm_llm.agents.MCPToolProvider class
   def __init__(self, server_params: Any | None = None, server_url: str | None = None, timeout: float | None = 30.0) -> None
-  static def create_mock_tool(name: str, description: str, parameter_schema: dict[str, Any] | None = None, execute_fn: Any = None) -> ToolDefinition
   def discover_tools(self) -> list[ToolDefinition]
   classmethod def from_stdio(cls, command: str, args: list[str] | None = None, env: dict[str, str] | None = None, timeout: float | None = 30.0) -> MCPToolProvider
   classmethod def from_url(cls, url: str, timeout: float | None = 30.0) -> MCPToolProvider
-  def get_tool_names(self) -> list[str]
   def register_tools(self, registry: Any) -> int
   property skipped_tools
   property tools
@@ -1055,7 +1030,6 @@ fsm_llm.eval.TrialResult class
   def to_row(self) -> dict[str, Any]
 fsm_llm.eval.append_row def(path: Path, row: dict[str, Any]) -> None
 fsm_llm.eval.check_expectations def(expect: Expectations, trial: TrialResult) -> list[str]
-fsm_llm.eval.git_commit def(cwd: PathLike | None = None) -> str
 fsm_llm.eval.git_short_hash def(cwd: PathLike | None = None) -> str
 fsm_llm.eval.load_cases def(path: str | Path) -> tuple[list[ConversationCase], dict[str, Any]]
 fsm_llm.eval.load_config def(path: str | Path, *, config_type: type[EvalConfig] = EvalConfig) -> dict[str, Any]
@@ -1064,7 +1038,6 @@ fsm_llm.eval.merge_config def(*layers: Mapping[str, Any] | None, config_type: ty
 fsm_llm.eval.model_slug def(model: str) -> str
 fsm_llm.eval.open_run_dir def(output_dir: PathLike | None, output_root: PathLike, model: str, cwd: PathLike | None = None) -> Path
 fsm_llm.eval.pass_rate def(k: int, n: int) -> dict[str, Any]
-fsm_llm.eval.read_rows def(path: Path) -> list[dict[str, Any]]
 fsm_llm.eval.run_case_trial def(case: ConversationCase, config: EvalConfig, trial: int, llm_interface_factory: LLMInterfaceFactory | None = None, *, checks: Sequence[TrialCheck] = (), stop: Callable[[], bool] | None = None) -> TrialResult
 fsm_llm.eval.run_cases def(cases: Sequence[ConversationCase], config: EvalConfig, run_dir: Path, *, llm_interface_factory: LLMInterfaceFactory | None = None, progress: TrialProgressCallback | None = None, dataset: str | Path | None = None, checks: Sequence[TrialCheck] = ()) -> CaseReport
 fsm_llm.eval.run_dataset def(path: str | Path, *, config: EvalConfig | Mapping[str, Any] | str | Path | None = None, llm_interface_factory: LLMInterfaceFactory | None = None, checks: Sequence[TrialCheck] = (), progress: TrialProgressCallback | None = None, **overrides: Any) -> CaseReport
@@ -1188,12 +1161,12 @@ fsm_llm.simulation.write_scenarios def(llm: LLMInterface, *, system: str, user: 
 fsm_llm.synthesis.FSMLibrary class
   def __init__(self, path: str | os.PathLike[str]) -> None
   def approve(self, digest: str, by: str) -> LibraryRecord
-  def deprecate(self, digest: str, *, keep_trusted: bool = False) -> LibraryRecord
+  def deprecate(self, digest: str) -> LibraryRecord
   def ensure_verified(self, digest: str) -> LibraryRecord
   def get_definition(self, digest: str) -> FSMDefinition
   def get_record(self, digest: str) -> LibraryRecord
   def near_misses(self, goal: str, *, inputs_available: Collection[str], return_keys: Collection[str], tools_allowed: Collection[str], min_lifecycle: str, embed: EmbedTextsFn | None = None, top_k: int = 1) -> list[LibraryMatch]
-  def put(self, definition: FSMDefinition, *, goal: str, inputs_required: Sequence[str], return_keys: Sequence[str], synthesizing_model: str = '', gates_passed: Sequence[str] = (), approved_by: str | None = None, lifecycle: str = 'draft', parent: str | None = None, parent_run: str | None = None, repair: str | None = None, replay: str | None = None) -> LibraryRecord
+  def put(self, definition: FSMDefinition, *, goal: str, inputs_required: Sequence[str], return_keys: Sequence[str], synthesizing_model: str = '', gates_passed: Sequence[str] = (), approved_by: str | None = None, lifecycle: str = 'draft') -> LibraryRecord
   def record_run(self, digest: str, success: bool, *, trust_after_successes: int | None = None) -> LibraryRecord
   def search(self, goal: str, *, inputs_available: Collection[str], return_keys: Collection[str], tools_allowed: Collection[str], min_lifecycle: str, embed: EmbedTextsFn | None = None, top_k: int = 3) -> list[LibraryMatch]
   def verify(self, digest: str) -> LibraryRecord
@@ -1330,7 +1303,6 @@ fsm_llm_design.ApplyResult class
 fsm_llm_design.ArtifactDiff class
   def __init__(self, kind: str, changes: tuple[Change, ...] = ()) -> None
   def as_dict(self) -> dict[str, Any]
-  property is_empty
   def render(self, max_chars: int = 4000) -> str
 fsm_llm_design.Change class
   def __init__(self, area: str, op: str, key: str, fields: tuple[FieldChange, ...] = ()) -> None
@@ -1339,7 +1311,7 @@ fsm_llm_design.Decompiled class
 fsm_llm_design.DesignReply class
   def __init__(self, text: str, kind: ReplyKind, design: dict[str, Any], version: int | None = None, reason: str = '') -> None
 fsm_llm_design.DesignSession class(DurableMixin, EditMixin, FixMixin, TryMixin, LibraryMixin, SaveMixin)
-  def __init__(self, llm_interface: LLMInterface | None = None, *, config: MetaBuilderConfig | None = None, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), executables_dir: str | Path | None = None, banner: str = '', run_ports: Mapping[str, RunPort] | None = None, save_port: SavePort | None = None, library_dir: str | Path | None = None, env_file: str | Path | None = None, overwrite_names: Iterable[str] = (), try_seconds: float | None = None, history_cap: int = 20, clock: Callable[[], float] = time, agent: MetaBuilderAgent | None = None, roles: RoleFacts | None = None) -> None
+  def __init__(self, llm_interface: LLMInterface | None = None, *, config: MetaBuilderConfig | None = None, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), executables_dir: str | Path | None = None, run_ports: Mapping[str, RunPort] | None = None, save_port: SavePort | None = None, library_dir: str | Path | None = None, env_file: str | Path | None = None, history_cap: int = 20, clock: Callable[[], float] = time, agent: MetaBuilderAgent | None = None, roles: RoleFacts | None = None) -> None
   def check(self) -> DesignReply
   property current
   def diff(self, a: int | None = None, b: int | None = None) -> DesignReply
@@ -1355,7 +1327,7 @@ fsm_llm_design.DesignSession class(DurableMixin, EditMixin, FixMixin, TryMixin, 
   def undo(self) -> DesignReply
   def versions(self) -> DesignReply
 fsm_llm_design.DesignSnapshot class
-  def __init__(self, active: bool = False, kind: str | None = None, loaded_name: str | None = None, session_name: str | None = None, editable: bool = False, editable_reason: str = '', model_label: str = '', banner: str = '', versions: list[dict[str, Any]] = <factory>, can_undo: bool = False, can_redo: bool = False, suggestions: list[dict[str, Any]] = <factory>, check: dict[str, Any] | None = None, diff: dict[str, Any] | None = None, run: dict[str, Any] | None = None, progress: dict[str, Any] | None = None) -> None
+  def __init__(self, active: bool = False, kind: str | None = None, loaded_name: str | None = None, session_name: str | None = None, editable: bool = False, editable_reason: str = '', model_label: str = '', versions: list[dict[str, Any]] = <factory>, can_undo: bool = False, can_redo: bool = False, suggestions: list[dict[str, Any]] = <factory>, check: dict[str, Any] | None = None, diff: dict[str, Any] | None = None, run: dict[str, Any] | None = None) -> None
   def as_dict(self) -> dict[str, Any]
 fsm_llm_design.DraftCheck class
   def __init__(self, kind: str, report: CheckReport) -> None
@@ -1389,7 +1361,7 @@ fsm_llm_design.DraftHistory class
   def undo(self) -> DraftVersion | None
   property versions
 fsm_llm_design.DraftVersion class
-  def __init__(self, *, number: int, kind: str, artifact: Mapping[str, Any], spec: str | None = None, requirements: Iterable[str] = (), change: str = '', source: str = 'build', warnings: Iterable[str] = (), is_valid: bool = True, created: float = 0.0) -> None
+  def __init__(self, *, number: int, kind: str, document: Mapping[str, Any], spec: str | None = None, requirements: tuple[str, ...] = (), change: str = '', source: str = 'build', warnings: tuple[str, ...] = (), is_valid: bool = True, created: float = 0.0) -> None
   property artifact
 fsm_llm_design.EditLane class
   def __init__(self, llm: LLMInterface, *, temperature: float | None = None, max_tokens: int | None = None, clock: Any = monotonic, on_stage: Callable[[str, int, int], None] | None = None, roles: RoleFacts | None = None) -> None
@@ -1410,7 +1382,7 @@ fsm_llm_design.FsmTryPort class
   def run(self, kind: str, document: Any, *, name: str = '', messages: Sequence[str] = (), inputs: Mapping[str, str] | None = None, max_seconds: float) -> RunReport
 fsm_llm_design.HISTORY_CAP = 20
 fsm_llm_design.LibrarySavePort class
-  def __init__(self, library_dir: str | os.PathLike[str], *, registry: ExecutableRegistry | None = None, only: Iterable[str] = (), reserved: Iterable[str] | None = None, roles: RoleFacts | None = None) -> None
+  def __init__(self, library_dir: str | os.PathLike[str], *, registry: ExecutableRegistry | None = None, only: Iterable[str] = (), reserved: Iterable[str] | None = None, roles: RoleFacts | None = None, inputs: Iterable[str] = ()) -> None
   def save(self, kind: str, name: str, document: Any, *, overwrite: bool) -> SaveResult
 fsm_llm_design.MAX_ADOPT_CHARS = 2097152
 fsm_llm_design.MAX_LIBRARY_ENTRIES = 100
@@ -1426,7 +1398,7 @@ fsm_llm_design.RunPort class(Protocol)
   def __init__(self, *args, **kwargs)
   def run(self, kind: str, document: Any, *, name: str, messages: Sequence[str] = (), inputs: Mapping[str, str] | None = None, max_seconds: float) -> RunReport
 fsm_llm_design.RunReport class
-  def __init__(self, kind: str, status: str, seconds: float = 0.0, reason: str = '', error: str = '', model: str = '', greeting: str = '', turns: tuple[TurnRecord, ...] = (), states: tuple[str, ...] = (), final_state: str = '', terminal: bool = False, data: tuple[tuple[str, str], ...] = (), outputs: tuple[tuple[str, str], ...] = (), answer: str = '', cut: bool = False) -> None
+  def __init__(self, kind: str, status: str, seconds: float = 0.0, reason: str = '', error: str = '', model: str = '', greeting: str = '', turns: tuple[TurnRecord, ...] = (), states: tuple[str, ...] = (), final_state: str = '', terminal: bool = False, data: tuple[tuple[str, str], ...] = (), outputs: tuple[tuple[str, str], ...] = (), answer: str = '') -> None
   def as_dict(self) -> dict[str, Any]
   def digest(self, cap: int = 600) -> str
   classmethod def errored(cls, kind: str, error: str, seconds: float = 0.0, *, status: str = 'error') -> RunReport
@@ -1535,9 +1507,9 @@ fsm_llm_monitor.EndConversationRequest class(BaseModel)
   field conversation_id: str required
 fsm_llm_monitor.EventCollector class
   def __init__(self, max_events: int = 1000, max_log_lines: int = 5000) -> None
+  def add_listener(self, listener: Callable[[MonitorEvent], None]) -> None
   def add_source(self, pull: Callable[[], None]) -> None
   def cleanup(self) -> None
-  def clear(self) -> None
   def create_loguru_sink(self) -> Any
   def events_after(self, cursor: int, limit: int = 50) -> tuple[list[MonitorEvent], int]
   def forget_conversations(self, conversation_ids: Iterable[str]) -> None
@@ -1548,6 +1520,7 @@ fsm_llm_monitor.EventCollector class
   def pull(self) -> None
   def record_event(self, event: MonitorEvent) -> None
   def record_log(self, record: LogRecord) -> None
+  def remove_listener(self, listener: Callable[[MonitorEvent], None]) -> None
   def remove_source(self, pull: Callable[[], None]) -> None
   def resize(self, max_events: int, max_log_lines: int) -> None
   static def snapshot_context(ctx: dict[str, Any], max_value_len: int = 1500) -> dict[str, str]
@@ -1687,7 +1660,7 @@ fsm_llm_monitor.OTELExporter class
   def __init__(self, service_name: str = 'fsm-llm', exporter: Any | None = None) -> None
   property active_conversations
   def disable(self) -> None
-  def enable(self, collector: Any) -> None
+  def enable(self, collector: EventCollector) -> None
   property is_enabled
   def shutdown(self) -> None
 fsm_llm_monitor.RoleInfo class(BaseModel)
