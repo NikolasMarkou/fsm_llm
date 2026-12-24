@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -11,14 +12,17 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
+from fsm_llm.testing.doubles import state_in_prompt
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.spawn_support import (
     BOUND,
     Gated,
+    boss,
     ended,
     envelope,
     launch_state,
     registry,
+    runner_of,
     wait_children,
     worker,
 )
@@ -166,3 +170,50 @@ class _Clock:
 
 
 # --------------------------------------------------------------------------------------
+
+
+class _ParentParks(Gated):
+    """Parks the child in ``w2`` and never answers the parent's ``chat``."""
+
+    in_chat = False
+
+    async def agenerate_response(self, request: Any) -> Any:
+        if state_in_prompt(request.system_prompt) == "chat":
+            self.in_chat = True
+            await asyncio.sleep(BOUND)
+        return await super().agenerate_response(request)
+
+
+async def test_a_first_leg_cancelled_by_its_caller_ends_the_children(tmp_path):
+    log, llm = EventLog(tmp_path), _ParentParks()
+    runner = runner_of(registry(worker(), boss()), log, llm)
+    leg = asyncio.create_task(runner.astart("boss"))
+    while not (llm.in_chat and llm.entered.is_set()):
+        await asyncio.sleep(0.01)
+    leg.cancel()
+    await asyncio.gather(leg, return_exceptions=True)
+    llm.gate.set()
+    ends: list[Any] = []
+    for _ in range(int(BOUND / 0.05)):
+        ends = [_end(log, handle) for handle in log.conversation_ids()]
+        if len(ends) == 2 and all(ends):
+            break
+        await asyncio.sleep(0.05)
+    assert ends == [("aborted", "cancelled")] * 2
+    await runner.aclose()
+
+
+async def test_a_start_that_never_began_gives_its_slot_back(tmp_path):
+    runner = team_runner(registry(worker()), EventLog(tmp_path))
+    runner._table.max_live = 1
+
+    def refuses(*_: Any) -> Any:
+        raise RuntimeError("no context")
+
+    real, runner._tree.context_for = runner._tree.context_for, refuses
+    with pytest.raises(RuntimeError, match="no context"):
+        await runner.astart("worker")
+    runner._tree.context_for = real
+    assert (await runner.astart("worker")).status is Status.OK
+    await runner.aclose()
+    assert runner._table.idle()

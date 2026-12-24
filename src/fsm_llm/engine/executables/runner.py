@@ -115,12 +115,16 @@ class Runner:
             return RunResult(
                 status=Status.FAILED, reason=Reason.PUSH_FAILED, detail=detail
             )
-        handle = self._tree.new_root_handle(executable)
-        context = self._context
-        if (
-            handle is not None
-        ):  # the run's tools are bound to its id, so it is minted here
-            context = await aoffload(self._tree.context_for, context, handle, None)
+        try:
+            handle = self._tree.new_root_handle(executable)
+            context = self._context
+            if (
+                handle is not None
+            ):  # the run's tools are bound to its id, so it is minted here
+                context = await aoffload(self._tree.context_for, context, handle, None)
+        except BaseException:  # a cancel included: `_begin` never saw the reservation
+            self._started(executable.id, None, None)
+            raise
         return await self._begin(executable, dict(inputs or {}), context, handle=handle)
 
     async def _begin(
@@ -134,27 +138,39 @@ class Runner:
         on_start: Any = None,
     ) -> RunResult:
         """The first leg of a new run whose start the caller reserved."""
+        known = handle
+
+        async def note(api: Any, conversation_id: str) -> None:
+            nonlocal known
+            known = conversation_id
+            if on_start is not None:
+                await on_start(api, conversation_id)
+
         try:
-            if parent is None and handle is None:
-                result = await executable.arun(dict(inputs), context=context)
-            else:  # a spawned child is a root run of its own, resumable (a pushed frame is not)
-                assert isinstance(executable, GraphExecutable)
+            # a spawned child is a root run of its own, resumable (a pushed frame is not)
+            if isinstance(executable, GraphExecutable) and (
+                handle is not None or context.parent is None
+            ):
                 result = await executable.instantiate().arun(
                     dict(inputs),
                     context=context,
                     resumable=True,
                     handle=handle,
-                    on_start=on_start,
+                    on_start=note,
                 )
+            else:
+                result = await executable.arun(dict(inputs), context=context)
+            # a stop leaves the run open, but only a run the log holds (a solve and any run
+            # that kept no continuation return `aborted` with a handle)
+            left_open = result.status is Status.RUNNING or (
+                result.status is Status.ABORTED
+                and await aoffload(_is_open, self._log, result.handle)
+            )
         except BaseException:
             self._started(executable.id, None, None)
+            if known is not None:  # no await: a cancel skips it. It ends its children
+                self._ends.leg_over(known)
             raise
-        # a stop leaves the run open, but only a run the log holds (a solve and any run
-        # that kept no continuation return `aborted` with a handle)
-        left_open = result.status is Status.RUNNING or (
-            result.status is Status.ABORTED
-            and await aoffload(_is_open, self._log, result.handle)
-        )
         child = result.handle if left_open else None
         template = result.identity.template_identity if result.identity else None
         run = self._started(
