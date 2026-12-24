@@ -41,7 +41,7 @@ from fsm_llm.agents.plan_execute_steps import (
     make_result_checker,
 )
 from fsm_llm.agents.rewoo_plan import execute_plans
-from fsm_llm.agents.run_guards import RunScope, scope_of
+from fsm_llm.agents.run_guards import RunScope, run_stopped, scope_of
 from fsm_llm.agents.self_consistency_steps import take_sample, tally
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import has_tools
@@ -139,7 +139,11 @@ def _tools_of(agent: Agent, name: str) -> ToolRegistry:
 
 
 def _bind_plan(agent: Agent) -> _Body:
-    return partial(execute_plans, tools=_tools_of(agent, PLAN_TOOL))
+    return partial(
+        execute_plans,
+        tools=_tools_of(agent, PLAN_TOOL),
+        stopped=partial(run_stopped, agent),
+    )
 
 
 def _bind_check(agent: Agent) -> _Body:
@@ -226,6 +230,7 @@ def _bind_native_turn(agent: Agent) -> _Body:
         max_tool_turns=agent.config.max_iterations,
         force_final_tool=agent.config.force_final_tool,
         parse_structured=_parser(agent),
+        stopped=partial(run_stopped, agent),
     )
 
 
@@ -322,7 +327,9 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         reads=(_NATIVE.FORCED_REPLY, _NATIVE.TRACE, CONTEXT_KEY_CUT_OFF),
         writes=(_NATIVE.TRACE, _NATIVE.FORCE_PENDING, _NATIVE.CUT),
         bind=lambda agent: partial(
-            run_forced, tools=_tools_of(agent, NATIVE_FORCED_TOOL)
+            run_forced,
+            tools=_tools_of(agent, NATIVE_FORCED_TOOL),
+            stopped=partial(run_stopped, agent),
         ),
         description="Run the calls of the forced turn.",
         critical=True,
@@ -510,10 +517,11 @@ class _AsksNothingOfThePrivateSteps:
     def has_approval_callback(self) -> bool:
         return bool(self._approver.has_approval_callback)
 
-    def requires_approval(self, call: Any, context: Any) -> bool:
+    # Hand the host's answer on as given: the engine tells `False` from a forgotten `return`.
+    def requires_approval(self, call: Any, context: Any) -> Any:
         if call.tool_name in self._names:
             return False
-        return bool(self._approver.requires_approval(call, context))
+        return self._approver.requires_approval(call, context)
 
     def request_approval(self, call: Any, context: Any) -> Any:
         return self._approver.request_approval(call, context)

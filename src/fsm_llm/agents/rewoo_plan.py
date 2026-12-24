@@ -7,9 +7,10 @@ never gets here (the graph takes ``plan_cut``).
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
-from fsm_llm.agents.constants import ContextKeys, LogMessages
+from fsm_llm.agents.constants import ContextKeys, Defaults, LogMessages
 from fsm_llm.agents.tools import refuse_flagged_tools
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
@@ -63,8 +64,15 @@ def substitute_evidence_refs(value: Any, evidence: dict[str, str]) -> Any:
 
 
 # A plan cut off at max_tokens runs no tool (`patterns/rewoo.json` routes it to `plan_cut`): never drop that edge or execute a salvaged prefix.
-def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any]:
+def execute_plans(
+    context: dict[str, Any],
+    tools: ToolRegistry,
+    *,
+    stopped: Callable[[], bool] = lambda: False,
+) -> dict[str, Any]:
     """Run the ``plan_blueprint`` steps in order with ``tools.execute``.
+
+    At most ``Defaults.MAX_PLAN_STEPS`` steps run, and none once *stopped* is true.
 
     Returns ``evidence``, ``evidence_status`` and ``rewoo_trace``, always all three.
     Never raises for a tool: a failed call stores its error text. ``AgentError`` when
@@ -74,6 +82,12 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
     if not isinstance(plan_blueprint, list):
         logger.warning("plan_blueprint is not a list, skipping execution")
         plan_blueprint = []
+    if len(plan_blueprint) > Defaults.MAX_PLAN_STEPS:
+        logger.warning(
+            f"Plan of {len(plan_blueprint)} steps capped at "
+            f"{Defaults.MAX_PLAN_STEPS} steps"
+        )
+        plan_blueprint = plan_blueprint[: Defaults.MAX_PLAN_STEPS]
 
     evidence: dict[str, str] = {}
     status: list[dict[str, Any]] = []
@@ -82,6 +96,9 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
     for step in plan_blueprint:
         if not isinstance(step, dict):
             continue
+        if stopped():
+            logger.warning("The run was stopped: the rest of the plan does not run")
+            break
         # no approval path here: a flagged tool, also one registered since the run began
         refuse_flagged_tools(tools, "the plan executor")
 

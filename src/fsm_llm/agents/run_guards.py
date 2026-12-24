@@ -7,6 +7,7 @@ run), kept on the attempt's copy of the agent, never on the shared agent.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -97,6 +98,17 @@ def run_cancelled(agent: Any) -> bool:
     """True when the cancel token of *agent*'s context is set; False with no context."""
     context = agent._context
     return context is not None and context.cancel.cancelled
+
+
+# A spent STEP ledger is no stop here: the step this primitive runs in was charged before it.
+def run_stopped(agent: Any) -> bool:
+    """True when a primitive that runs several tools must start no further one: the run is
+    cancelled, or its clock or the shared one is spent. The next step of the run ends it."""
+    deadline = scope_of(agent).deadline
+    if run_cancelled(agent) or (deadline is not None and time.monotonic() >= deadline):
+        return True
+    context = agent._context
+    return context is not None and context.budget_spent() == "seconds"
 
 
 def is_forced_stop(result: RunResult) -> bool:

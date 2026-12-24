@@ -117,6 +117,22 @@ def _execute(tools: ToolRegistry, entry: dict[str, Any], trace: list[Any]) -> st
     return result.observation
 
 
+def _execute_all(
+    tools: ToolRegistry,
+    calls: list[dict[str, Any]],
+    trace: list[Any],
+    stopped: Callable[[], bool],
+) -> list[str]:
+    """``_execute`` of *calls* in order; the ones left when *stopped* turns true do not run."""
+    observations: list[str] = []
+    for entry in calls:
+        if stopped():
+            logger.warning("The run was stopped: its remaining tool calls do not run")
+            break
+        observations.append(_execute(tools, entry, trace))
+    return observations
+
+
 def _stop_reason(how: str, answer: str) -> str:
     """The ``forced_stop_reason`` of a loop that ended *how*, ``""`` for success."""
     # Success is a tool-call-free final turn with a non-blank answer; never count "a tool ran" as success, and a repair never relabels an exhausted or malformed loop.
@@ -134,8 +150,9 @@ def run_turn(
     max_tool_turns: int,
     force_final_tool: str | None,
     parse_structured: _Parse | None,
+    stopped: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
-    """The reply of ``call_model``: run its calls or end the loop.
+    """The reply of ``call_model``: run its calls (none once *stopped*) or end the loop.
 
     The loop ends ``final`` on a final reply, ``exhausted`` at *max_tool_turns* and
     ``malformed`` (nothing run) on anything else. At the end it flags the forced turn
@@ -158,8 +175,14 @@ def run_turn(
         )
         how = NativeLoopEnd.MALFORMED
     else:
-        observations = [_execute(tools, entry, trace) for entry in calls]
-        transcript.extend(tool_exchange(reply.get("text"), calls, observations))
+        observations = _execute_all(tools, calls, trace, stopped)
+        # a stopped run answers only the calls it ran: the exchange stays paired
+        if observations:
+            transcript.extend(
+                tool_exchange(
+                    reply.get("text"), calls[: len(observations)], observations
+                )
+            )
         if context["turns"] >= max_tool_turns:
             logger.warning("native_fc hit max_iterations without a final answer.")
             how = NativeLoopEnd.EXHAUSTED
@@ -195,7 +218,12 @@ def _was_cut(context: Mapping[str, Any], reply_key: str) -> bool:
     return reply_key in (context.get(CONTEXT_KEY_CUT_OFF) or {}).get("fields", ())
 
 
-def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any]:
+def run_forced(
+    context: dict[str, Any],
+    *,
+    tools: ToolRegistry,
+    stopped: Callable[[], bool] = lambda: False,
+) -> dict[str, Any]:
     """The forced reply: run its calls, traced and not fed back.
 
     A malformed reply runs nothing and keeps the rest.
@@ -209,8 +237,7 @@ def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any
         logger.warning(
             "Forced-write turn was malformed; keeping the trace and answer gathered so far."
         )
-    for entry in calls or ():
-        _execute(tools, entry, trace)
+    _execute_all(tools, calls or [], trace, stopped)
     return {
         _K.TRACE: trace,
         _K.FORCE_PENDING: False,
