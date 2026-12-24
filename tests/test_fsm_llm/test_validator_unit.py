@@ -30,13 +30,13 @@ from fsm_llm.core.definitions import (
     State,
     TransitionCondition,
 )
+from fsm_llm.core.kind_llm import _string_literals
 from fsm_llm.core.verify import (
     FSMValidationResult,
     FSMValidator,
     validate_fsm_from_file,
 )
 from fsm_llm.core.verify.cli import main_cli
-from fsm_llm.core.verify.structure import _string_literals
 from fsm_llm.engine.api.conversation import API
 from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import _cli_capture, _fsm, _Prov, _typed_fsm
@@ -200,9 +200,11 @@ class TestValidatorComplexFSM:
     def test_transition_to_nonexistent_state(self):
         data = {
             "name": "bad_target",
+            "description": "d",
             "initial_state": "start",
             "states": {
                 "start": {
+                    "id": "start",
                     "description": "Start",
                     "conversation": {
                         "purpose": "Begin",
@@ -539,7 +541,7 @@ class TestValidatorAgreesWithFSMDefinition:
         validator = FSMValidator(_valid_fsm_data())
         fake = _unknown_type_validation_error()
         with patch("fsm_llm.core.verify.validator.FSMDefinition", side_effect=fake):
-            validator._validate_pydantic_schema()
+            validator.validate()
         assert validator.result.is_valid is False
         assert any("Schema:" in e for e in validator.result.errors)
 
@@ -1562,39 +1564,16 @@ class TestRequiredContextKeysCrossCheck:
     """
 
 
-class TestNoStatesDefinedBranchRemoved:
-    """F-15's neighbour F-23 / SC-15.
-
-    The removed branch was unreachable: an empty `states` dict can never contain
-    a truthy `initial_state`, so the earlier arm always returns first.
-    """
-
-    def test_empty_states_reports_the_initial_state_error(self):
+class TestAnEmptyDefinition:
+    def test_empty_states_is_the_loaders_refusal(self):
         result = FSMValidator(
             {"name": "x", "initial_state": "start", "states": {}}
         ).validate()
-        assert any("not found in states" in e for e in result.errors)
+        assert any(e.startswith("Schema: states:") for e in result.errors)
         assert not any("No states defined" in e for e in result.errors)
 
-    def test_forcing_empty_states_post_construction_is_unchanged(self):
-        """The finding's own probe shape: even bypassing construction, the
-        deleted branch was never the one that fired."""
-        validator = FSMValidator(_pydantic_clean_fsm_data())
-        validator.states = {}
-        validator._validate_fsm_structure()
-        assert validator.result.errors == ["Initial state 'start' not found in states"]
-
     def test_absent_initial_state_still_reports_its_own_error(self):
-        """Vacuity guard for the arm above: the two error paths stay distinct.
-
-        Alone, the structure stage says "No initial state defined"; inside
-        ``validate()`` the loader's ``Schema:`` line already says it, and it is
-        reported once (F-DV-07).
-        """
-        alone = FSMValidator({"name": "x", "states": {}})
-        alone._validate_fsm_structure()
-        assert alone.result.errors == ["No initial state defined"]
-
+        """The loader's ``Schema:`` line says it, once."""
         result = FSMValidator({"name": "x", "states": {}}).validate()
         assert result.is_valid is False
         assert any(e.startswith("Schema: initial_state:") for e in result.errors)
@@ -2437,7 +2416,7 @@ class TestValidatorAllowListCoversTheLoaderErrorTypes:
 
 
 class TestEachStructuralDefectIsReportedOnce:
-    """F-DV-07: the Schema line and the structure stage no longer both say it."""
+    """F-DV-07: the loader is the one that says it."""
 
     @staticmethod
     def _errors(data: dict[str, Any]) -> list[str]:

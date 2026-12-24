@@ -1,7 +1,5 @@
-"""``FSMValidator``: the validation run (schema, structure, graph) and
-``validate_fsm_from_file``. The structure checks are in ``StructureMixin`` and the graph
-analysis in ``GraphMixin``.
-"""
+"""``FSMValidator``, the verdict of the loader plus warnings, and ``validate_fsm_from_file``.
+The rules are in ``structure`` and ``graph``."""
 
 from __future__ import annotations
 
@@ -13,12 +11,12 @@ from pydantic import ValidationError
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.loaders import expand_if_template, read_json_object
 
-from .graph import GraphMixin
+from .graph import GRAPH_RULES
 from .result import FSMValidationResult
-from .structure import StructureMixin
+from .structure import STRUCTURE_RULES
 
 
-class FSMValidator(StructureMixin, GraphMixin):
+class FSMValidator:
     """Validates an FSM definition given as a raw dict and reports on its structure.
 
     ``validate()`` is never stricter than the loader: it reports as an ERROR only
@@ -43,57 +41,26 @@ class FSMValidator(StructureMixin, GraphMixin):
                     fsm_data = {k: v for k, v in fsm_data.items() if k == "name"}
         self.fsm_data = fsm_data
         self.fsm_name = fsm_data.get("name", "Unnamed FSM")
-        self.states = fsm_data.get("states", {})
-        self.initial_state = fsm_data.get("initial_state", "")
         self.result = FSMValidationResult(self.fsm_name)
-        self._reachable_states_cache: set[str] | None = None
         self._definition: FSMDefinition | None = None
-        # What stage 0 already refused, so stage 1 reports a structural defect once.
-        self._initial_state_refused = False
-        self._stated_defects: set[str] = set()
 
     def validate(self) -> FSMValidationResult:
         """Run the validation and return its ``FSMValidationResult``.
 
-        Stage 0 loads the dict through ``FSMDefinition``; stage 1 checks the
-        structure and ends the run when the definition is invalid; stages 2 and 3
-        check terminal states, keys and kinds; stages 4 to 6 add INFO lines and
-        warnings on complexity, cycles and paths. Never raises on a mapping.
+        The errors are what ``FSMDefinition`` refuses. A definition that loads is then
+        read for warnings and INFO lines. Never raises on a mapping.
         """
         if self._expansion_error is not None:
             self.result.add_error(f"Template expansion failed: {self._expansion_error}")
             return self.result
-
-        # Stage 0: the loader's own verdict
-        self._validate_pydantic_schema()
-
-        # Later stages read the raw dicts, so stop on a type-invalid shape; add no error here (stage 0 already reported it).
-        if not self._structure_is_well_typed():
-            return self.result
-
-        # Stage 1
-        self._validate_fsm_structure()
-
-        if not self.result.is_valid:
-            return self.result
-
-        # Stages 2 and 3
-        self._validate_terminal_states()
-        self._validate_required_context_keys()
-        self._validate_handler_only_keys()
-        self._validate_kind_states()
-        self._validate_unknown_keys()
-        self._validate_transition_classification_keys()
-
-        # Stages 4 to 6: analysis, never an error
-        self._analyze_state_complexity()
-        self._detect_cycles()
-        self._analyze_paths()
-
+        definition = self._load()
+        if definition is not None:
+            for rule in (*STRUCTURE_RULES, *GRAPH_RULES):
+                rule(definition, self.fsm_data, self.result)
         return self.result
 
-    def _validate_pydantic_schema(self):
-        """Stage 0: load the data through ``FSMDefinition``; every refusal is an ERROR."""
+    def _load(self) -> FSMDefinition | None:
+        """The loaded definition, or ``None`` with every refusal of the loader as an error."""
         try:
             self._definition = FSMDefinition(**self.fsm_data)
         except ValidationError as e:
@@ -103,18 +70,13 @@ class FSMValidator(StructureMixin, GraphMixin):
                 self.result._add(
                     "error", f"Schema: {loc}: {error['msg']}", code="schema"
                 )
-                if error["loc"] == ("initial_state",):
-                    self._initial_state_refused = True
-                raised = error.get("ctx", {}).get("error")
-                if raised is not None:
-                    self._stated_defects.add(str(raised))
         except Exception as e:
-            # The loader raises this same exception, so it is an error; never downgrade it to a warning.
             self.result._add(
                 "error",
                 f"Schema validation failed: {type(e).__name__}: {e!s}",
                 code="schema",
             )
+        return self._definition
 
 
 def validate_fsm_from_file(json_file: str) -> FSMValidationResult:

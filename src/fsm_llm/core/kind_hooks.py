@@ -19,14 +19,8 @@ def _no_minted_keys(state: Any) -> tuple[str, ...]:
     return ()
 
 
-def _no_lint(
-    state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
-) -> list[str]:
+def _no_lint(state: Any, definition: Any) -> list[str]:
     return []
-
-
-def _no_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    return None
 
 
 def _no_declared_tools(state: Any) -> tuple[str, ...]:

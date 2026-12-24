@@ -83,26 +83,6 @@ def reachable_from(
     return reached
 
 
-def unknown_initial_state_message(initial_state: str) -> str:
-    """The structural defect "``initial_state`` names no state"."""
-    return f"Initial state '{initial_state}' not found in states"
-
-
-def dangling_transition_message(state_id: str, target: str) -> str:
-    """The structural defect "a transition points at a state that is not defined"."""
-    return f"Invalid transition from '{state_id}' to non-existent state '{target}'"
-
-
-def orphaned_states_message(orphans: Iterable[str]) -> str:
-    """The structural defect "states no path from the initial state reaches"."""
-    return f"Orphaned states detected: {sorted(orphans)}"
-
-
-# The three messages above are the structure defects of `FSMDefinition` that
-# `FSMValidator` also finds on the raw dicts; one wording lets the validator
-# report each defect once (it skips a message a `Schema:` error already says).
-
-
 class FSMDefinition(BaseModel):
     """
     Complete FSM definition for the 2-pass architecture.
@@ -180,7 +160,9 @@ class FSMDefinition(BaseModel):
         logger.debug(f"Validating FSM: {self.name}")
 
         if self.initial_state not in self.states:
-            raise ValueError(unknown_initial_state_message(self.initial_state))
+            raise ValueError(
+                f"Initial state '{self.initial_state}' not found in states"
+            )
 
         for state_id, state in self.states.items():
             if state.id != state_id:
@@ -188,35 +170,24 @@ class FSMDefinition(BaseModel):
                     f"State id '{state.id}' does not match dict key '{state_id}'"
                 )
 
-        for state_id, state in self.states.items():
-            for transition in state.transitions:
-                if transition.target_state not in self.states:
-                    raise ValueError(
-                        dangling_transition_message(state_id, transition.target_state)
-                    )
-
-        terminal_states = {
-            state_id for state_id, state in self.states.items() if not state.transitions
+        edges = {
+            state_id: [t.target_state for t in state.transitions]
+            for state_id, state in self.states.items()
         }
-
-        if not terminal_states:
+        # Every broken edge and what it orphans, together: one repair fixes both.
+        problems = [
+            f"Invalid transition from '{state_id}' to non-existent state '{target}'"
+            for state_id, targets in edges.items()
+            for target in dict.fromkeys(targets)
+            if target not in self.states
+        ]
+        if not problems and all(edges.values()):
             raise ValueError("FSM must have at least one terminal state")
-
-        reachable_states = reachable_from(
-            {
-                state_id: [t.target_state for t in state.transitions]
-                for state_id, state in self.states.items()
-            },
-            [self.initial_state],
-        )
-        orphaned_states = set(self.states.keys()) - reachable_states
-
-        if orphaned_states:
-            raise ValueError(orphaned_states_message(orphaned_states))
-
-        reachable_terminals = terminal_states.intersection(reachable_states)
-        if not reachable_terminals:
-            raise ValueError("No terminal states are reachable from initial state")
+        orphaned = self.states.keys() - reachable_from(edges, [self.initial_state])
+        if orphaned:
+            problems.append(f"Orphaned states detected: {sorted(orphaned)}")
+        if problems:
+            raise ValueError("; ".join(problems))
 
         self._check_kind_rules()
         problem = arrival_problem(

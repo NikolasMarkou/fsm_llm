@@ -25,19 +25,16 @@ from fsm_llm.core.kind_call import (
     DEFAULT_WAIT_RESULT_KEY,
     EdgeRule,
     call_edge_rule,
-    call_lint_raw,
+    call_lint,
     call_raw_declared_targets,
-    call_raw_result_key,
     call_read_keys,
     check_result_edges,
     parallel_check_definition,
     parallel_edge_rule,
     parallel_raw_declared_targets,
-    parallel_raw_result_key,
     parallel_read_keys,
     wait_edge_rule,
     wait_raw_declared_targets,
-    wait_raw_result_key,
     wait_read_keys,
 )
 from fsm_llm.core.kind_hooks import (
@@ -47,7 +44,6 @@ from fsm_llm.core.kind_hooks import (
     _no_minted_keys,
     _no_raw_declared_targets,
     _no_raw_declared_tools,
-    _no_raw_result_key,
     _no_read_keys,
     _no_result_key,
     _no_say_text,
@@ -58,13 +54,9 @@ from fsm_llm.core.kind_hooks import (
 from fsm_llm.core.kind_llm import (
     _llm_check_state,
     _llm_declared_tools,
-    _llm_lint_raw,
+    _llm_lint,
     _llm_raw_declared_tools,
-    _llm_raw_result_key,
     _llm_say_text,
-)
-from fsm_llm.core.state_kinds_forms import (
-    RawLintServices,
 )
 
 __all__ = [
@@ -75,7 +67,6 @@ __all__ = [
     "PARALLEL",
     "WAIT",
     "KindSpec",
-    "RawLintServices",
     "declared_tool_names",
     "classified",
     "definition_problem",
@@ -135,11 +126,6 @@ def _conversation_say_text(state: Any, data: Any) -> str | None:
     """The static ``say`` text of a conversation state, else ``None``."""
     text: str | None = getattr(getattr(state, "conversation", None), "say", None)
     return text
-
-
-def _conversation_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    key = raw_conversation(state).get("result_key")
-    return key if isinstance(key, str) else None
 
 
 def _produced_keys(
@@ -278,8 +264,8 @@ class KindSpec:
     """One state kind: its name, config field, declarative rules and verifier hooks.
 
     Frozen: a spec is shared by every state of its kind. A hook takes a ``State``
-    (or any object with the same attributes); a ``raw_*`` hook and ``lint_raw`` take
-    the RAW state dict and never raise.
+    (or any object with the same attributes); a ``raw_*`` hook takes
+    the RAW state dict and never raises.
     """
 
     # The value of `State.kind`.
@@ -312,11 +298,8 @@ class KindSpec:
     check_definition: Callable[
         [Any, Any, Any, Callable[[Any], set[str]]], str | None
     ] = _no_definition_problem
-    # `(state_id, state_dict, fsm_data, services)`: WARNING messages, never an
-    # error. Called only when the raw config value is a dict.
-    lint_raw: Callable[[str, dict[str, Any], dict[str, Any], Any], list[str]] = _no_lint
-    # The raw twin of `result_key`: `(state_dict, services)`.
-    raw_result_key: Callable[[dict[str, Any], Any], str | None] = _no_raw_result_key
+    # `(state, definition)`: WARNING messages over a loaded definition, never an error.
+    lint: Callable[[Any, Any], list[str]] = _no_lint
     # The tool names the config declares, unnamed entries skipped.
     declared_tools: Callable[[Any], tuple[str, ...]] = _no_declared_tools
     # The raw twin for gate G5: one entry per declared tool, None for one with no
@@ -348,7 +331,6 @@ CONVERSATION = KindSpec(
     name="conversation",
     config_field="conversation",
     result_key=_result_key_of("conversation"),
-    raw_result_key=_conversation_raw_result_key,
     writer_label="the conversation executor",
     model_writable=True,
     minted_keys=_conversation_minted_keys,
@@ -363,8 +345,7 @@ LLM = KindSpec(
     model_writable=True,
     dryrun_judged=False,
     check_state=_llm_check_state,
-    lint_raw=_llm_lint_raw,
-    raw_result_key=_llm_raw_result_key,
+    lint=_llm_lint,
     declared_tools=_llm_declared_tools,
     raw_declared_tools=_llm_raw_declared_tools,
     # A stored procedure may not hold an llm state (reason code
@@ -390,8 +371,7 @@ CALL = KindSpec(
     check_state=_on_failure_check("call"),
     check_definition=_call_check_definition,
     produced_keys=_produced_with_returns("call"),
-    lint_raw=call_lint_raw,
-    raw_result_key=call_raw_result_key,
+    lint=call_lint,
     read_keys=call_read_keys,
     raw_declared_targets=call_raw_declared_targets,
     supported_in_procedure=False,
@@ -419,7 +399,6 @@ PARALLEL = KindSpec(
     check_state=_on_failure_check("parallel"),
     check_definition=_parallel_check_definition,
     produced_keys=_produced_with_returns("parallel"),
-    raw_result_key=parallel_raw_result_key,
     read_keys=parallel_read_keys,
     raw_declared_targets=parallel_raw_declared_targets,
     supported_in_procedure=False,
@@ -436,7 +415,6 @@ WAIT = KindSpec(
     check_state=_on_failure_check("wait", "on_failure", "on_timeout"),
     check_definition=_wait_check_definition,
     produced_keys=_produced_with_returns("wait"),
-    raw_result_key=wait_raw_result_key,
     read_keys=wait_read_keys,
     raw_declared_targets=wait_raw_declared_targets,
     supported_in_procedure=False,

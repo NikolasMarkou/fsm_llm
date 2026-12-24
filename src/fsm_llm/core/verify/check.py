@@ -552,15 +552,6 @@ def check_fsm(
     except Exception as e:  # a hostile shape: the validator reports it, never raises
         name, info = str(data.get("name", "Unnamed FSM")), ()
         raw = [_Finding("error", "", None, f"Error validating FSM: {e!s}")]
-    if definition is None:  # the validator's schema stage loads it, when it loads
-        try:
-            definition = FSMDefinition(**data)
-        except (
-            Exception
-        ):  # ValidationError, TypeError, RecursionError: the loader's refusal
-            if not any(f.severity == "error" for f in raw):
-                refusal = "the definition does not load as an FSMDefinition"
-                raw.append(_Finding("error", "", None, refusal))
     extra: list[CheckFinding] = []
     if definition is not None:
         flow = [

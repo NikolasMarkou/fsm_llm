@@ -135,9 +135,7 @@ class TestARefusedSaveWritesNothing:
 
         assert any("names a role" in m for m in error.details["errors"])
 
-    def test_the_removed_workflow_body_is_refused(
-        self, tmp_path: Path
-    ) -> None:
+    def test_the_removed_workflow_body_is_refused(self, tmp_path: Path) -> None:
         doc = _good()
         doc["body"] = {"initial_step_id": "one", "steps": {}}
         self._refused(tmp_path, doc, "initial_step_id")

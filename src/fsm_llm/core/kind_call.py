@@ -3,9 +3,8 @@
 A leaf: standard library only, never logs. ``state_kinds`` imports it, so it
 imports nothing back and takes what it needs as arguments. The sample records are
 shaped as the engine writes each result key (``None`` is "no result yet"); their
-``status`` and ``reason`` strings are wire values. The ``*_raw_*`` hooks and
-``call_lint_raw`` read a RAW dict: they never raise and are never stricter than
-the loader.
+``status`` and ``reason`` strings are wire values. The ``*_raw_*`` hooks
+read a RAW dict and never raise.
 """
 
 from __future__ import annotations
@@ -22,21 +21,18 @@ __all__ = [
     "EdgeRule",
     "PARALLEL_SAMPLES",
     "call_edge_rule",
-    "call_lint_raw",
+    "call_lint",
     "call_raw_declared_targets",
-    "call_raw_result_key",
     "call_read_keys",
     "check_result_edges",
     "parallel_check_definition",
     "parallel_edge_rule",
     "parallel_raw_declared_targets",
-    "parallel_raw_result_key",
     "parallel_read_keys",
     "WAIT_SAMPLES",
     "wait_edge_rule",
     "wait_samples",
     "wait_raw_declared_targets",
-    "wait_raw_result_key",
     "wait_read_keys",
 ]
 
@@ -47,18 +43,6 @@ _RUNNING = "running"
 DEFAULT_CALL_RESULT_KEY = "call_result"
 DEFAULT_PARALLEL_RESULT_KEY = "parallel_result"
 DEFAULT_WAIT_RESULT_KEY = "wait_result"
-
-
-def _raw_result_key_of(
-    config_field: str, default: str
-) -> Callable[[dict[str, Any], Any], str | None]:
-    """The ``raw_result_key`` hook of a kind; *default* when the key is no string."""
-
-    def raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-        key = state[config_field].get("result_key")
-        return key if isinstance(key, str) and key else default
-
-    return raw_result_key
 
 
 @dataclass(frozen=True)
@@ -262,9 +246,6 @@ def call_read_keys(state: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(keys))
 
 
-call_raw_result_key = _raw_result_key_of("call", DEFAULT_CALL_RESULT_KEY)
-
-
 def _target_name(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
@@ -345,9 +326,6 @@ def parallel_read_keys(state: Any) -> tuple[str, ...]:
     """The keys a parallel state reads when it decides: see ``ParallelStateConfig.reads``."""
     keys: tuple[str, ...] = state.parallel.reads
     return keys
-
-
-parallel_raw_result_key = _raw_result_key_of("parallel", DEFAULT_PARALLEL_RESULT_KEY)
 
 
 # A model never writes `parallel`: G5 reads this hook as "names a target", so it must never return an empty tuple, whatever the shape.
@@ -441,90 +419,59 @@ def wait_read_keys(state: Any) -> tuple[str, ...]:
     return () if key is None else (key,)
 
 
-wait_raw_result_key = _raw_result_key_of("wait", DEFAULT_WAIT_RESULT_KEY)
-
-
 # A model never writes `wait`: this hook answers one unreadable entry, never `()` and never the notice name (a notice is no executable id).
 def wait_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
     """One unreadable target for every RAW wait state."""
     return (None,)
 
 
-def _declared_names(state: Any) -> set[str]:
-    """The key names a raw state declares for extraction (never raises)."""
-    form = state.get("conversation") if isinstance(state, dict) else None
-    if not isinstance(form, dict):
-        return set()
-    names: set[str] = set()
-    required = form.get("required_context_keys")
-    if isinstance(required, list):
-        names.update(k for k in required if isinstance(k, str))
-    for channel in ("field_extractions", "classification_extractions"):
-        entries = form.get(channel)
-        for entry in entries if isinstance(entries, list) else ():
-            name = entry.get("field_name") if isinstance(entry, dict) else None
-            if isinstance(name, str):
-                names.add(name)
-    return names
+def _extracted_names(definition: Any) -> set[str]:
+    """The key names the conversations of *definition* extract."""
+    forms = [state.conversation for state in definition.states.values()]
+    return {
+        name
+        for form in forms
+        if form is not None
+        for name in (
+            *(form.required_context_keys or ()),
+            *(f.field_name for f in form.field_extractions or ()),
+            *(c.field_name for c in form.classification_extractions or ()),
+        )
+    }
 
 
-def call_lint_raw(
-    state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
-) -> list[str]:
-    """Two WARNINGS, never an error, for one RAW call state.
+def call_lint(state: Any, definition: Any) -> list[str]:
+    """Two WARNINGS, never an error, for one call state.
 
     An earlier call state writes the same result key; or the ``choose`` key is extracted by
     no state and not listed in ``handler_only_keys`` (with no value the call takes its
     ``fallback`` or ends ``failed``, ``unknown_target``). The second rule does not see a
-    ``set`` or a ``returns`` that writes the key. Quiet for a raw shape the loader refuses.
+    ``set`` or a ``returns`` that writes the key.
     """
-    return [
-        *_shared_key_lint(state_id, state, fsm_data, services),
-        *_choose_lint(state_id, state, fsm_data),
-    ]
-
-
-def _shared_key_lint(
-    state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
-) -> list[str]:
-    """A call state whose result key an EARLIER call state of the definition also writes."""
-    states = fsm_data.get("states")
-    if not isinstance(states, dict):
-        return []
-    key = call_raw_result_key(state, services)
-    for other_id, other in states.items():
-        if other_id == state_id:
-            return []  # it is the first state with this key (or the order says so)
-        call = other.get("call") if isinstance(other, dict) else None
-        if isinstance(call, dict) and call_raw_result_key(other, services) == key:
-            return [
-                f"Call state '{state_id}' writes its result to '{key}', which call state "
-                f"'{other_id}' also writes: each record is stamped with its state, so both "
-                "run, but the later record replaces the earlier one, and an edge that reads "
-                "the first result after the second call ran reads the second; give each call "
-                "state its own result_key"
-            ]
-    return []
-
-
-def _choose_lint(
-    state_id: str, state: dict[str, Any], fsm_data: dict[str, Any]
-) -> list[str]:
-    choose = state["call"].get("choose")
-    key = choose.get("key") if isinstance(choose, dict) else None
-    if not isinstance(key, str) or not key:
-        return []
-    listed = fsm_data.get("handler_only_keys")
-    if isinstance(listed, list) and key in listed:
-        return []
-    states = fsm_data.get("states")
-    if isinstance(states, dict) and any(
-        key in _declared_names(other) for other in states.values()
+    found = []
+    key = state.call.result_key
+    earlier = next(
+        other
+        for other in definition.states.values()
+        if other is state or (other.call is not None and other.call.result_key == key)
+    )
+    if earlier is not state:
+        found.append(
+            f"Call state '{state.id}' writes its result to '{key}', which call state "
+            f"'{earlier.id}' also writes: each record is stamped with its state, so both "
+            "run, but the later record replaces the earlier one, and an edge that reads "
+            "the first result after the second call ran reads the second; give each call "
+            "state its own result_key"
+        )
+    choose = state.call.choose
+    if choose is not None and choose.key not in (
+        *definition.handler_only_keys,
+        *_extracted_names(definition),
     ):
-        return []
-    return [
-        f"Call state '{state_id}' chooses its target by '{key}', which no state "
-        "extracts and handler_only_keys does not list: only the host could write "
-        "it, and with no value the call takes its fallback or ends failed "
-        "(unknown_target)"
-    ]
+        found.append(
+            f"Call state '{state.id}' chooses its target by '{choose.key}', which no state "
+            "extracts and handler_only_keys does not list: only the host could write "
+            "it, and with no value the call takes its fallback or ends failed "
+            "(unknown_target)"
+        )
+    return found

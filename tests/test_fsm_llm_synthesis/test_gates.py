@@ -8,7 +8,6 @@ through the real gates and through ``GateReport`` directly.
 
 import copy
 import re
-import types
 from typing import Any
 
 import pytest
@@ -68,11 +67,6 @@ def events(monkeypatch):
             log.append("G1")
             super().__init__(**kw)
 
-    class SpyValidator(FSMValidator):
-        def validate(self):
-            log.append("G2")
-            return super().validate()
-
     def spy(name: str, real: Any):
         def call(*a: Any, **kw: Any):
             log.append(name)
@@ -81,7 +75,6 @@ def events(monkeypatch):
         return call
 
     monkeypatch.setattr(gates, "FSMDefinition", SpyDefinition)
-    monkeypatch.setattr(gates, "FSMValidator", SpyValidator)
     for name, attr in (
         ("G3", "analyze_data_flow"),
         ("G4", "analyze_liveness"),
@@ -95,7 +88,7 @@ def events(monkeypatch):
 class TestOrder:
     def test_a_pass_runs_g1_to_g6a_once_each(self, valid_fsm, events):
         assert _run(valid_fsm).passed
-        assert events == ["G1", "G2", "G3", "G4", "G6a", "G5"]
+        assert events == ["G1", "G3", "G4", "G6a", "G5"]
 
     def test_a_g1_failure_runs_no_typed_analysis(self, valid_fsm, events):
         valid_fsm["initial_state"] = 5
@@ -131,28 +124,6 @@ class TestOrder:
         ]
         assert report.verdicts["G6a"] == "fail" and report.verdicts["G4"] == "pass"
         assert "G6a edge-unfireable [ask]:" in report.repair_text()
-
-    @staticmethod
-    def _stub_validator(monkeypatch, outcomes):
-        """A validator that answers each call from ``outcomes`` (errors, warnings)."""
-        calls = iter(outcomes)
-
-        class Stub:
-            def __init__(self, data):
-                pass
-
-            def validate(self):
-                errors, warnings = next(calls)
-                return types.SimpleNamespace(errors=errors, warnings=warnings)
-
-        monkeypatch.setattr(gates, "FSMValidator", Stub)
-
-    def test_g2_errors_fail_and_warnings_do_not(self, valid_fsm, monkeypatch):
-        self._stub_validator(monkeypatch, [(["no terminal"], []), ([], ["w"])])
-        report = _run(valid_fsm)
-        assert [(f.gate, f.message) for f in report.findings] == [("G2", "no terminal")]
-        assert report.data is None and report.verdicts["G3"] == "pass"
-        assert _run(valid_fsm).passed  # warnings only
 
     def test_a_pass_carries_a_loaded_valid_definition_and_a_copy_of_the_compile(
         self, valid_fsm

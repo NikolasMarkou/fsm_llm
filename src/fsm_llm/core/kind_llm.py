@@ -1,5 +1,4 @@
-"""The ``llm`` kind's hooks: the lint of its raw state, its result-key and declared-tool
-readers, its state check and its ``say`` text.
+"""The ``llm`` kind's hooks: its lint, declared-tool readers, state check and ``say`` text.
 
 A leaf: standard library only, never logs, imports nothing from ``fsm_llm``.
 ``state_kinds`` builds the ``LLM`` spec from these hooks; the contract of each is
@@ -11,35 +10,45 @@ from __future__ import annotations
 from typing import Any
 
 
-def _llm_lint_raw(
-    state_id: str, state: dict[str, Any], fsm_data: dict[str, Any], services: Any
-) -> list[str]:
+def _string_literals(node: Any) -> set[str]:
+    """Every ``str`` leaf of a JsonLogic expression (keys excluded)."""
+    # Never make this recursive: a condition's data list is not depth-checked.
+    found: set[str] = set()
+    seen: set[int] = set()
+    stack = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            found.add(item)
+        elif isinstance(item, (dict, list)) and id(item) not in seen:
+            seen.add(id(item))
+            stack.extend(item.values() if isinstance(item, dict) else item)
+    return found
+
+
+def _llm_lint(state: Any, definition: Any) -> list[str]:
     """Warn when the transitions do not cover both statuses of the record.
 
     Covered means an unconditional transition, or ``ok`` and ``failed`` each named as a
     string literal in some condition. An uncovered status stalls the state: skip-if-set
     makes no further call, so the step budget burns.
     """
-    transitions = state.get("transitions") or []
-    if any(not t.get("conditions") for t in transitions):
+    if any(not t.conditions for t in state.transitions):
         return []
-    named: set[str] = set()
-    for transition in transitions:
-        for condition in transition.get("conditions") or []:
-            named |= services.string_literals(condition.get("logic"))
+    named = {
+        literal
+        for t in state.transitions
+        for condition in t.conditions
+        for literal in _string_literals(condition.logic)
+    }
     missing = [status for status in ("ok", "failed") if status not in named]
     if not missing:
         return []
     return [
-        f"LLM state '{state_id}' has no transition for result "
+        f"LLM state '{state.id}' has no transition for result "
         f"status(es) {missing} and no unconditional transition: such a "
         "turn stays in the state and makes no further call"
     ]
-
-
-def _llm_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    key: str = state["llm"].get("result_key") or services.default_result_key
-    return key
 
 
 def _tool_names(tools: object) -> tuple[str | None, ...]:

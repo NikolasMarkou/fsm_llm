@@ -8,8 +8,7 @@ and judges the shape and imports nothing that could resolve a name (no ``llm``, 
 ``tools`` or ``agents``); the host gives the objects behind the names in a catalog the
 engine reads. A role is a claim and never authorizes anything.
 
-``role_problem`` is the one loader rule; ``FSMDefinition`` raises it as a ``ValueError``, so
-``FSMValidator`` reports the same defect and is never stricter than the loader.
+``role_problem`` is the one loader rule; ``FSMDefinition`` raises it as a ``ValueError``.
 """
 
 from __future__ import annotations
