@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Monitor: the Builder no longer launches a built-in agent in place of an invalid agent draft.
 - **BREAKING:** `ResponseGenerationResponse` refuses an unknown field; it was dropped silently.
 - `fsm_llm.fileio` names what an editor of stored files shares: `root_dir`, `unlinked_child`, `read_for_editor`, `check_text`, `checked_bytes`, `save_stored`, `delete_stored`, `refuse_other_spelling`, `spelled_otherwise` and `CREATE_MODE`.
+- The loader names every broken edge and the states it orphans in one message. A structural defect beside a field error is reported on the next run, once the fields are right.
+- `FSMGraphNode` and `FSMGraphEdge` have `requires`, the required context keys.
 - The validator names each loop of a graph once, instead of every simple cycle.
 
 ### Removed
@@ -92,6 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `TransitionEvaluatorConfig` and the `transition_config` setting of `API`, `Agent` and `RunContext.api_settings` are gone, with the `extracted_data` argument of `evaluate_transitions`: neither flag changed an outcome. `API` refuses the keyword by name.
 - **BREAKING:** `fsm_llm.core.definitions` loses `SCHEMA_PATH`, `schema_text`, `executable_json_schema` and the generated file `schemas/executable.schema.json`. New form: `ExecutableEnvelope.model_json_schema()`.
 - **BREAKING:** `StateKindName`, `get_kind`, `status_of_tool_status`, `ClassificationResult.is_below_default_threshold` and `RoleFacts.from_dict` (use `read_facts`) are gone.
+- **BREAKING:** `ENVELOPE_1X_REFUSAL`, `WORKFLOW_REFUSAL`, `is_envelope_1x`, `has_workflow_body`, `parse_version` and `expand.template_identity` are gone.
+- **BREAKING:** `RawLintServices`, the `KindSpec` hooks `lint_raw` and `raw_result_key`, and the functions `unknown_initial_state_message`, `dangling_transition_message` and `orphaned_states_message` are gone. New form: `KindSpec.lint(state, definition)`.
 - **BREAKING:** The sentences that named the converter for a 1.x executable document or a `workflow` body are gone; the models refuse the same documents by field.
 - **BREAKING:** `fsm_llm.runtime` loses `llm_call`, `scoped_iter`, `DECLARED_TYPES`, `PRODUCED_TYPES`, `LlmCall.stream` and `EventType.COMPACTION_EPOCH`. New form: `allm_call` and `LlmCall.astream`.
 - **BREAKING:** `EventLog` loses `tool_call`, `put_blob`, `has_writer` and `open_writer_count`. New form: `tool_begin` with `tool_end`, and `put_json`.
