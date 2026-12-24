@@ -1,6 +1,6 @@
 // Plan 030aea07 step 15: the Builder design workspace (builder_design.js) on the stub DOM.
 // One session per scenario; every answer is a canned reply that follows findings/design-contract.md.
-import { el, serve, sleep, out } from './stub.mjs';
+import { el, serve, sleep, out, collecting } from './stub.mjs';
 import * as builder from '../static/pages/builder.js';
 import * as design from '../static/pages/builder_design.js';
 
@@ -47,10 +47,11 @@ serve(async (url, opts) => {
 builder.setDeps({ showPage() {}, refreshInstances() {} });
 
 const page = el('page-builder'), ws = el('builder-workspace');
+for (const id of ['builder-workspace', 'builder-design-header', 'builder-chips']) el(id).setAttribute('hidden', '');   // as in the template
 const shown = id => el(id).attrs.hidden === undefined;
 const bubbles = () => el('builder-chat').html.join('');
 const html = id => el(id).innerHTML;
-async function begin(design0 = mk({ versions: [], suggestions: [], check: null, can_undo: false }), reply = null) {
+async function begin(design0 = collecting, reply = null) {
     log.commands.length = 0; log.starts.length = 0;
     builder.resetBuilder();
     el('builder-chat').html.length = 0;
@@ -61,20 +62,15 @@ async function begin(design0 = mk({ versions: [], suggestions: [], check: null, 
 async function say(text, ms = 30) { el('builder-message-input').value = text; builder.sendBuilderMessage(); await sleep(ms); }
 const result = {};
 
-// --- 1. a start reply with a design turns the workspace on
+// --- 1. before the first draft the workspace is off: the state panel says what is still needed
 await begin();
-result.collect = {
-    on: page.classList.contains('builder-design-on'), workspace: shown('builder-workspace'), header: shown('builder-design-header'), chips: shown('builder-chips'),
-    statePanelHidden: el('builder-state-panel').attrs.hidden === '',
-    chipsDisabled: (html('builder-chips').match(/disabled/g) || []).length,
-    placeholder: el('builder-message-input').placeholder,
-    selected: ['draft', 'diagram', 'diff', 'checks', 'try', 'versions'].map(t => el(`dtab-${t}`).attrs['aria-selected']),
-    chipsRow: html('design-header-chips'),
-};
+const workspace = () => ({ on: page.classList.contains('builder-design-on'), workspace: shown('builder-workspace'), header: shown('builder-design-header'), chips: shown('builder-chips'), statePanel: shown('builder-state-panel') });
+result.collect = { ...workspace(), state: html('builder-state-content'), placeholder: el('builder-message-input').placeholder };
 
 // --- 2. a build reply: versions, checks, suggestion cards in the chat, the legacy result moved into the Draft pane
 await say('build it', 60);
 result.built = {
+    ...workspace(), selected: ['draft', 'diagram', 'diff', 'checks', 'try', 'versions'].map(t => el(`dtab-${t}`).attrs['aria-selected']),
     draftSlot: (el('builder-draft-slot').children || []).map(c => c.id), diagramSlot: (el('builder-diagram-slot').children || []).map(c => c.id),
     statusSlot: (el('builder-status-slot').children || []).map(c => c.id),
     cards: html('builder-design-cards').includes('dcard-title'), resultPanel: el('builder-result-panel').style.display,
@@ -209,7 +205,7 @@ progressReply = { stage: 'repair', detail: 'round 1 of 2' };
 log.progress = 0;
 await say('change it', 10);
 await sleep(1450);
-result.progress = { polls: log.progress, line: html('builder-progress-live'), time: el('builder-progress-time').textContent, container: html('builder-progress'), shown: shown('builder-progress'), chipsOff: chipOff('show') };
+result.progress = { polled: log.progress >= 2, line: html('builder-progress-live'), time: /^\d+ s$/.test(el('builder-progress-time').textContent), container: html('builder-progress'), shown: shown('builder-progress'), chipsOff: chipOff('show') };
 let releasePoll; progressGate = new Promise(r => { releasePoll = r; });
 await sleep(1300);                                           // a poll is now pending
 progressReply = { stage: 'judge', detail: 'late poll' };
@@ -261,7 +257,7 @@ await sleep(40);
 await begin(mk({ editable: false, editable_reason: `hand logic ${HOSTILE}`, loaded_name: 'ro', versions: [versions[0]], can_undo: false, suggestions: [], check: null }), null);
 startReply = { session_id: 's1', reply: 'opened', internal_state: {}, ...fields(), design: mk({ editable: false, editable_reason: `hand logic ${HOSTILE}`, loaded_name: 'ro', versions: [{ ...versions[0], current: true }], can_undo: false, suggestions: [], check: null }) };
 builder.startBuilderSession(); await sleep(30);
-commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ editable: false, versions: [{ ...versions[0], current: true }], can_undo: false, suggestions: [], check: null }) });
+commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ editable: false, editable_reason: `hand logic ${HOSTILE}`, versions: [{ ...versions[0], current: true }], can_undo: false, suggestions: [], check: null }) });
 log.commands.length = 0;
 await say('please add a state', 20);
 const freeText = { requests: log.commands.length, bubble: bubbles().includes('read-only here') };
@@ -279,6 +275,7 @@ result.readonly = {
 };
 
 // --- 15. Open saved and Resume: lists (escaped), start bodies
+await begin();
 await design.loadStartLists();
 result.open = { btn: shown('builder-open-btn'), body: html('builder-open-body') };
 builder.resetBuilder();
@@ -317,10 +314,9 @@ const hostile = {
     check: { kind: 'fsm', is_valid: false, needs_repair: true, info: [H], errors: [{ severity: H, code: H, where: H, message: H, fix: H, repairable: true }], warnings: [] },
     diff: { from: 1, to: 1, kind: 'fsm', text: H, changes: [{ area: H, op: H, key: H, fields: [{ name: H, summary: H }] }] },
     run: { kind: H, status: H, seconds: 1, reason: H, error: H, model: H, greeting: H, turns: [{ message: H, reply: H, state: H, keys: [H] }], states: [H], final_state: H, terminal: false, data: { [H]: H }, outputs: { [H]: H }, answer: H },
-    progress: null,
 };
 await begin();
-sendReply = { session_id: 's1', response: H, internal_state: { builder_progress: { percentage: 'x', missing: [H] } }, ...fields({ artifact: hostileArt, artifact_json: JSON.stringify(hostileArt) }), design: hostile };
+sendReply = { session_id: 's1', reply: H, internal_state: { builder_progress: { percentage: 'x', missing: [H] } }, ...fields({ artifact: hostileArt, artifact_json: JSON.stringify(hostileArt) }), design: hostile };
 await say(H, 60);
 const ids = ['design-header-chips', 'design-readonly', 'design-checks', 'design-diff-controls', 'design-diff-body', 'design-try-composer', 'design-try-report', 'design-versions', 'builder-chips', 'builder-design-cards', 'design-diagram-empty'];
 result.hostileAll = { bad: ids.filter(id => /<img/i.test(html(id))), chat: /<img/i.test(bubbles()), escapedSomewhere: ids.some(id => html(id).includes('&lt;img')) && bubbles().includes('&lt;img'), shown: shown('builder-workspace') };

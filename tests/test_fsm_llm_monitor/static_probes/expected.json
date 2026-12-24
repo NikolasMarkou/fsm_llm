@@ -1,0 +1,3737 @@
+{
+ "agent_select": {
+  "launchSelect": {
+   "shape": [
+    {
+     "group": "Needs tools",
+     "options": [
+      [
+       "auto_memory",
+       "auto_memory"
+      ],
+      [
+       "react",
+       "react"
+      ]
+     ]
+    },
+    {
+     "group": "No tools needed",
+     "options": [
+      [
+       "debate",
+       "debate"
+      ],
+      [
+       "adapt",
+       "adapt"
+      ],
+      [
+       "<img src=x onerror=alert(1)>",
+       "<img src=x onerror=alert(1)>"
+      ]
+     ]
+    }
+   ],
+   "value": "react",
+   "innerHTML": "",
+   "wrapper": ""
+  },
+  "noTools": "none",
+  "optionalTools": "",
+  "reopened": {
+   "value": "adapt",
+   "fetches": 1
+  },
+  "needsOne": {
+   "posts": 0,
+   "status": "<span class=\"error-message\">Add at least one tool for react</span>"
+  },
+  "namedTools": {
+   "posts": 1,
+   "body": {
+    "agent_type": "auto_memory",
+    "task": "task",
+    "max_iterations": 10,
+    "tools": [],
+    "label": ""
+   }
+  },
+  "viz": {
+   "shape": [
+    [
+     "debate",
+     "debate"
+    ],
+    [
+     "auto_memory",
+     "auto_memory"
+    ],
+    [
+     "react",
+     "react"
+    ],
+    [
+     "adapt",
+     "adapt"
+    ],
+    [
+     "<img src=x onerror=alert(1)>",
+     "<img src=x onerror=alert(1)>"
+    ],
+    [
+     "evaluator_optimizer",
+     "evaluator_optimizer"
+    ]
+   ],
+   "value": "react",
+   "innerHTML": "",
+   "drawn": [
+    "/api/agent/visualize?agent_type=react"
+   ]
+  }
+ },
+ "agent_select_empty": {
+  "empty": {
+   "launch": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "viz": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "launchValue": "",
+   "vizValue": "",
+   "toast": []
+  },
+  "junk": {
+   "launch": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "viz": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "launchValue": "",
+   "vizValue": "",
+   "toast": []
+  },
+  "badrows": {
+   "launch": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "viz": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "launchValue": "",
+   "vizValue": "",
+   "toast": []
+  },
+  "fail": {
+   "launch": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "viz": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "launchValue": "",
+   "vizValue": "",
+   "toast": [
+    "Agent types failed to load: down"
+   ]
+  },
+  "recovered": {
+   "launch": [
+    {
+     "group": "No tools needed",
+     "options": [
+      [
+       "react",
+       "react"
+      ]
+     ]
+    }
+   ],
+   "viz": [
+    [
+     "react",
+     "react",
+     false
+    ]
+   ],
+   "launchValue": "react",
+   "vizValue": "react",
+   "toast": [
+    "Agent types failed to load: down"
+   ],
+   "asked": 1
+  },
+  "nothingToLaunch": {
+   "posted": 0,
+   "status": "<span class=\"error-message\">No agent type available</span>",
+   "launch": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "viz": [
+    [
+     "",
+     "No agent types available",
+     true
+    ]
+   ],
+   "launchValue": "",
+   "vizValue": "",
+   "toast": [
+    "Agent types failed to load: down"
+   ]
+  }
+ },
+ "builder_apply_save": {
+  "invalidFirst": {
+   "panel": "block",
+   "form": "",
+   "name": "My Bot"
+  },
+  "invalidThenApplied": {
+   "panel": "block",
+   "form": "",
+   "name": "Fixed Bot"
+  },
+  "validFirst": {
+   "panel": "block",
+   "form": "",
+   "name": "My Bot"
+  },
+  "validThenApplied": {
+   "panel": "block",
+   "form": "",
+   "name": "Fixed Bot",
+   "status": ""
+  },
+  "specFirst": {
+   "panel": "none",
+   "form": "",
+   "name": "Fixed Bot"
+  },
+  "specThenApplied": {
+   "panel": "none",
+   "form": "",
+   "name": "Fixed Bot"
+  },
+  "runnableWorkflowApplied": {
+   "panel": "block",
+   "form": "",
+   "name": "W3"
+  }
+ },
+ "builder_cancel": {
+  "whileSending": {
+   "cancelShown": "",
+   "status": "<span class=\"status-msg status-info\">Building artifact... N s</span>"
+  },
+  "cancelled": {
+   "deletes": [
+    "/api/builder/s1?force=true"
+   ],
+   "aborted": true,
+   "cancelBtn": "none",
+   "input": "none",
+   "bubble": true,
+   "noAbortBubble": true,
+   "status": "<span class=\"status-msg status-info\">Cancelled</span>"
+  },
+  "reset": {
+   "deletes": [
+    "/api/builder/s2?force=true"
+   ],
+   "aborted": true,
+   "cancelBtn": "none"
+  },
+  "restart": {
+   "deletes": [
+    "/api/builder/s3?force=true"
+   ],
+   "aborted": true
+  },
+  "finished": {
+   "cancelBtn": "none",
+   "timerStopped": true
+  },
+  "deletesAfterNoop": 4
+ },
+ "builder_design": {
+  "collect": {
+   "on": false,
+   "workspace": false,
+   "header": false,
+   "chips": false,
+   "statePanel": true,
+   "state": "<div class=\"builder-state-section\"><h4>Session</h4><div class=\"builder-state-kv\"><span class=\"key\">Phase</span><span class=\"val\"><span class=\"builder-state-badge\">n/a</span></span><span class=\"key\">Turn</span><span class=\"val\">0</span></div></div><div class=\"builder-state-section\"><h4>Progress</h4><div class=\"builder-state-progress\"><div class=\"builder-state-progress-bar\" style=\"width:40%\"></div></div><div class=\"builder-state-kv\"><span class=\"key\">Complete</span><span class=\"val\">40%</span><span class=\"key\">Missing</span><span class=\"val\">a thing &lt;i&gt;x&lt;/i&gt;</span></div></div>",
+   "placeholder": "Describe what you want to build... (Enter to send)"
+  },
+  "built": {
+   "on": true,
+   "workspace": true,
+   "header": true,
+   "chips": true,
+   "statePanel": false,
+   "selected": [
+    "true",
+    "false",
+    "false",
+    "false",
+    "false",
+    "false"
+   ],
+   "draftSlot": [
+    "builder-result-panel"
+   ],
+   "diagramSlot": [
+    "builder-result-graph"
+   ],
+   "statusSlot": [
+    "builder-status"
+   ],
+   "cards": true,
+   "resultPanel": "block",
+   "chat": "<div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>hi</p></div></div><div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>build it</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>built</p></div></div><div class=\"chat-suggest\" role=\"group\" aria-label=\"Suggestions for version 3\"><div class=\"chat-suggest-head\"><span><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 13 11 5M10 2.5v2M13.5 6h-2M12.5 3.5l-1.2 1.2M5.5 3v1.6M4.7 3.8H6.3\"/></svg> Suggestions for v3</span><button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"fix-all\" data-version=\"3\">Fix all</button></div><div class=\"dsug dsug-error\"><span class=\"dfinding-icon\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.6v4M8 11.2v.2\"/></svg></span><div class=\"dsug-body\"><div class=\"dsug-title\">Fix a &lt;img src=x onerror=alert(1)&gt;</div><div class=\"dsug-detail\">detail</div><span class=\"dwhere\">a</span></div><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"fix\" data-number=\"1\" data-version=\"3\">Fix</button></div><div class=\"dsug dsug-warning\"><span class=\"dfinding-icon\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg></span><div class=\"dsug-body\"><div class=\"dsug-title\">Say something</div><span class=\"dwhere\">b</span></div><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"fix\" data-number=\"2\" data-version=\"3\">Fix</button></div></div>",
+   "versions": "<div class=\"dver-bar\"><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"undo\" data-fk=\"v-undo\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 3 2.2 5.8 5 8.6\"/><path d=\"M2.6 5.8H9a4.4 4.4 0 0 1 0 8.8H5.5\"/></svg><span>Undo</span></button>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"redo\" data-fk=\"v-redo\" disabled><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M11 3l2.8 2.8L11 8.6\"/><path d=\"M13.4 5.8H7a4.4 4.4 0 0 0 0 8.8h3.5\"/></svg><span>Redo</span></button>\n        <span class=\"dver-save dsess\"><input type=\"text\" class=\"dsess-name\" data-sess=\"name\" data-fk=\"sess-name\" value=\"\" maxlength=\"64\" placeholder=\"Session name\" aria-label=\"Name to keep this design session under\" autocomplete=\"off\">\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"save_session\" data-fk=\"v-save\" title=\"Keep this design session in the library so it can be resumed later; every change is written to it from then on\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 2.5h8l2.5 2.5v8.5H3z\"/><path d=\"M5.5 2.5v3.5h4V2.5M5.5 13.5V9.5h5v4\"/></svg><span>Save session</span></button></span></div><ol class=\"dtimeline\" aria-label=\"Versions, newest first\"><li class=\"dver dver-current\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"3\" data-fk=\"goto-3\" aria-current=\"step\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v3</strong><span class=\"dbadge dbadge-src-fix\">fix</span><span class=\"ddot ddot-bad\" role=\"img\" aria-label=\"not valid\"></span><span class=\"dwarn-n\" title=\"1 warning\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg>1</span><span class=\"dbadge dbadge-current\">current</span></span>\n            <span class=\"dver-change\">third</span></span></button></li><li class=\"dver\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"2\" data-fk=\"goto-2\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v2</strong><span class=\"dbadge dbadge-src-refine\">refine</span><span class=\"ddot ddot-ok\" role=\"img\" aria-label=\"valid\"></span><span class=\"dwarn-n\" title=\"1 warning\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg>1</span></span>\n            <span class=\"dver-change\">second &lt;img src=x onerror=alert(1)&gt;</span></span></button></li><li class=\"dver\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"1\" data-fk=\"goto-1\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v1</strong><span class=\"dbadge dbadge-src-build\">build</span><span class=\"ddot ddot-ok\" role=\"img\" aria-label=\"valid\"></span></span>\n            <span class=\"dver-change\">first</span></span></button></li></ol>",
+   "checksBadge": "3",
+   "headerChips": "<span class=\"dchip dchip-kind dchip-kind-fsm\">FSM</span><span class=\"dchip dchip-model\" title=\"Model of this session\">m/x</span><span class=\"dchip dchip-version\">Version 3 of 3</span><span class=\"dchip dchip-bad\" title=\"The draft fails the checks\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.6v4M8 11.2v.2\"/></svg><span>Not valid</span></span>",
+   "placeholder": "Describe a change, or type a /command (Enter to send)"
+  },
+  "tabs": {
+   "initial": {
+    "selected": [
+     "draft"
+    ],
+    "tabindex0": [
+     "draft"
+    ],
+    "panes": [
+     "draft"
+    ]
+   },
+   "checks": {
+    "selected": [
+     "checks"
+    ],
+    "tabindex0": [
+     "checks"
+    ],
+    "panes": [
+     "checks"
+    ]
+   },
+   "right": {
+    "prevented": true,
+    "selected": [
+     "try"
+    ],
+    "tabindex0": [
+     "try"
+    ],
+    "panes": [
+     "try"
+    ]
+   },
+   "left": {
+    "selected": [
+     "versions"
+    ],
+    "tabindex0": [
+     "versions"
+    ],
+    "panes": [
+     "versions"
+    ]
+   },
+   "home": {
+    "selected": [
+     "draft"
+    ],
+    "tabindex0": [
+     "draft"
+    ],
+    "panes": [
+     "draft"
+    ]
+   },
+   "end": {
+    "selected": [
+     "versions"
+    ],
+    "tabindex0": [
+     "versions"
+    ],
+    "panes": [
+     "versions"
+    ]
+   },
+   "other": false,
+   "unknown": {
+    "selected": [
+     "versions"
+    ],
+    "tabindex0": [
+     "versions"
+    ],
+    "panes": [
+     "versions"
+    ]
+   }
+  },
+  "checks": {
+   "html": "<div class=\"dchecks-head\"><div class=\"dchecks-count\"><span class=\"dnum dnum-bad\">1</span> error<span class=\"dnum dnum-warn\">2</span> warnings</div>\n           <button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"fix-all\" data-fk=\"fix-all\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 13 11 5M10 2.5v2M13.5 6h-2M12.5 3.5l-1.2 1.2M5.5 3v1.6M4.7 3.8H6.3\"/></svg><span>Fix all</span></button></div><div class=\"dfindings\"><article class=\"dfinding dfinding-error\"><span class=\"dfinding-icon\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.6v4M8 11.2v.2\"/></svg></span>\n        <div class=\"dfinding-body\"><div class=\"dfinding-top\"><span class=\"dwhere\">a</span><span class=\"dcode\">hollow-state</span></div>\n        <p class=\"dfinding-msg\">a is hollow &lt;img src=x onerror=alert(1)&gt;</p><p class=\"dfinding-fix\"><span>Suggested</span> name a key</p></div><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"fix\" data-number=\"1\" data-fk=\"fix-1\" title=\"Apply this suggestion as one change request\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 13 11 5M10 2.5v2M13.5 6h-2M12.5 3.5l-1.2 1.2M5.5 3v1.6M4.7 3.8H6.3\"/></svg><span>Fix</span></button></article><article class=\"dfinding dfinding-warning\"><span class=\"dfinding-icon\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg></span>\n        <div class=\"dfinding-body\"><div class=\"dfinding-top\"><span class=\"dwhere\">b</span><span class=\"dcode\">silent-state</span></div>\n        <p class=\"dfinding-msg\">b is silent</p></div><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"fix\" data-number=\"2\" data-fk=\"fix-2\" title=\"Apply this suggestion as one change request\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 13 11 5M10 2.5v2M13.5 6h-2M12.5 3.5l-1.2 1.2M5.5 3v1.6M4.7 3.8H6.3\"/></svg><span>Fix</span></button></article><article class=\"dfinding dfinding-warning\"><span class=\"dfinding-icon\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg></span>\n        <div class=\"dfinding-body\"><div class=\"dfinding-top\"><span class=\"dwhere\">z</span><span class=\"dcode\">other</span></div>\n        <p class=\"dfinding-msg\">no suggestion</p></div></article></div><h3 class=\"dsection\">Notes</h3><ul class=\"dnotes\"><li>one note</li></ul>"
+  },
+  "versionsHtml": "<div class=\"dver-bar\"><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"undo\" data-fk=\"v-undo\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 3 2.2 5.8 5 8.6\"/><path d=\"M2.6 5.8H9a4.4 4.4 0 0 1 0 8.8H5.5\"/></svg><span>Undo</span></button>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"redo\" data-fk=\"v-redo\" disabled><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M11 3l2.8 2.8L11 8.6\"/><path d=\"M13.4 5.8H7a4.4 4.4 0 0 0 0 8.8h3.5\"/></svg><span>Redo</span></button>\n        <span class=\"dver-save dsess\"><input type=\"text\" class=\"dsess-name\" data-sess=\"name\" data-fk=\"sess-name\" value=\"\" maxlength=\"64\" placeholder=\"Session name\" aria-label=\"Name to keep this design session under\" autocomplete=\"off\">\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"save_session\" data-fk=\"v-save\" title=\"Keep this design session in the library so it can be resumed later; every change is written to it from then on\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 2.5h8l2.5 2.5v8.5H3z\"/><path d=\"M5.5 2.5v3.5h4V2.5M5.5 13.5V9.5h5v4\"/></svg><span>Save session</span></button></span></div><ol class=\"dtimeline\" aria-label=\"Versions, newest first\"><li class=\"dver dver-current\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"3\" data-fk=\"goto-3\" aria-current=\"step\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v3</strong><span class=\"dbadge dbadge-src-fix\">fix</span><span class=\"ddot ddot-bad\" role=\"img\" aria-label=\"not valid\"></span><span class=\"dwarn-n\" title=\"1 warning\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg>1</span><span class=\"dbadge dbadge-current\">current</span></span>\n            <span class=\"dver-change\">third</span></span></button></li><li class=\"dver\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"2\" data-fk=\"goto-2\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v2</strong><span class=\"dbadge dbadge-src-refine\">refine</span><span class=\"ddot ddot-ok\" role=\"img\" aria-label=\"valid\"></span><span class=\"dwarn-n\" title=\"1 warning\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg>1</span></span>\n            <span class=\"dver-change\">second &lt;img src=x onerror=alert(1)&gt;</span></span></button></li><li class=\"dver\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"1\" data-fk=\"goto-1\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v1</strong><span class=\"dbadge dbadge-src-build\">build</span><span class=\"ddot ddot-ok\" role=\"img\" aria-label=\"valid\"></span></span>\n            <span class=\"dver-change\">first</span></span></button></li></ol>",
+  "commands": [
+   {
+    "command": "fix",
+    "args": {
+     "numbers": [
+      2
+     ]
+    },
+    "sid": "s1"
+   },
+   {
+    "command": "fix",
+    "args": {
+     "all": true
+    },
+    "sid": "s1"
+   },
+   {
+    "command": "fix",
+    "args": {
+     "run": true
+    },
+    "sid": "s1"
+   },
+   {
+    "command": "goto",
+    "args": {
+     "number": 1
+    },
+    "sid": "s1"
+   },
+   {
+    "command": "undo",
+    "args": {},
+    "sid": "s1"
+   },
+   {
+    "command": "show",
+    "args": {},
+    "sid": "s1"
+   },
+   {
+    "command": "check",
+    "args": {},
+    "sid": "s1"
+   },
+   {
+    "command": "diff",
+    "args": {},
+    "sid": "s1"
+   },
+   {
+    "command": "save_session",
+    "args": {},
+    "sid": "s1"
+   }
+  ],
+  "userEcho": true,
+  "chipsNoRequest": {
+   "requests": 0,
+   "tab": [
+    "try"
+   ]
+  },
+  "autoDiff": {
+   "noRepeat": 0,
+   "opened": [
+    {
+     "command": "diff",
+     "args": {},
+     "sid": "s1"
+    }
+   ],
+   "total": 1
+  },
+  "typed": [
+   {
+    "command": "fix",
+    "args": {
+     "numbers": [
+      1,
+      3
+     ]
+    }
+   },
+   {
+    "command": "fix",
+    "args": {
+     "all": true
+    }
+   },
+   {
+    "command": "diff",
+    "args": {
+     "a": 1,
+     "b": 3
+    }
+   },
+   {
+    "command": "diff",
+    "args": {}
+   },
+   {
+    "command": "try",
+    "args": {
+     "messages": [
+      "a",
+      "b"
+     ]
+    }
+   },
+   {
+    "command": "undo",
+    "args": {}
+   },
+   {
+    "command": "redo",
+    "args": {}
+   },
+   {
+    "command": "save_session",
+    "args": {}
+   },
+   {
+    "command": "save_session",
+    "args": {
+     "name": "my draft"
+    }
+   },
+   {
+    "command": "goto",
+    "args": {
+     "number": 2
+    }
+   },
+   {
+    "command": "show",
+    "args": {}
+   },
+   {
+    "command": "check",
+    "args": {}
+   },
+   {
+    "command": "save",
+    "args": {}
+   },
+   {
+    "command": "save",
+    "args": {
+     "name": "my-name"
+    }
+   },
+   {
+    "command": "save",
+    "args": {
+     "name": "my-name",
+     "allow_invalid": true
+    }
+   },
+   {
+    "command": "save",
+    "args": {
+     "allow_invalid": true
+    }
+   }
+  ],
+  "typedBad": {
+   "requests": 0,
+   "bubbles": 12,
+   "text": true,
+   "help": true,
+   "saveHelp": true
+  },
+  "diff": {
+   "sent": [
+    {
+     "command": "diff",
+     "args": {
+      "a": 1,
+      "b": 3
+     },
+     "sid": "s1"
+    }
+   ],
+   "controls": "<label class=\"dsel\"><span>From</span><select data-diff-sel=\"a\" aria-label=\"Compare from version\"><option value=\"1\" selected>v1 build</option><option value=\"2\">v2 refine</option><option value=\"3\">v3 fix (current)</option></select></label>\n        <span class=\"dsel-arrow\" aria-hidden=\"true\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M2.5 8h11M9.5 4l4 4-4 4\"/></svg></span>\n        <label class=\"dsel\"><span>To</span><select data-diff-sel=\"b\" aria-label=\"Compare to version\"><option value=\"1\">v1 build</option><option value=\"2\">v2 refine</option><option value=\"3\" selected>v3 fix (current)</option></select></label>\n        <button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"diff-run\" data-fk=\"diff-run\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 2.5v8M2.5 5H7.5M11 13.5v-8M8.5 11h5\"/></svg><span>Compare</span></button>",
+   "body": "<div class=\"ddiff-summary\"><strong>v1</strong> to <strong>v3</strong><span class=\"dnum dnum-ok\">1 added</span><span class=\"dnum dnum-bad\">1 removed</span><span class=\"dnum dnum-warn\">1 changed</span></div><div class=\"ddiff-rows\"><div class=\"ddiff-row ddiff-added\"><span class=\"ddiff-sign\" aria-hidden=\"true\">+</span><div class=\"ddiff-main\"><div class=\"ddiff-top\"><span class=\"ddiff-op\">added</span><span class=\"dwhere\">state</span><code class=\"ddiff-key\">new &lt;img src=x onerror=alert(1)&gt;</code></div><ul class=\"ddiff-fields\"><li><span class=\"ddiff-fname\">purpose</span> <span class=\"ddiff-fsum\">says &lt;img src=x onerror=alert(1)&gt;</span></li></ul></div></div><div class=\"ddiff-row ddiff-removed\"><span class=\"ddiff-sign\" aria-hidden=\"true\">-</span><div class=\"ddiff-main\"><div class=\"ddiff-top\"><span class=\"ddiff-op\">removed</span><span class=\"dwhere\">edge</span><code class=\"ddiff-key\">a -&gt; b</code></div></div></div><div class=\"ddiff-row ddiff-changed\"><span class=\"ddiff-sign\" aria-hidden=\"true\">~</span><div class=\"ddiff-main\"><div class=\"ddiff-top\"><span class=\"ddiff-op\">changed</span><span class=\"dwhere\">state</span><code class=\"ddiff-key\">b</code></div><ul class=\"ddiff-fields\"><li><span class=\"ddiff-fname\">x</span> <span class=\"ddiff-fsum\">y</span></li></ul></div></div></div><details class=\"ddiff-plain\"><summary>Plain text</summary><pre>plain text</pre></details>",
+   "tab": [
+    "diff"
+   ]
+  },
+  "diffEmpty": "<div class=\"ddiff-summary\"><strong>v2</strong> to <strong>v2</strong></div><div class=\"ws-empty ws-empty-compact\"><h3>No change.</h3></div><div class=\"ddiff-rows\"></div>",
+  "tryEmpty": {
+   "requests": 0,
+   "bubble": true
+  },
+  "tryRows": "<p class=\"dtry-intro\">Type what a user would say, one message per row. The draft answers each in order.</p><div class=\"dtry-rows\"><div class=\"dtry-row\"><span class=\"dtry-n\">1</span><input type=\"text\" class=\"flex-1\" data-try=\"msg\" data-i=\"0\" data-fk=\"try-m-0\" value=\"hello there\" maxlength=\"2000\" placeholder=\"What the user says\" aria-label=\"Message 1\" autocomplete=\"off\"><button class=\"dbtn-ghost\" type=\"button\" data-action=\"design\" data-design=\"try-remove\" data-i=\"0\" aria-label=\"Remove message 1\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 4l8 8M12 4l-8 8\"/></svg></button></div><div class=\"dtry-row\"><span class=\"dtry-n\">2</span><input type=\"text\" class=\"flex-1\" data-try=\"msg\" data-i=\"1\" data-fk=\"try-m-1\" value=\"\" maxlength=\"2000\" placeholder=\"What the user says\" aria-label=\"Message 2\" autocomplete=\"off\"><button class=\"dbtn-ghost\" type=\"button\" data-action=\"design\" data-design=\"try-remove\" data-i=\"1\" aria-label=\"Remove message 2\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 4l8 8M12 4l-8 8\"/></svg></button></div></div>\n        <div class=\"dtry-actions\"><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"try-add\" data-fk=\"try-add\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 3v10M3 8h10\"/></svg><span>Add message</span></button>\n        <button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"try-run\" data-fk=\"try-run\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 3.2v9.6L12.6 8z\"/></svg><span>Run try</span></button></div>",
+  "tryRun": {
+   "sent": {
+    "command": "try",
+    "args": {
+     "messages": [
+      "hello there",
+      "second"
+     ]
+    },
+    "sid": "s1"
+   },
+   "report": "<h3 class=\"dsection\">Result</h3><div class=\"drun-head\"><span class=\"dstatus dstatus-bad\">failed</span><span class=\"dchip\">2.5 s</span><span class=\"dchip dchip-model\">m</span></div><div class=\"dalert\" role=\"alert\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.6v4M8 11.2v.2\"/></svg><div><p>bad_state</p><p>boom &lt;img src=x onerror=alert(1)&gt;</p></div></div><div class=\"drun-body\"><div class=\"dbubble dbubble-draft\"><span class=\"dbubble-who\">Draft</span><div class=\"dbubble-text\">hello &lt;img src=x onerror=alert(1)&gt;</div></div><div class=\"dbubble dbubble-user\"><span class=\"dbubble-who\">User</span><div class=\"dbubble-text\">u &lt;img src=x onerror=alert(1)&gt;</div></div><div class=\"dbubble dbubble-draft\"><span class=\"dbubble-who\">Draft</span><div class=\"dbubble-text\">r</div></div><div class=\"dturn-state\"><span class=\"dchip dchip-state\">state a</span><span class=\"dturn-keys\">saved <span class=\"dkey\">k1</span></span></div><h4 class=\"dsection\">States visited</h4><div class=\"dpath\" aria-label=\"States visited\"><span class=\"dchip dchip-state\">a</span><span class=\"dpath-sep\" aria-hidden=\"true\">&rarr;</span><span class=\"dchip dchip-state\">b</span></div><p class=\"dfinal\">Ended in <strong>b</strong> (a terminal state).</p><h4 class=\"dsection\">Data collected</h4><dl class=\"dkv dkv-data\"><div class=\"dkv-row\"><dt>x</dt><dd>v &lt;img src=x onerror=alert(1)&gt;</dd></div></dl></div><div class=\"dtry-actions\"><button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"fix-run\" data-fk=\"fix-run\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 13 11 5M10 2.5v2M13.5 6h-2M12.5 3.5l-1.2 1.2M5.5 3v1.6M4.7 3.8H6.3\"/></svg><span>Fix what failed</span></button></div>",
+   "tab": [
+    "try"
+   ]
+  },
+  "tryRemoved": 1,
+  "tryOk": {
+   "fixButton": false,
+   "status": true
+  },
+  "wfComposer": "<p class=\"dtry-intro\">Give the workflow its inputs. Each row is one input name and its value.</p><div class=\"dtry-rows\"><div class=\"dtry-row\"><input type=\"text\" data-try=\"k\" data-i=\"0\" data-fk=\"try-k-0\" value=\"\" maxlength=\"64\" placeholder=\"input name\" aria-label=\"Input name 1\" autocomplete=\"off\" class=\"dtry-key\"><input type=\"text\" class=\"flex-1\" data-try=\"v\" data-i=\"0\" data-fk=\"try-v-0\" value=\"\" maxlength=\"2000\" placeholder=\"value\" aria-label=\"Value 1\" autocomplete=\"off\"></div></div>\n        <div class=\"dtry-actions\"><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"try-add\" data-fk=\"try-add\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 3v10M3 8h10\"/></svg><span>Add input</span></button>\n        <button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"try-run\" data-fk=\"try-run\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 3.2v9.6L12.6 8z\"/></svg><span>Run try</span></button></div>",
+  "wfRun": {
+   "sent": {
+    "command": "try",
+    "args": {
+     "inputs": {
+      "task": "do it"
+     }
+    },
+    "sid": "s1"
+   },
+   "report": "<h3 class=\"dsection\">Result</h3><div class=\"drun-head\"><span class=\"dstatus dstatus-warn\">timeout</span><span class=\"dchip\">9.0 s</span></div><div class=\"drun-body\"><h4 class=\"dsection\">Outputs</h4><dl class=\"dkv dkv-out\"><div class=\"dkv-row\"><dt>q</dt><dd><span class=\"dkv-empty\">empty</span></dd></div></dl><h4 class=\"dsection\">Answer</h4><div class=\"danswer\">ans &lt;img src=x onerror=alert(1)&gt;</div></div><div class=\"dtry-actions\"><button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"fix-run\" data-fk=\"fix-run\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 13 11 5M10 2.5v2M13.5 6h-2M12.5 3.5l-1.2 1.2M5.5 3v1.6M4.7 3.8H6.3\"/></svg><span>Fix what failed</span></button></div>"
+  },
+  "stale": {
+   "busy": {
+    "show": true,
+    "second": true
+   },
+   "onAfterReset": false,
+   "late": false,
+   "workspace": false
+  },
+  "progress": {
+   "polled": true,
+   "line": "<span class=\"dprog-stage\">Repairing the draft</span><span class=\"dprog-detail\">round 1 of 2</span>",
+   "time": true,
+   "container": "",
+   "shown": true,
+   "chipsOff": true,
+   "ended": {
+    "shown": false,
+    "showOn": true
+   },
+   "stopped": {
+    "pollsAfterEnd": 0,
+    "latePaint": false
+   }
+  },
+  "stages": {
+   "edit": "<span class=\"dprog-stage\">Writing the change</span>",
+   "run": "<span class=\"dprog-stage\">Running the try</span>",
+   "build": "<span class=\"dprog-stage\">Building the draft</span>",
+   "repair": "<span class=\"dprog-stage\">Repairing the draft</span><span class=\"dprog-detail\">round 2 of 2</span>",
+   "<img src=x onerror=alert(1)>": "<span class=\"dprog-stage\">Working</span><span class=\"dprog-detail\">x</span>"
+  },
+  "pollOff": {
+   "stoppedAfterFirst404": true,
+   "afterResetPolls": 2
+  },
+  "readonly": {
+   "freeText": {
+    "requests": 0,
+    "bubble": true
+   },
+   "writes": 0,
+   "history": [
+    "undo",
+    "goto"
+   ],
+   "reads": [
+    "show",
+    "check",
+    "diff",
+    "try"
+   ],
+   "notice": "<svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><rect x=\"3.2\" y=\"7\" width=\"9.6\" height=\"6.5\" rx=\"1.2\"/><path d=\"M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2\"/></svg><div><strong>Read-only.</strong> hand logic &lt;img src=x onerror=alert(1)&gt; You can still edit the JSON by hand, go back with /undo, and use /show, /diff, /check and /try.</div>",
+   "noticeShown": true,
+   "placeholder": "Read-only: /show /diff /check /try /undo /redo",
+   "hint": "Read-only: /show  /diff  /check  /try  /undo  /redo, or Edit JSON. Changes written by the builder are off.",
+   "editBtn": "",
+   "chipsRow": "<button class=\"dchipbtn\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"show\" data-fk=\"chip-show\" title=\"Print the draft\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/></svg><span>Show</span></button><button class=\"dchipbtn\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"diff\" data-fk=\"chip-diff\" title=\"What changed since the previous version\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 2.5v8M2.5 5H7.5M11 13.5v-8M8.5 11h5\"/></svg><span>Diff</span></button><button class=\"dchipbtn\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"check\" data-fk=\"chip-check\" title=\"Run the checks\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M5.2 8.2l2 2 3.6-4\"/></svg><span>Check</span></button><button class=\"dchipbtn\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"undo\" data-fk=\"chip-undo\" disabled title=\"Go back one version\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 3 2.2 5.8 5 8.6\"/><path d=\"M2.6 5.8H9a4.4 4.4 0 0 1 0 8.8H5.5\"/></svg><span>Undo</span></button><button class=\"dchipbtn\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"redo\" data-fk=\"chip-redo\" disabled title=\"Go forward one version\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M11 3l2.8 2.8L11 8.6\"/><path d=\"M13.4 5.8H7a4.4 4.4 0 0 0 0 8.8h3.5\"/></svg><span>Redo</span></button><button class=\"dchipbtn\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"try\" data-fk=\"chip-try\" title=\"Open the Try tab\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 3.2v9.6L12.6 8z\"/></svg><span>Try</span></button>",
+   "chipHeader": "<span class=\"dchip dchip-kind dchip-kind-fsm\">FSM</span><span class=\"dchip dchip-model\" title=\"Model of this session\">m/x</span><span class=\"dchip dchip-version\">Version 1 of 1</span><span class=\"dchip dchip-ok\" title=\"The draft passes the checks\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M5.2 8.2l2 2 3.6-4\"/></svg><span>Valid</span></span>",
+   "status": "<span class=\"status-msg status-success\">Session active</span>"
+  },
+  "open": {
+   "btn": true,
+   "body": "<h4 class=\"dsection\">Resume a design session</h4><ul class=\"dopen-list\"><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">draft-a</span><span class=\"dchip dchip-kind dchip-kind-fsm\">fsm</span><span class=\"dopen-meta\">3 versions</span><span class=\"dopen-meta\">2026-12-01 11:06 UTC</span></div><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"resume\" data-name=\"draft-a\">Resume</button></li></ul><h4 class=\"dsection\">Saved in the library</h4><ul class=\"dopen-list\"><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">saved &lt;b&gt;one&lt;/b&gt;</span><span class=\"dchip dchip-kind dchip-kind-fsm\">FSM</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"saved &lt;b&gt;one&lt;/b&gt;\" data-kind=\"fsm\">Open</button></li><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">ro</span><span class=\"dchip dchip-kind dchip-kind-fsm\">FSM</span><span class=\"dbadge dbadge-type\" title=\"hand logic\">read-only</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"ro\" data-kind=\"fsm\">Open</button></li><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">wf1</span><span class=\"dchip dchip-kind dchip-kind-workflow\">workflow</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"wf1\" data-kind=\"workflow\">Open</button></li><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">ag1</span><span class=\"dchip dchip-kind dchip-kind-agent\">agent</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"ag1\" data-kind=\"agent\">Open</button></li></ul>"
+  },
+  "starts": [
+   {
+    "temperature": 0.7,
+    "max_tokens": 4096
+   },
+   {
+    "temperature": 0.7,
+    "max_tokens": 4096,
+    "library_name": "wf1",
+    "kind": "workflow"
+   },
+   {
+    "temperature": 0.7,
+    "max_tokens": 4096,
+    "resume_name": "draft-a"
+   },
+   {
+    "temperature": 0.7,
+    "max_tokens": 4096,
+    "library_name": "saved <b>one</b>",
+    "kind": "fsm"
+   },
+   {
+    "temperature": 0.7,
+    "max_tokens": 4096,
+    "library_name": "ag1",
+    "kind": "agent"
+   }
+  ],
+  "savePrefill": {
+   "name": "my-saved"
+  },
+  "savePrefillNew": {
+   "name": "Bot"
+  },
+  "cards": "<section class=\"dcards\" aria-label=\"States\"><h3 class=\"dsection\">States <span class=\"dsection-n\">1</span></h3><div class=\"dcards-grid\"><article class=\"dcard\"><header class=\"dcard-head\"><h4 class=\"dcard-title\">a</h4><span class=\"dbadge dbadge-initial\">start</span></header><p class=\"dcard-meta\">to &lt;img src=x onerror=alert(1)&gt;</p></article></div></section>",
+  "cardsAgent": "<section class=\"dcards\" aria-label=\"Options\"><h3 class=\"dsection\">Options <span class=\"dsection-n\">2</span></h3><div class=\"dcards-grid\"><article class=\"dcard\"><header class=\"dcard-head\"><h4 class=\"dcard-title\">base pattern</h4></header><p class=\"dcard-text\">react</p></article><article class=\"dcard\"><header class=\"dcard-head\"><h4 class=\"dcard-title\">prompt</h4></header><p class=\"dcard-text\">&lt;img src=x onerror=alert(1)&gt;</p></article></div></section>",
+  "cardsEmpty": "",
+  "report": "<div class=\"drun-head\"><span class=\"dstatus dstatus-bad\">error</span></div><div class=\"dalert\" role=\"alert\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.6v4M8 11.2v.2\"/></svg><div><p>&lt;img src=x onerror=alert(1)&gt;</p></div></div><div class=\"drun-body\"><h4 class=\"dsection\">Outputs</h4><dl class=\"dkv dkv-out\"><div class=\"dkv-row\"><dt>k</dt><dd>&lt;img src=x onerror=alert(1)&gt;</dd></div></dl><h4 class=\"dsection\">Answer</h4><div class=\"danswer\">&lt;img src=x onerror=alert(1)&gt;</div></div><div class=\"dtry-actions\"><button class=\"btn btn-sm btn-primary\" type=\"button\" data-action=\"design\" data-design=\"fix-run\" data-fk=\"fix-run\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 13 11 5M10 2.5v2M13.5 6h-2M12.5 3.5l-1.2 1.2M5.5 3v1.6M4.7 3.8H6.3\"/></svg><span>Fix what failed</span></button></div>",
+  "parse": {
+   "fix": {
+    "numbers": [
+     2,
+     4
+    ]
+   },
+   "fixAll": {
+    "all": true
+   },
+   "diff": {
+    "a": 2,
+    "b": 5
+   },
+   "tryNone": {},
+   "goto": {
+    "number": 3
+   },
+   "err": "Use /diff, or /diff 1 3 to compare two versions.",
+   "none": "A command starts with / and a name. Type /help to list them."
+  },
+  "hostileAll": {
+   "bad": [],
+   "chat": false,
+   "escapedSomewhere": true,
+   "shown": true
+  },
+  "sessField": {
+   "input": true,
+   "label": true,
+   "empty": true,
+   "noKept": true
+  },
+  "sessSaved": {
+   "sent": [
+    {
+     "command": "save_session",
+     "args": {
+      "name": "my <b>draft</b>"
+     },
+     "sid": "s1"
+    }
+   ],
+   "echo": true,
+   "chips": "<span class=\"dchip dchip-kind dchip-kind-fsm\">FSM</span><span class=\"dchip dchip-name\" title=\"This design session is kept in the library and written after every change\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 2.5h8l2.5 2.5v8.5H3z\"/><path d=\"M5.5 2.5v3.5h4V2.5M5.5 13.5V9.5h5v4\"/></svg><span>Kept as my &lt;b&gt;draft&lt;/b&gt;</span></span><span class=\"dchip dchip-model\" title=\"Model of this session\">m/x</span><span class=\"dchip dchip-version\">Version 3 of 3</span><span class=\"dchip dchip-bad\" title=\"The draft fails the checks\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.6v4M8 11.2v.2\"/></svg><span>Not valid</span></span>",
+   "bar": "<div class=\"dver-bar\"><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"undo\" data-fk=\"v-undo\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 3 2.2 5.8 5 8.6\"/><path d=\"M2.6 5.8H9a4.4 4.4 0 0 1 0 8.8H5.5\"/></svg><span>Undo</span></button>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"redo\" data-fk=\"v-redo\" disabled><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M11 3l2.8 2.8L11 8.6\"/><path d=\"M13.4 5.8H7a4.4 4.4 0 0 0 0 8.8h3.5\"/></svg><span>Redo</span></button>\n        <span class=\"dver-save dsess\"><input type=\"text\" class=\"dsess-name\" data-sess=\"name\" data-fk=\"sess-name\" value=\"my &lt;b&gt;draft&lt;/b&gt;\" maxlength=\"64\" placeholder=\"Session name\" aria-label=\"Name to keep this design session under\" autocomplete=\"off\">\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"cmd\" data-cmd=\"save_session\" data-fk=\"v-save\" title=\"Keep this design session in the library so it can be resumed later; every change is written to it from then on\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3 2.5h8l2.5 2.5v8.5H3z\"/><path d=\"M5.5 2.5v3.5h4V2.5M5.5 13.5V9.5h5v4\"/></svg><span>Keep as</span></button></span></div><p class=\"ws-hint\">Kept as <strong>my &lt;b&gt;draft&lt;/b&gt;</strong>: every change is written to the library's design folder. Save to library still writes the artifact.</p><ol class=\"dtimeline\" aria-label=\"Versions, newest first\"><li class=\"dver dver-current\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"3\" data-fk=\"goto-3\" aria-current=\"step\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v3</strong><span class=\"dbadge dbadge-src-fix\">fix</span><span class=\"ddot ddot-bad\" role=\"img\" aria-label=\"not valid\"></span><span class=\"dwarn-n\" title=\"1 warning\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg>1</span><span class=\"dbadge dbadge-current\">current</span></span>\n            <span class=\"dver-change\">third</span></span></button></li><li class=\"dver\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"2\" data-fk=\"goto-2\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v2</strong><span class=\"dbadge dbadge-src-refine\">refine</span><span class=\"ddot ddot-ok\" role=\"img\" aria-label=\"valid\"></span><span class=\"dwarn-n\" title=\"1 warning\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 2.2 14.3 13.2H1.7z\"/><path d=\"M8 6.6v3.1M8 11.7v.2\"/></svg>1</span></span>\n            <span class=\"dver-change\">second &lt;img src=x onerror=alert(1)&gt;</span></span></button></li><li class=\"dver\"><button class=\"dver-btn\" type=\"button\" data-action=\"design\" data-design=\"goto\" data-number=\"1\" data-fk=\"goto-1\">\n            <span class=\"dver-node\" aria-hidden=\"true\"></span>\n            <span class=\"dver-main\"><span class=\"dver-top\"><strong>v1</strong><span class=\"dbadge dbadge-src-build\">build</span><span class=\"ddot ddot-ok\" role=\"img\" aria-label=\"valid\"></span></span>\n            <span class=\"dver-change\">first</span></span></button></li></ol>"
+  },
+  "sessSavedChipRaw": false,
+  "sessLoadedDefault": true,
+  "sessLoadedSent": [
+   {
+    "command": "save_session",
+    "args": {
+     "name": "loaded-one"
+    },
+    "sid": "s1"
+   }
+  ],
+  "sessKept": {
+   "bar": true,
+   "chip": true
+  },
+  "sessBlank": [
+   {
+    "command": "save_session",
+    "args": {},
+    "sid": "s1"
+   }
+  ],
+  "sessParse": {
+   "plain": {
+    "command": "save_session",
+    "args": {}
+   },
+   "named": {
+    "command": "save_session",
+    "args": {
+     "name": "my draft"
+    }
+   },
+   "long": 200,
+   "save": {
+    "command": "save",
+    "args": {}
+   },
+   "saveNamed": {
+    "command": "save",
+    "args": {
+     "name": "My Pizza"
+    }
+   },
+   "saveAnyway": {
+    "command": "save",
+    "args": {
+     "name": "My Pizza",
+     "allow_invalid": true
+    }
+   },
+   "saveAnywayBare": {
+    "command": "save",
+    "args": {
+     "allow_invalid": true
+    }
+   },
+   "help": true
+  },
+  "sessFieldFollows": {
+   "field": true,
+   "stale": false
+  },
+  "sessRefused": {
+   "shown": true,
+   "raw": false
+  },
+  "sessResumed": {
+   "start": [
+    {
+     "temperature": 0.7,
+     "max_tokens": 4096,
+     "resume_name": "draft-a"
+    }
+   ],
+   "chip": true,
+   "field": true
+  },
+  "sessRefusedStart": {
+   "status": "<span class=\"error-message\">Failed to start: that design session cannot be read: it holds no versions &lt;img src=x onerror=alert(1)&gt;</span>",
+   "active": false
+  },
+  "sessList": "<h4 class=\"dsection\">Resume a design session</h4><ul class=\"dopen-list\"><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">draft-a</span><span class=\"dchip dchip-kind dchip-kind-fsm\">fsm</span><span class=\"dopen-meta\">3 versions</span><span class=\"dopen-meta\">2026-12-01 11:06 UTC</span></div><button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"resume\" data-name=\"draft-a\">Resume</button></li></ul><h4 class=\"dsection\">Saved in the library</h4><ul class=\"dopen-list\"><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">saved &lt;b&gt;one&lt;/b&gt;</span><span class=\"dchip dchip-kind dchip-kind-fsm\">FSM</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"saved &lt;b&gt;one&lt;/b&gt;\" data-kind=\"fsm\">Open</button></li><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">ro</span><span class=\"dchip dchip-kind dchip-kind-fsm\">FSM</span><span class=\"dbadge dbadge-type\" title=\"hand logic\">read-only</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"ro\" data-kind=\"fsm\">Open</button></li><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">wf1</span><span class=\"dchip dchip-kind dchip-kind-workflow\">workflow</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"wf1\" data-kind=\"workflow\">Open</button></li><li class=\"dopen-row\"><div class=\"dopen-main\"><span class=\"dopen-name\">ag1</span><span class=\"dchip dchip-kind dchip-kind-agent\">agent</span></div>\n        <button class=\"btn btn-sm\" type=\"button\" data-action=\"design\" data-design=\"open-saved\" data-name=\"ag1\" data-kind=\"agent\">Open</button></li></ul>"
+ },
+ "builder_diagram_follows": {
+  "handEdit": {
+   "command": "adopt",
+   "drawn": [
+    "a",
+    "b",
+    "c"
+   ],
+   "readOnly": true,
+   "editButton": "",
+   "undoChipOff": false,
+   "redoChipOff": true,
+   "versionButtons": [
+    false,
+    false
+   ],
+   "versionsUndoOff": false
+  },
+  "undo": {
+   "commands": [
+    "undo"
+   ],
+   "drawn": [
+    "a",
+    "b"
+   ],
+   "readOnly": false
+  },
+  "redo": {
+   "commands": [
+    "redo"
+   ],
+   "drawn": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "modelRefused": {
+   "requests": 0,
+   "refusedBubble": true
+  },
+  "secondEdit": {
+   "command": "adopt",
+   "editor": "none"
+  },
+  "staleGraph": {
+   "visualizeAfterAdopt": 2,
+   "afterUndo": [
+    "a",
+    "b"
+   ],
+   "afterLateReply": [
+    "a",
+    "b"
+   ]
+  },
+  "lateAfterHide": {
+   "graph": "none",
+   "drawn": [
+    "a",
+    "b"
+   ]
+  }
+ },
+ "builder_discard_inflight": {
+  "resetDuringRefine": {
+   "deletes": [
+    "/api/builder/s1?force=true"
+   ],
+   "aborted": true
+  },
+  "startDuringRefine": {
+   "deletes": [
+    "/api/builder/s2?force=true"
+   ],
+   "aborted": true
+  }
+ },
+ "builder_edit": {
+  "opened": {
+   "label": "Apply JSON",
+   "editor": "block",
+   "pre": "none",
+   "text": "Built"
+  },
+  "bad": {
+   "status": "<span class=\"error-message\">Invalid JSON: Expected property name or &#39;}&#39; in JSON at position 2 (line 1 column 3)</span>",
+   "stillEditing": "block",
+   "preUnchanged": true
+  },
+  "openLaunch": {
+   "posts": 0,
+   "status": "<span class=\"error-message\">Apply the JSON edit first (the editor is open)</span>"
+  },
+  "array": {
+   "status": "<span class=\"error-message\">The artifact must be a JSON object</span>",
+   "stillEditing": "block"
+  },
+  "applied": {
+   "label": "Edit JSON",
+   "editor": "none",
+   "pre": "Edited",
+   "launchLabel": "Launch FSM",
+   "summary": true
+  },
+  "launched": [
+   "Edited"
+  ],
+  "label": "Edited",
+  "adopt": {
+   "designOn": true,
+   "parseError": {
+    "commands": 0,
+    "editor": "block"
+   },
+   "refused": {
+    "commands": 1,
+    "editor": "block",
+    "text": "Built",
+    "bubble": true,
+    "slotFree": "flex"
+   },
+   "adopted": {
+    "commands": [
+     {
+      "sid": "sd",
+      "command": "adopt",
+      "args": {
+       "document": {
+        "name": "Edited by hand",
+        "initial_state": "a",
+        "states": {
+         "a": {
+          "id": "a",
+          "description": "d",
+          "purpose": "p"
+         }
+        }
+       }
+      }
+     },
+     {
+      "sid": "sd",
+      "command": "adopt",
+      "args": {
+       "document": {
+        "name": "Edited by hand",
+        "initial_state": "a",
+        "states": {
+         "a": {
+          "id": "a",
+          "description": "d",
+          "purpose": "p"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "editor": "none",
+    "label": "Edit JSON",
+    "shown": {
+     "name": "Edited by hand",
+     "initial_state": "a",
+     "states": {
+      "a": {
+       "id": "a",
+       "description": "d",
+       "purpose": "p"
+      }
+     },
+     "normalized_by_server": true
+    },
+    "designVersions": true,
+    "bubble": true,
+    "launched": [
+     {
+      "name": "Edited by hand",
+      "initial_state": "a",
+      "states": {
+       "a": {
+        "id": "a",
+        "description": "d",
+        "purpose": "p"
+       }
+      },
+      "normalized_by_server": true
+     }
+    ]
+   }
+  }
+ },
+ "builder_fsm_launch": {
+  "withConversation": {
+   "disabled": false,
+   "conv": "conv-77",
+   "instance": "inst-1",
+   "pages": [
+    "control"
+   ]
+  },
+  "withoutConversation": {
+   "disabled": false,
+   "conv": null,
+   "instance": null,
+   "pages": [
+    "control"
+   ]
+  },
+  "reset": {
+   "disabled": false,
+   "conv": null,
+   "instance": null,
+   "pages": []
+  },
+  "navigated": {
+   "disabled": false,
+   "conv": null,
+   "instance": null,
+   "pages": []
+  }
+ },
+ "builder_library": {
+  "valid": {
+   "panel": "block",
+   "form": "",
+   "note": "",
+   "noteShown": "none",
+   "name": "My Bot",
+   "libraryCalls": 1,
+   "spec": "",
+   "specShown": "none",
+   "launch": {
+    "shown": "",
+    "disabled": false,
+    "title": "",
+    "label": "Launch FSM"
+   },
+   "launchNote": "",
+   "launchNoteShown": "none",
+   "notes": "<div>Warnings (1)</div><ul><li>w1 &lt;b&gt;x&lt;/b&gt;</li></ul>",
+   "inputArea": "flex",
+   "status": "<span class=\"status-msg status-success\">Build complete! Save it, launch it, or describe a change below to refine it.</span>"
+  },
+  "save": {
+   "sent": [
+    [
+     "save",
+     {
+      "name": "My Bot"
+     }
+    ]
+   ],
+   "during": true,
+   "after": false,
+   "status": "<span class=\"status-msg status-success dsave-text\">Saved the fsm as &#39;my-bot&#39; (fsms/my-bot.json).\nThe library noted 1 warning:\n- State &lt;i&gt;a&lt;/i&gt; is silent</span>"
+  },
+  "renamed": [
+   [
+    "save",
+    {
+     "name": "renamed"
+    }
+   ]
+  ],
+  "exists": {
+   "sent": [
+    [
+     "save",
+     {
+      "name": "renamed"
+     }
+    ]
+   ],
+   "status": "<span class=\"error-message dsave-text\">&#39;my-bot&#39; already exists in the library &lt;script&gt;</span>"
+  },
+  "guards": {
+   "emptyName": {
+    "sent": [],
+    "status": "<span class=\"error-message\">Enter a name for the fsm</span>"
+   },
+   "editorOpen": {
+    "sent": [],
+    "status": "<span class=\"error-message\">Apply the JSON edit first (the editor is open)</span>"
+   }
+  },
+  "no_library": {
+   "panel": "block",
+   "form": "none",
+   "note": "Saving to a library is off: start the monitor with --library DIR to keep FSMs between runs.",
+   "noteShown": "block",
+   "name": "My Bot",
+   "libraryCalls": 1,
+   "spec": "",
+   "specShown": "none",
+   "launch": {
+    "shown": "",
+    "disabled": false,
+    "title": "",
+    "label": "Launch FSM"
+   },
+   "launchNote": "",
+   "launchNoteShown": "none"
+  },
+  "lookup_failed": {
+   "panel": "block",
+   "form": "",
+   "note": "",
+   "noteShown": "none",
+   "name": "My Bot",
+   "libraryCalls": 1,
+   "spec": "",
+   "specShown": "none",
+   "launch": {
+    "shown": "",
+    "disabled": false,
+    "title": "",
+    "label": "Launch FSM"
+   },
+   "launchNote": "",
+   "launchNoteShown": "none"
+  },
+  "invalid": {
+   "panel": "block",
+   "form": "",
+   "note": "",
+   "noteShown": "none",
+   "name": "My Bot",
+   "libraryCalls": 1,
+   "spec": "",
+   "specShown": "none",
+   "launch": {
+    "shown": "",
+    "disabled": false,
+    "title": "",
+    "label": "Launch FSM"
+   },
+   "launchNote": "",
+   "launchNoteShown": "none"
+  },
+  "workflow_invalid": {
+   "panel": "none",
+   "form": "",
+   "note": "",
+   "noteShown": "none",
+   "name": "My Bot",
+   "libraryCalls": 0,
+   "spec": "This draft is not valid yet, so it cannot be saved or run as it is. Describe a change below to fix it. Download it to keep it.",
+   "specShown": "block",
+   "launch": {
+    "shown": "none",
+    "disabled": false,
+    "title": "",
+    "label": "Launch"
+   },
+   "launchNote": "",
+   "launchNoteShown": "none"
+  },
+  "agent_invalid": {
+   "panel": "none",
+   "form": "",
+   "note": "",
+   "noteShown": "none",
+   "name": "My Bot",
+   "libraryCalls": 0,
+   "spec": "This draft is not valid yet, so it cannot be saved or run as it is. Describe a change below to fix it. Download it to keep it.",
+   "specShown": "block",
+   "launch": {
+    "shown": "",
+    "disabled": true,
+    "title": "This draft is not valid yet, so it cannot be saved or run as it is. Describe a change below to fix it. Download it to keep it.",
+    "label": "Launch AGENT"
+   },
+   "launchNote": "",
+   "launchNoteShown": "none"
+  },
+  "workflow": {
+   "panel": "block",
+   "form": "",
+   "note": "",
+   "noteShown": "none",
+   "name": "Flow <i>1</i>",
+   "libraryCalls": 1,
+   "spec": "",
+   "specShown": "none",
+   "launch": {
+    "shown": "none",
+    "disabled": false,
+    "title": "",
+    "label": "Launch"
+   },
+   "launchNote": "Save it to the library, then run it with fsm-llm-run NAME --library DIR.",
+   "launchNoteShown": "block",
+   "summary": "<div class=\"builder-summary-grid\"><div class=\"builder-summary-item\"><span class=\"key\">Name</span><span class=\"val\">Flow &lt;i&gt;1&lt;/i&gt;</span></div><div class=\"builder-summary-item\"><span class=\"key\">Type</span><span class=\"val\">WORKFLOW</span></div></div>"
+  },
+  "workflow_save": {
+   "sent": [
+    [
+     "save",
+     {
+      "name": "Flow <i>1</i>"
+     }
+    ]
+   ],
+   "status": "<span class=\"status-msg status-success dsave-text\">Saved the workflow as &#39;flow&#39; (executables/flow.json).</span>"
+  },
+  "agent": {
+   "panel": "block",
+   "form": "",
+   "note": "",
+   "noteShown": "none",
+   "name": "Helper",
+   "libraryCalls": 1,
+   "spec": "",
+   "specShown": "none",
+   "launch": {
+    "shown": "",
+    "disabled": true,
+    "title": "Save it to the library, then launch it from the Launch dialog (Library).",
+    "label": "Launch AGENT"
+   },
+   "launchNote": "Save it to the library, then launch it from the Launch dialog (Library).",
+   "launchNoteShown": "block",
+   "summary": "<div class=\"builder-summary-grid\"><div class=\"builder-summary-item\"><span class=\"key\">Name</span><span class=\"val\">Helper</span></div><div class=\"builder-summary-item\"><span class=\"key\">Type</span><span class=\"val\">AGENT</span></div><div class=\"builder-summary-item\"><span class=\"key\">Base</span><span class=\"val\">plan_execute</span></div></div>"
+  },
+  "agent_click": 0,
+  "refine": {
+   "sends": 1,
+   "refining": "<span class=\"status-msg status-info\">Refining artifact... 0 s</span>",
+   "whileSending": true,
+   "inputArea": "flex",
+   "placeholder": "Describe a change, or type a /command (Enter to send)",
+   "after": {
+    "disabled": false,
+    "value": "",
+    "panel": "block",
+    "name": "Refined Bot"
+   }
+  },
+  "reset": {
+   "panel": "none",
+   "notes": "",
+   "spec": "none",
+   "placeholder": "Describe what you want to build... (Enter to send)"
+  },
+  "late_lookup": {
+   "panel": "none"
+  }
+ },
+ "builder_review_b": {
+  "cancelKept": {
+   "slotBusy": true,
+   "deletes": [],
+   "inputArea": "flex",
+   "cancelBtn": "none",
+   "inputDisabled": false,
+   "kept": true,
+   "noAbortBubble": true,
+   "nextCommandSid": [
+    "s1"
+   ],
+   "expectedSid": "s1",
+   "repliedAfter": true
+  },
+  "cancelBeforeFirstVersion": {
+   "deletes": [
+    "/api/builder/s2?force=true"
+   ],
+   "sid": "s2"
+  },
+  "refusedAdopt": {
+   "command": "adopt",
+   "editor": "block",
+   "text": "{\"kind\":\"workflow\",\"mine\":\"my edit\"}",
+   "label": "Apply JSON",
+   "status": "<span class=\"error-message\">The edited document is a workflow and the draft is a fsm: an edit cannot change the kind.</span>",
+   "bubble": true,
+   "thenAccepted": {
+    "editor": "none",
+    "label": "Edit JSON"
+   }
+  },
+  "saveLoaded": {
+   "name": "my-saved",
+   "panel": "block"
+  },
+  "saveChangedName": {
+   "commands": [
+    {
+     "command": "save",
+     "args": {
+      "name": "damaged2_fixed"
+     }
+    }
+   ],
+   "libraryPosts": 0,
+   "status": "<span class=\"error-message dsave-text\">&#39;damaged2_fixed&#39; already exists in the library and this session did not load or create it, so it is not replaced. Pick another name: /save OTHER-NAME.</span>",
+   "echo": true
+  },
+  "saveOwnName": {
+   "commands": [
+    {
+     "command": "save",
+     "args": {
+      "name": "my-saved"
+     }
+    }
+   ],
+   "status": "<span class=\"status-msg status-success dsave-text\">Saved the fsm as &#39;my-saved&#39; (fsms/my-saved.json).</span>",
+   "plain": true
+  },
+  "invalidPanel": {
+   "panel": "block"
+  },
+  "saveAnyway": {
+   "first": [
+    {
+     "name": "Bot"
+    }
+   ],
+   "panelHasButton": true,
+   "panelNote": true,
+   "panelReason": true,
+   "chatHasGroup": true,
+   "second": {
+    "name": "Bot",
+    "allow_invalid": true
+   },
+   "done": "<span class=\"status-msg status-success dsave-text\">Saved the fsm as &#39;Bot&#39; (fsms/Bot.json).\nThe draft still has 1 error (/check lists them).</span>",
+   "staleSent": 0
+  },
+  "typedSave": [
+   {
+    "command": "save",
+    "args": {}
+   },
+   {
+    "command": "save",
+    "args": {
+     "name": "Other",
+     "allow_invalid": true
+    }
+   }
+  ],
+  "staleCards": {
+   "marked": true,
+   "disabled": true,
+   "aria": "true",
+   "newCardVersioned": true,
+   "staleSent": 0,
+   "currentSent": [
+    {
+     "command": "fix",
+     "args": {
+      "numbers": [
+       1
+      ]
+     }
+    }
+   ]
+  },
+  "diffBubble": {
+   "pre": true,
+   "minus": true,
+   "noList": true,
+   "box": true
+  },
+  "refusedBubble": {
+   "markdown": true
+  },
+  "beforeBuild": {
+   "sends": 0,
+   "commands": 0,
+   "help": true,
+   "noDraft": true,
+   "unknown": true,
+   "plainTextSent": [
+    "a pizza bot"
+   ]
+  },
+  "progressLive": {
+   "live": 2,
+   "ticks": true,
+   "words": true
+  },
+  "discard": {
+   "first": "s10",
+   "afterStart": [
+    "/api/builder/s10?force=true"
+   ],
+   "afterReset": [
+    "/api/builder/s10?force=true",
+    "/api/builder/s11?force=true"
+   ],
+   "unfinishedDeletes": [
+    "/api/builder/s12?force=true"
+   ]
+  }
+ },
+ "builder_roles": {
+  "cards": {
+   "plain_sha1": "881724c9f379b7a815834ba33812d299f01351c1",
+   "same_with_empty_roles": true,
+   "malformed_same": true,
+   "plain_roles": false,
+   "role": {
+    "section": true,
+    "badges": 1,
+    "badge": true,
+    "model": true,
+    "persona": true,
+    "meta": true,
+    "raw": false,
+    "name_escaped": true
+   },
+   "hostile": {
+    "badge": true,
+    "raw": false
+   },
+   "agent": false,
+   "roles_only": "",
+   "many": {
+    "shown": 40,
+    "n": true,
+    "more": true
+   }
+  },
+  "page": {
+   "plain": {
+    "summary_roles": false,
+    "cards_roles": false,
+    "summary_sha1": "90e912dde8ba1ffd43c3fb75c4b277a4874dca62",
+    "cards_sha1": "881724c9f379b7a815834ba33812d299f01351c1"
+   },
+   "role": {
+    "summary": true,
+    "raw": false,
+    "cards": true,
+    "diff_area": true,
+    "diff_row": true
+   },
+   "hostile_state": {
+    "raw": false
+   },
+   "many": true
+  },
+  "launch": {
+   "html": "<span class=\"error-message\">Launch failed: this FSM has role &#39;&lt;img onerror=x&gt;&#39; that names connection &#39;strong&#39;; start the monitor with --roles FILE</span>",
+   "raw": false
+  }
+ },
+ "builder_run": {
+  "unsaved": {
+   "run_disabled": true,
+   "hint": "Save first: a run uses the saved pipeline, not the form.",
+   "cancel_disabled": true
+  },
+  "unsaved_posts": 0,
+  "saved": {
+   "run_disabled": false,
+   "hint": "",
+   "dirty": false
+  },
+  "no_request": {
+   "posts": 0,
+   "status": "<span class=\"status-msg status-error\">Type the request the pipeline should work on.</span>"
+  },
+  "started": {
+   "posts": 1,
+   "body": {
+    "name": "pipe",
+    "request": "go on",
+    "seconds": 30
+   },
+   "stored": "inst-1",
+   "run_disabled": true
+  },
+  "running": {
+   "view": "<div class=\"steps-run-head\">pipe <span class=\"badge badge-running\">RUNNING</span></div><table class=\"steps-run-table\"><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Reason</th><th>Answer</th></tr></thead><tbody><tr><td>1</td><td>&lt;img src=x onerror=alert(1)&gt;</td><td><span class=\"badge badge-ok\">OK</span></td><td>&lt;img src=x onerror=alert(1)&gt;</td><td><details data-step=\"0\"><summary>answer</summary><pre class=\"steps-answer\">&lt;b&gt;&lt;img src=x onerror=alert(1)&gt;&lt;/b&gt;</pre></details></td></tr><tr><td>2</td><td>b</td><td><span class=\"badge badge-running\">RUNNING</span></td><td></td><td></td></tr><tr><td>3</td><td>c</td><td><span class=\"badge badge-pending\">PENDING</span></td><td></td><td></td></tr></tbody></table>",
+   "cancel_disabled": false,
+   "run_disabled": true,
+   "polls_so_far": 2
+  },
+  "polling": true,
+  "cancel_btn": true,
+  "cancel": {
+   "posts": 1,
+   "view": "<div class=\"steps-run-head\">pipe <span class=\"badge badge-cancelled\">CANCELLED</span></div><table class=\"steps-run-table\"><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Reason</th><th>Answer</th></tr></thead><tbody><tr><td>1</td><td>a</td><td><span class=\"badge badge-ok\">OK</span></td><td></td><td><details data-step=\"0\"><summary>answer</summary><pre class=\"steps-answer\">first answer</pre></details></td></tr><tr><td>2</td><td>b</td><td><span class=\"badge badge-aborted\">ABORTED</span></td><td>cancelled</td><td></td></tr></tbody></table>",
+   "cancel_disabled": true,
+   "run_disabled": false,
+   "status": ""
+  },
+  "stopped": {
+   "extra_gets": 0,
+   "stored": "inst-1"
+  },
+  "stale": {
+   "view": "<div class=\"steps-run-head\">pipe <span class=\"badge badge-completed\">COMPLETED</span></div><table class=\"steps-run-table\"><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Reason</th><th>Answer</th></tr></thead><tbody><tr><td>1</td><td>second</td><td><span class=\"badge badge-ok\">OK</span></td><td></td><td><details data-step=\"0\"><summary>answer</summary><pre class=\"steps-answer\">done</pre></details></td></tr></tbody></table><div class=\"panel-title\">Answer</div><pre class=\"steps-answer\">done</pre>",
+   "has_old": false
+  },
+  "gone": {
+   "stored": null,
+   "status": "<span class=\"status-msg status-error\">That run is gone: the monitor no longer holds it.</span>",
+   "view": ""
+  },
+  "leave": {
+   "quiet": 0,
+   "resumed": 5
+  },
+  "no_storage": {
+   "posts": 1,
+   "view": true
+  }
+ },
+ "builder_shapes": {
+  "fsmBuild": {
+   "status": "<span class=\"status-msg status-success\">Build complete! Save it, launch it, or describe a change below to refine it.</span>",
+   "summary": "<div class=\"builder-summary-grid\"><div class=\"builder-summary-item\"><span class=\"key\">Name</span><span class=\"val\">Bad</span></div><div class=\"builder-summary-item\"><span class=\"key\">Type</span><span class=\"val\">FSM</span></div><div class=\"builder-summary-item\"><span class=\"key\">States</span><span class=\"val\">2</span></div><div class=\"builder-summary-item\"><span class=\"key\">Initial</span><span class=\"val\">s1</span></div><div class=\"builder-summary-item\"><span class=\"key\">Terminal</span><span class=\"val\">s2</span></div><div class=\"builder-summary-item\"><span class=\"key\">Transitions</span><span class=\"val\">0</span></div></div>"
+  },
+  "fsmApply": {
+   "threw": null,
+   "summary": "<div class=\"builder-summary-grid\"><div class=\"builder-summary-item\"><span class=\"key\">Name</span><span class=\"val\">Hand</span></div><div class=\"builder-summary-item\"><span class=\"key\">Type</span><span class=\"val\">FSM</span></div><div class=\"builder-summary-item\"><span class=\"key\">States</span><span class=\"val\">1</span></div><div class=\"builder-summary-item\"><span class=\"key\">Initial</span><span class=\"val\">s1</span></div><div class=\"builder-summary-item\"><span class=\"key\">Transitions</span><span class=\"val\">0</span></div></div>",
+   "status": "<span class=\"status-msg status-success\">Session active</span>"
+  },
+  "agentApply": {
+   "threw": null,
+   "summary": "<div class=\"builder-summary-grid\"><div class=\"builder-summary-item\"><span class=\"key\">Name</span><span class=\"val\">A2</span></div><div class=\"builder-summary-item\"><span class=\"key\">Type</span><span class=\"val\">AGENT</span></div><div class=\"builder-summary-item\"><span class=\"key\">Base</span><span class=\"val\">react</span></div></div>",
+   "cards": "<section class=\"dcards\" aria-label=\"Options\"><h3 class=\"dsection\">Options <span class=\"dsection-n\">1</span></h3><div class=\"dcards-grid\"><article class=\"dcard\"><header class=\"dcard-head\"><h4 class=\"dcard-title\">base pattern</h4></header><p class=\"dcard-text\">react</p></article></div></section>"
+  }
+ },
+ "builder_start": {
+  "tokens": [
+   8000,
+   4096,
+   4096
+  ]
+ },
+ "builder_steps": {
+  "mode": {
+   "steps_shown": false,
+   "class": true,
+   "pressed": "true",
+   "chat_pressed": "false",
+   "one_card": true,
+   "select_default": "react",
+   "groups": [
+    "With tools",
+    "Decompose and reason",
+    "Reasoning",
+    "Other"
+   ]
+  },
+  "edited": {
+   "ids": [
+    "c",
+    "b",
+    "step3"
+   ],
+   "tasks": [
+    "task c <script>",
+    "task b",
+    ""
+   ],
+   "third_card_gone": true
+  },
+  "flagged": {
+   "disabled": true,
+   "note": true,
+   "others_enabled": true,
+   "desc_escaped": true
+  },
+  "saved": {
+   "posts": 1,
+   "body": {
+    "name": "pipe",
+    "description": "three steps",
+    "cards": [
+     {
+      "id": "c",
+      "agent": "adapt",
+      "task": "task c <script>",
+      "tools": []
+     },
+     {
+      "id": "b",
+      "agent": "orchestrator",
+      "task": "task b",
+      "tools": [
+       "memo"
+      ]
+     },
+     {
+      "id": "z",
+      "agent": "react",
+      "task": "z task",
+      "tools": [
+       "lookup"
+      ]
+     }
+    ]
+   },
+   "status": "<span class=\"status-msg status-success\">Saved pipe</span>",
+   "warnings": "<div>Warnings (1)</div><ul><li>w &lt;i&gt;1&lt;/i&gt;</li></ul>",
+   "btn_after": false
+  },
+  "refused": {
+   "status": "<span class=\"status-msg status-error\">step b: the tool memo is not offered &lt;b&gt;x&lt;/b&gt;</span>",
+   "posts": 1,
+   "kept": "c"
+  },
+  "conflict": "<span class=\"status-msg status-error\">an FSM named pipe exists and cannot be replaced from Steps</span>",
+  "no_name": {
+   "status": "<span class=\"status-msg status-error\">Give the pipeline a name.</span>",
+   "posts": 0
+  },
+  "stale_save": {
+   "status": "<span class=\"status-msg status-success\">Opened fast</span>",
+   "id0": "f1",
+   "name": "fast",
+   "saved_text": false,
+   "btn": false
+  },
+  "open": {
+   "task": "fast <task>",
+   "cards": 1,
+   "gone_row": true,
+   "lookup": true,
+   "memo": false,
+   "gone": true,
+   "task_not_in_html": true
+  },
+  "stale_open": {
+   "id0": "f1",
+   "name": "fast",
+   "status": "<span class=\"status-msg status-success\">Opened fast</span>"
+  },
+  "open_refused": {
+   "status": "<span class=\"status-msg status-error\">chatty is not a Steps pipeline: &lt;script&gt;alert(1)&lt;/script&gt; To read or change it, open it in Chat (Open saved...).</span>",
+   "id0": "f1"
+  },
+  "list": {
+   "html": "<button class=\"btn btn-sm\" type=\"button\" data-action=\"steps\" data-steps=\"open\" data-name=\"slow\">slow</button> <button class=\"btn btn-sm\" type=\"button\" data-action=\"steps\" data-steps=\"open\" data-name=\"a&quot;&gt;&lt;script&gt;x&lt;/script&gt;\">a&quot;&gt;&lt;script&gt;x&lt;/script&gt;</button> <button class=\"btn btn-sm\" type=\"button\" data-action=\"steps\" data-steps=\"open\" data-name=\"chatty\">chatty</button>",
+   "shown": false
+  },
+  "list_hidden": true,
+  "cap": {
+   "cards": 20,
+   "status": "<span class=\"status-msg status-error\">A pipeline holds at most 20 steps.</span>"
+  },
+  "chat": {
+   "hidden": true,
+   "class": false,
+   "pressed": "true"
+  },
+  "dropped": {
+   "groups": [
+    "Decompose and reason",
+    "Reasoning",
+    "Other",
+    "Not offered by this monitor"
+   ],
+   "dirty": true
+  }
+ },
+ "builder_try_and_base": {
+  "tries": {
+   "workflow": {
+    "one": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "inputs": {
+         "request": "hello"
+        }
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try request=hello</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "many": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "inputs": {
+         "task": "write it",
+         "rule": "a=b"
+        }
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try task = write it | rule=a=b |</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "bare": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {}
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "noKey": {
+     "sent": [],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try hello</div><div class=\"chat-bubble error\"><div class=\"chat-role-tag\">error</div>Use /try KEY=VALUE | KEY=VALUE: a workflow or an agent takes named inputs.</div>"
+    },
+    "emptyKey": {
+     "sent": [],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try request=hi | =x</div><div class=\"chat-bubble error\"><div class=\"chat-role-tag\">error</div>Use /try KEY=VALUE | KEY=VALUE: a workflow or an agent takes named inputs.</div>"
+    },
+    "proto": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "inputs": {
+         "__proto__": "x"
+        }
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try __proto__=x</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    }
+   },
+   "agent": {
+    "one": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "inputs": {
+         "request": "hello"
+        }
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try request=hello</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "many": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "inputs": {
+         "task": "write it",
+         "rule": "a=b"
+        }
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try task = write it | rule=a=b |</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "bare": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {}
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "noKey": {
+     "sent": [],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try hello</div><div class=\"chat-bubble error\"><div class=\"chat-role-tag\">error</div>Use /try KEY=VALUE | KEY=VALUE: a workflow or an agent takes named inputs.</div>"
+    },
+    "emptyKey": {
+     "sent": [],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try request=hi | =x</div><div class=\"chat-bubble error\"><div class=\"chat-role-tag\">error</div>Use /try KEY=VALUE | KEY=VALUE: a workflow or an agent takes named inputs.</div>"
+    },
+    "proto": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "inputs": {
+         "__proto__": "x"
+        }
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try __proto__=x</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    }
+   },
+   "fsm": {
+    "one": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "messages": [
+         "request=hello"
+        ]
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try request=hello</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "many": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "messages": [
+         "task = write it",
+         "rule=a=b"
+        ]
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try task = write it | rule=a=b |</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "bare": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {}
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "noKey": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "messages": [
+         "hello"
+        ]
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try hello</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "emptyKey": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "messages": [
+         "request=hi",
+         "=x"
+        ]
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try request=hi | =x</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    },
+    "proto": {
+     "sent": [
+      {
+       "command": "try",
+       "args": {
+        "messages": [
+         "__proto__=x"
+        ]
+       }
+      }
+     ],
+     "chat": "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>/try __proto__=x</div><div class=\"chat-bubble assistant typing-indicator\" id=\"typing-indicator\"><div class=\"chat-role-tag\">assistant</div><span class=\"typing-dots\"><span></span><span></span><span></span></span></div><div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p>ran</p></div></div>"
+    }
+   }
+  }
+ },
+ "chat_switch": {
+  "stay": {
+   "badge": "END_A",
+   "input_display": "none",
+   "bubbles": 1
+  },
+  "switched": {
+   "badge": "stateB",
+   "input_display": "block",
+   "bubbles": 0
+  },
+  "attached": {
+   "chat_input": "none",
+   "end_button": false,
+   "end_target": null,
+   "conv_inst": "",
+   "read_only": true,
+   "detail_id": null,
+   "posts": [],
+   "after_back": {
+    "read_only": false,
+    "detail_id": null,
+    "panel": "",
+    "events": "",
+    "gets": []
+   },
+   "after_open_drawer": false
+  },
+  "managed": {
+   "chat_input": "block",
+   "end_button": true,
+   "end_target": "managedFSM",
+   "conv_inst": "managedFSM",
+   "read_only": false,
+   "detail_id": "managedFSM",
+   "posts": [
+    "/api/fsm/managedFSM/converse",
+    "/api/fsm/managedFSM/end"
+   ]
+  },
+  "during_load": true,
+  "read_only_guards": [],
+  "snapshot_owner": {
+   "chat_input": "block",
+   "end_button": true,
+   "end_target": "OWN",
+   "conv_inst": "OWN",
+   "read_only": false,
+   "detail_id": null,
+   "posts": [
+    "/api/fsm/OWN/converse",
+    "/api/fsm/OWN/end"
+   ]
+  },
+  "send": {
+   "stay": {
+    "error_bubbles": 1,
+    "reply_bubbles": 0,
+    "toasts": [
+     "Message not sent: LLM down"
+    ],
+    "input": "hello",
+    "disabled": false
+   },
+   "stay_typed": {
+    "error_bubbles": 1,
+    "reply_bubbles": 0,
+    "toasts": [
+     "Message not sent: LLM down"
+    ],
+    "input": "draft",
+    "disabled": false
+   },
+   "away": {
+    "error_bubbles": 0,
+    "reply_bubbles": 0,
+    "toasts": [
+     "Message not sent: LLM down"
+    ],
+    "input": "",
+    "disabled": false
+   },
+   "away_typed": {
+    "error_bubbles": 0,
+    "reply_bubbles": 0,
+    "toasts": [
+     "Message not sent: LLM down"
+    ],
+    "input": "draft B",
+    "disabled": false
+   },
+   "ok": {
+    "error_bubbles": 0,
+    "reply_bubbles": 1,
+    "toasts": [],
+    "input": "",
+    "disabled": false
+   }
+  },
+  "drawer_rows": {
+   "attached": {
+    "row_before": [
+     "managedFSM"
+    ],
+    "selected_rows": [],
+    "title_loading": "Conversation",
+    "back_display": "none"
+   },
+   "managed": {
+    "row_before": [
+     "managedFSM"
+    ],
+    "selected_rows": [
+     "managedFSM"
+    ],
+    "title_loading": "M → Conversation",
+    "back_display": "inline-block"
+   }
+  }
+ },
+ "control_page": {
+  "a_before": {
+   "all": "All (2)",
+   "fsm": "FSMs (2)",
+   "agent": "Agents (0)"
+  },
+  "a_after_launch": {
+   "all": "All (3)",
+   "fsm": "FSMs (2)",
+   "agent": "Agents (1)",
+   "rows_unchanged": true
+  },
+  "a_after_destroy": {
+   "all": "All (1)",
+   "fsm": "FSMs (1)",
+   "agent": "Agents (0)"
+  },
+  "b_before_fetch": {
+   "fetches": 1,
+   "ws_row_painted": true,
+   "rest_row_painted": false
+  },
+  "b_after_fetch": {
+   "ws_row": false,
+   "rest_row": true
+  }
+ },
+ "conv_reopen": {
+  "opened": "C1",
+  "same_view_untouched": {
+   "detail": "IN-FLIGHT-LOG",
+   "selected": "C1"
+  },
+  "on_c2": {
+   "selected": "C2",
+   "shows": "C2"
+  },
+  "back_on_c1": {
+   "selected": "C1",
+   "shows": "C1",
+   "input_disabled": true
+  },
+  "direct_refresh": {
+   "selected": "C1",
+   "shows": "C1"
+  },
+  "after_reply": {
+   "selected": "C1",
+   "shows": "C1",
+   "reply_shown": true,
+   "input_disabled": false
+  }
+ },
+ "conv_signals": {
+  "none": [
+   false,
+   false,
+   false
+  ],
+  "some": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "raw_tags": false
+ },
+ "custom_panels": {
+  "one": {
+   "section": true,
+   "title": "Config ONE",
+   "desc": true,
+   "panels": [
+    "P1"
+   ],
+   "alerts": [
+    "ALERT ONE"
+   ]
+  },
+  "two": {
+   "section": true,
+   "title": "Config TWO",
+   "desc": false,
+   "panels": [
+    "P2"
+   ],
+   "alerts": null
+  },
+  "three": {
+   "section": false,
+   "title": null,
+   "desc": null,
+   "panels": [],
+   "alerts": null
+  }
+ },
+ "dialog_focus": {
+  "early": {
+   "open_after_4401": true,
+   "opens": 1,
+   "status": "API key required",
+   "open_after_cancel": false
+  },
+  "late": {
+   "open": false,
+   "opens": 1,
+   "status": "API key required"
+  },
+  "save": {
+   "reconnects": 1,
+   "open": false
+  },
+  "undismissed": {
+   "open": true,
+   "opens": 1,
+   "status": "API key required"
+  },
+  "trap": {
+   "opened": {
+    "focused": "ta",
+    "listeners": 1
+   },
+   "tab_on_last_wraps_to_first": {
+    "prevented": true,
+    "focused": "ta"
+   },
+   "shift_tab_on_first_wraps_to_last": {
+    "prevented": true,
+    "focused": "tc"
+   },
+   "tab_in_middle_not_prevented": {
+    "tab": {
+     "prevented": false,
+     "focused": "tb"
+    },
+    "shift": {
+     "prevented": false,
+     "focused": "tb"
+    },
+    "listeners": 1
+   },
+   "tab_with_focus_outside_enters_dialog": {
+    "tab": {
+     "prevented": true,
+     "focused": "ta"
+    },
+    "shift": {
+     "prevented": true,
+     "focused": "tc"
+    }
+   },
+   "reopen_one_listener": 1,
+   "existing_focus_return_unchanged": {
+    "focused": "t-out",
+    "listeners": 0,
+    "display": "none"
+   },
+   "empty_dialog_keeps_focus_on_container": {
+    "tab": {
+     "prevented": true,
+     "focused": "ctrl-drawer"
+    },
+    "shift": {
+     "prevented": true,
+     "focused": "ctrl-drawer"
+    },
+    "tabindex": "-1"
+   },
+   "drawer_traps_like_a_dialog": {
+    "wrap": {
+     "prevented": true,
+     "focused": "dx"
+    },
+    "back": {
+     "prevented": true,
+     "focused": "dy"
+    }
+   },
+   "stacked_dialogs_top_traps_then_lower_after_close": {
+    "top": {
+     "prevented": true,
+     "focused": "k1"
+    },
+    "lowerFocusEntersTop": {
+     "prevented": true,
+     "focused": "k1"
+    },
+    "lower": {
+     "prevented": true,
+     "focused": "ta"
+    },
+    "listeners": 1
+   },
+   "stack_survives_out_of_order_close": {
+    "top": {
+     "prevented": true,
+     "focused": "k1"
+    },
+    "listeners": 1
+   },
+   "hidden_by_hand_is_popped": {
+    "reopened": 0,
+    "closed": 0
+   },
+   "close_removes_listener": {
+    "listeners": 0,
+    "adds": 9,
+    "removes": 9,
+    "after_close": {
+     "prevented": false,
+     "focused": "ta"
+    }
+   },
+   "tab_from_summary_reaches_next_control": {
+    "sumMid": {
+     "prevented": false,
+     "focused": "wsum"
+    },
+    "sendWraps": {
+     "prevented": true,
+     "focused": "wclose"
+    }
+   },
+   "summary_last_is_in_the_trap": {
+    "lastWraps": {
+     "prevented": true,
+     "focused": "wclose"
+    },
+    "firstBack": {
+     "prevented": true,
+     "focused": "wsum"
+    }
+   },
+   "tab_from_unlisted_focusable_inside_is_not_redirected": {
+    "unlistedTab": {
+     "prevented": false,
+     "focused": "scroller"
+    },
+    "unlistedShift": {
+     "prevented": false,
+     "focused": "scroller"
+    },
+    "focused_after": "scroller"
+   },
+   "tab_from_outside_still_enters": {
+    "prevented": true,
+    "focused": "ta"
+   }
+  }
+ },
+ "eventlog_head": {
+  "one": "abc: 2 LLM calls, 30 tokens, 0 errors (from the log); the first events only",
+  "two": "abc: 2 LLM calls, 30 tokens, 0 errors (from the log); 6 events loaded, more follow",
+  "three": "abc: 2 LLM calls, 30 tokens, 0 errors (from the log)"
+ },
+ "eventlog_view": {
+  "damaged": [
+   true,
+   false
+  ],
+  "unavailable": "none",
+  "available_panel": "",
+  "list": [
+   true,
+   true,
+   false
+  ],
+  "view": [
+   true,
+   true,
+   true,
+   false,
+   3
+  ],
+  "failure": true,
+  "path": "/api/eventlog/a%20b%2Fc",
+  "complete": true
+ },
+ "graph_defaults": {
+  "no_edges": {
+   "threw": null,
+   "rects": 2
+  },
+  "null_edges": {
+   "threw": null,
+   "rects": 1
+  },
+  "no_nodes": {
+   "threw": null,
+   "rects": 0
+  },
+  "no_data": {
+   "threw": null,
+   "rects": 0
+  },
+  "both": {
+   "threw": null,
+   "rects": 2
+  }
+ },
+ "input_state": {
+  "sendingA": true,
+  "shownB": false,
+  "refused": {
+   "value": "typed in B",
+   "posts": 1,
+   "toast": "Another message is still being answered"
+  },
+  "after": false
+ },
+ "instance_list": {
+  "failed_first": {
+   "grid": "",
+   "spinner": false,
+   "toasts": [
+    "Failed to refresh instances"
+   ]
+  },
+  "empty_first": "",
+  "empty_second": "",
+  "empty_hint": "block",
+  "late_ok": {
+   "ids": [
+    "new"
+   ],
+   "grid_old": false,
+   "grid_new": true,
+   "spinner": false
+  },
+  "late_fail": {
+   "ids": [
+    "new2"
+   ],
+   "toasts": [],
+   "spinner": false
+  },
+  "latest_clears": {
+   "grid": "",
+   "toasts": []
+  },
+  "superseded_keeps_spinner": {
+   "whileLatestOut": true,
+   "afterLatest": ""
+  },
+  "counts_before": {
+   "grid": [
+    "0 conversations"
+   ],
+   "table": [
+    "0 convs"
+   ]
+  },
+  "conversation_count_change": {
+   "grid": [
+    "3 conversations"
+   ],
+   "table": [
+    "3 convs"
+   ]
+  },
+  "ws_gate": {
+   "paints": [
+    1,
+    1,
+    2
+   ],
+   "count": 3
+  },
+  "agent_drawer": {
+   "tool_calls": true,
+   "escaped": true,
+   "html_sha": "cc4b35b241fb335b",
+   "same_with_steps_in_result": true,
+   "result_fetches": 0,
+   "trace_block": false
+  },
+  "activity_rows": [
+   {
+    "action": true,
+    "instance": "",
+    "item": "att1",
+    "raw_tag": false
+   },
+   {
+    "action": true,
+    "instance": "F1",
+    "item": "c1",
+    "raw_tag": false
+   },
+   {
+    "action": true,
+    "instance": "",
+    "item": "&lt;b&gt;x&lt;/b&gt;",
+    "raw_tag": false
+   },
+   {
+    "action": false,
+    "instance": null,
+    "item": null,
+    "raw_tag": false
+   }
+  ],
+  "same_activity_writes": 0,
+  "changed_activity_writes": 1,
+  "same_grid_search_writes": 0,
+  "empty_poll_writes": {
+   "grid": 0,
+   "activity": 0
+  }
+ },
+ "json_highlight": {
+  "everyByteKept": true,
+  "types": true,
+  "keyVersusString": true,
+  "numbers": true,
+  "stringEscapes": true,
+  "invalidStaysPlain": true,
+  "sizeCap": true,
+  "deepNesting": true,
+  "htmlStaysText": true,
+  "lenientKeepsBytes": true,
+  "editorOverlay": true,
+  "highlightIn": true
+ },
+ "json_surfaces": {
+  "eventlog": true,
+  "conversation": true,
+  "builderResult": true,
+  "builderRawState": true,
+  "builderUnknownKeyIsRaw": true,
+  "builderApplied": true,
+  "builderState": true,
+  "agentDrawer": true
+ },
+ "knowledge_editor": {
+  "crlf": {
+   "box_is_lf": true,
+   "dirty": false,
+   "eol": "crlf",
+   "unchanged_save": true,
+   "digest": "d-crlf",
+   "keys": [
+    "expected_digest",
+    "id",
+    "text"
+   ]
+  },
+  "after_save": {
+   "digest": "d-saved",
+   "dirty": false,
+   "status": true,
+   "button": false,
+   "readonly": false
+  },
+  "crlf_edit": {
+   "text": true,
+   "digest": "d-saved"
+  },
+  "lf": true,
+  "mixed": {
+   "editable": false,
+   "reason": "mixed line endings cannot round-trip through a browser text box",
+   "view_only": true,
+   "readonly": true,
+   "no_save": true,
+   "sent": 0
+  },
+  "validate": {
+   "marked": true,
+   "early": 0,
+   "count": 1,
+   "body": {
+    "id": "a",
+    "text": "---\r\ntype: Concept\r\ntitle: Alpha\r\n---\r\nBody\r\nab"
+   },
+   "crlf": true,
+   "escaped": true,
+   "rows": [
+    "ddiff-changed",
+    "ddiff-removed",
+    "ddiff-added",
+    "",
+    "",
+    "",
+    ""
+   ],
+   "issue": true
+  },
+  "validate_newest_wins": true,
+  "one_save": {
+   "disabled": true,
+   "readonly": false,
+   "posts": 1,
+   "after": false
+  },
+  "conflict": {
+   "line": true,
+   "reload": true,
+   "kept": true,
+   "digest": "d-crlf",
+   "dirty": true,
+   "overwrite": false
+  },
+  "reload": true,
+  "invalid": {
+   "status": true,
+   "issue": true
+  },
+  "too_large": {
+   "lines": 1,
+   "text": true
+  },
+  "guard_cancel": {
+   "open": true,
+   "msg": "You have unsaved edits. Leave and discard them?",
+   "shown": "flex",
+   "closed": true,
+   "gets": 0,
+   "ref": "a",
+   "kept": true
+  },
+  "guard_ok": {
+   "gets": 1,
+   "ref": "b",
+   "text": true
+  },
+  "page_guard": {
+   "went": false,
+   "stayed": true,
+   "dirty": true,
+   "discard": {
+    "result": "went",
+    "dirty": false
+   }
+  },
+  "delete": {
+   "asked": true,
+   "url": [
+    "/api/okf/demo/concept?id=b&digest=d%2Flf"
+   ],
+   "reopened": true
+  },
+  "new_button": true,
+  "unnamed": {
+   "sent": 0,
+   "line": true
+  },
+  "create_concept": {
+   "input": true,
+   "no_delete": true,
+   "body": {
+    "id": "concepts/new",
+    "text": "---\ntype: Concept\ntitle: New concept\n---\n# New concept\n",
+    "expected_digest": null
+   },
+   "after": "d-n"
+  },
+  "create_group": {
+   "empty": 0,
+   "bundle": [
+    {
+     "name": "fresh"
+    }
+   ],
+   "skill": [
+    {
+     "folder": "pdf-tools"
+    }
+   ],
+   "opened": true,
+   "skill_refused": true
+  },
+  "skills": {
+   "skill_md_save": true,
+   "skill_md_delete": false,
+   "file_body": {
+    "path": "notes/usage.md",
+    "text": "Use it.\n",
+    "expected_digest": null
+   },
+   "delete_url": "/api/skills/pdf-tools/file?path=notes%2Fusage.md&digest=f9"
+  },
+  "save_in_place": {
+   "readonly": false,
+   "paints": 0,
+   "kept": true,
+   "dirty": true,
+   "mark": true,
+   "digest": "d-s1",
+   "status": true,
+   "next_digest": "d-s1",
+   "next_text": true,
+   "clean": true
+  },
+  "typing_drops_old_check": true,
+  "save_rules": {
+   "validates_during_save": 0,
+   "no_edit_posts": 0,
+   "no_edit_line": true
+  },
+  "double_create": {
+   "posts": 1,
+   "busy": true,
+   "after": false,
+   "refused": false
+  },
+  "double_delete": {
+   "second_ask": false,
+   "deletes": 1,
+   "busy": true,
+   "refused": false,
+   "open": null
+  }
+ },
+ "knowledge_page": {
+  "not_configured": {
+   "okf": true,
+   "skills": true
+  },
+  "other_404": true,
+  "empty": [
+   true,
+   true
+  ],
+  "list_504": {
+   "lines": 1,
+   "text": true
+  },
+  "lists": {
+   "okf": [
+    true,
+    true,
+    false,
+    true
+   ],
+   "skills": [
+    true,
+    true,
+    false,
+    true,
+    true
+   ],
+   "issue_classes": [
+    "error"
+   ]
+  },
+  "list_newest_wins": true,
+  "overview": {
+   "index": true,
+   "issue": true,
+   "reserved": true,
+   "rows": [
+    true,
+    true,
+    false,
+    true
+   ],
+   "filter_shown": true,
+   "types": [
+    [
+     "",
+     "All types"
+    ],
+    [
+     "note",
+     "note"
+    ],
+    [
+     "<img src=x onerror=alert(1)>",
+     "<img src=x onerror=alert(1)>"
+    ]
+   ]
+  },
+  "search": {
+   "url": "/api/okf/demo?type=note&q=a%26b%20c",
+   "detail_kept": true,
+   "rows": 1
+  },
+  "concept": {
+   "url": "/api/okf/demo/concept?id=concepts%2Falpha",
+   "escaped": true,
+   "trust": true,
+   "table": true,
+   "links": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "back": true,
+   "editor": [
+    true,
+    true
+   ],
+   "doc": "d1"
+  },
+  "back_to_overview": true,
+  "index": {
+   "view_only": true,
+   "no_save": true,
+   "readonly": true,
+   "editable": false
+  },
+  "encoded": "/api/okf/my%20b%2Fx/concept?id=a%2Fb%20c%26d",
+  "open_newest_wins": true,
+  "overview_newest_wins": true,
+  "open_504": {
+   "lines": 1,
+   "text": true,
+   "doc": null
+  },
+  "skill": {
+   "allowed": true,
+   "escaped": true,
+   "issue": true,
+   "tree": [
+    true,
+    true,
+    true
+   ],
+   "editor": true,
+   "doc": {
+    "folder": "pdf-tools",
+    "path": "SKILL.md"
+   }
+  },
+  "file": {
+   "url": "/api/skills/pdf-tools/file?path=scripts%2Fextract%20x.py",
+   "editor": true,
+   "tree_kept": true
+  },
+  "binary": true,
+  "no_ref": 0,
+  "active_tab": [
+   "/api/skills"
+  ]
+ },
+ "launch_library": {
+  "rows": "<div class=\"library-row\" title=\"Says hello\"><span class=\"library-name\">greeter</span><span class=\"library-meta\">3 states</span><span class=\"badge badge-completed\">valid</span><button class=\"btn btn-sm btn-primary\" data-action=\"launch-library-fsm\" data-name=\"greeter\">Launch</button><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"greeter\">Validate</button></div><div class=\"library-row\" title=\"&lt;img src=x onerror=alert(1)&gt;\"><span class=\"library-name\">&lt;img src=x onerror=alert(1)&gt;</span><span class=\"library-meta\">0 states</span><span class=\"badge badge-failed\">invalid</span><button class=\"btn btn-sm btn-primary\" data-action=\"launch-library-fsm\" data-name=\"&lt;img src=x onerror=alert(1)&gt;\" disabled title=\"The loader refuses this FSM: Validate shows why\">Launch</button><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"&lt;img src=x onerror=alert(1)&gt;\">Validate</button></div>",
+  "not_configured": "<div class=\"empty-state\">No library configured. Start the monitor with <code>--library DIR</code> to save and reuse FSMs.</div>",
+  "empty": "<div class=\"empty-state\">Library is empty. Build an FSM in the Builder and save it to the library.</div>",
+  "failed": "<div class=\"empty-state\">The library failed to load: library operation timed out</div>",
+  "newest_wins": true,
+  "launch": {
+   "posts": [
+    [
+     "/api/fsm/launch",
+     {
+      "library_name": "greeter",
+      "temperature": 0.7,
+      "label": "greeter",
+      "model": "m1"
+     }
+    ],
+    [
+     "/api/fsm/i1/start",
+     {
+      "initial_context": {}
+     }
+    ]
+   ],
+   "during": true,
+   "afterReturn": true,
+   "status": "<span class=\"status-msg status-success\">Launched: greeter</span>",
+   "end": [
+    false,
+    "Launch"
+   ]
+  },
+  "refused": {
+   "posts": 1,
+   "disabled": false,
+   "label": "Launch",
+   "status": "<span class=\"error-message\">Launch failed: Unknown FSM: &lt;b&gt;x&lt;/b&gt;</span>"
+  },
+  "no_name": 1,
+  "validate_bad": {
+   "posts": [
+    [
+     "/api/fsm/validate",
+     {
+      "library_name": "greeter"
+     }
+    ]
+   ],
+   "during": true,
+   "after": false,
+   "html": "<span class=\"badge badge-failed\">INVALID</span> greeter<div>Errors (1)</div><ul><li>State &lt;u&gt;a&lt;/u&gt; has no terminal</li></ul><div>Warnings (2)</div><ul><li>w1</li><li>w2</li></ul>"
+  },
+  "validate_ok": "<span class=\"badge badge-completed\">VALID</span> greeter",
+  "validate_failed": "<span class=\"error-message\">Validate failed: no FSM named greeter</span>",
+  "validate_many": "<span class=\"badge badge-failed\">INVALID</span> greeter<div>Errors (25)</div><ul><li>e0</li><li>e1</li><li>e2</li><li>e3</li><li>e4</li><li>e5</li><li>e6</li><li>e7</li><li>e8</li><li>e9</li><li>e10</li><li>e11</li><li>e12</li><li>e13</li><li>e14</li><li>e15</li><li>e16</li><li>e17</li><li>e18</li><li>e19</li></ul><div>and 5 more</div>",
+  "exec_rows": "<div class=\"library-row\" title=\"\"><span class=\"library-name\">greeter</span><span class=\"library-meta\">3 states</span><span class=\"badge badge-completed\">valid</span><button class=\"btn btn-sm btn-primary\" data-action=\"launch-library-fsm\" data-name=\"greeter\">Launch</button><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"greeter\">Validate</button></div><div class=\"library-subtitle\">Workflows and agents</div><input type=\"text\" id=\"launch-library-input\" class=\"library-input\" spellcheck=\"false\" autocomplete=\"off\" placeholder=\"Agent task\" aria-label=\"Task of a saved agent\"><div class=\"library-row\" title=\"Runs a flow\"><span class=\"library-name\">flow</span><span class=\"library-meta\">workflow</span><span class=\"badge badge-completed\">valid</span><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"flow\" data-kind=\"workflow\">Validate</button></div><div class=\"library-row\" title=\"\"><span class=\"library-name\">helper</span><span class=\"library-meta\">agent</span><span class=\"badge badge-completed\">valid</span><button class=\"btn btn-sm btn-primary\" data-action=\"launch-library-executable\" data-name=\"helper\">Launch</button><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"helper\" data-kind=\"agent\">Validate</button></div><div class=\"library-row\" title=\"&lt;img src=x onerror=alert(1)&gt;\"><span class=\"library-name\">&lt;img src=x onerror=alert(1)&gt;</span><span class=\"library-meta\">agent</span><span class=\"badge badge-failed\">invalid</span><button class=\"btn btn-sm btn-primary\" data-action=\"launch-library-executable\" data-name=\"&lt;img src=x onerror=alert(1)&gt;\" disabled title=\"The registry refuses this document: Validate shows why\">Launch</button><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"&lt;img src=x onerror=alert(1)&gt;\" data-kind=\"agent\">Validate</button></div>",
+  "exec_only": "<div class=\"library-subtitle\">Workflows and agents</div><div class=\"library-row\" title=\"Runs a flow\"><span class=\"library-name\">flow</span><span class=\"library-meta\">workflow</span><span class=\"badge badge-completed\">valid</span><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"flow\" data-kind=\"workflow\">Validate</button></div>",
+  "agent_only": "<div class=\"library-subtitle\">Workflows and agents</div><input type=\"text\" id=\"launch-library-input\" class=\"library-input\" spellcheck=\"false\" autocomplete=\"off\" placeholder=\"Agent task\" aria-label=\"Task of a saved agent\"><div class=\"library-row\" title=\"\"><span class=\"library-name\">helper</span><span class=\"library-meta\">agent</span><span class=\"badge badge-completed\">valid</span><button class=\"btn btn-sm btn-primary\" data-action=\"launch-library-executable\" data-name=\"helper\">Launch</button><button class=\"btn btn-sm\" data-action=\"validate-library-fsm\" data-name=\"helper\" data-kind=\"agent\">Validate</button></div>",
+  "exec_none": "<div class=\"empty-state\">Library is empty. Build an FSM in the Builder and save it to the library.</div>",
+  "nameless": "<div class=\"empty-state\">Library is empty. Build an FSM in the Builder and save it to the library.</div>",
+  "agent_no_task": {
+   "posts": 0,
+   "disabled": false,
+   "status": "<span class=\"error-message\">Enter a task for the agent</span>"
+  },
+  "agent_launch": {
+   "posts": [
+    [
+     "/api/agent/launch",
+     {
+      "agent_type": "helper",
+      "task": "plan <b>a</b> trip",
+      "tools": [],
+      "label": "helper",
+      "model": "m1"
+     }
+    ]
+   ],
+   "during": true,
+   "status": "<span class=\"status-msg status-success\">Launched: helper</span>",
+   "end": [
+    false,
+    "Launch"
+   ]
+  },
+  "exec_refused": {
+   "posts": 1,
+   "disabled": false,
+   "label": "Launch",
+   "status": "<span class=\"error-message\">Launch failed: no library executable named &lt;u&gt;x&lt;/u&gt;</span>"
+  },
+  "exec_ignored": 0,
+  "validate_kinds": [
+   [
+    "/api/fsm/validate",
+    {
+     "library_name": "flow",
+     "kind": "workflow"
+    }
+   ],
+   [
+    "/api/fsm/validate",
+    {
+     "library_name": "greeter"
+    }
+   ]
+  ]
+ },
+ "launch_modal": {
+  "agent_ok": {
+   "returned": true,
+   "window": [
+    true,
+    1
+   ],
+   "end": [
+    false,
+    "Launch Agent"
+   ]
+  },
+  "agent_failed": {
+   "returned": false,
+   "window": null,
+   "end": [
+    false,
+    "Launch Agent"
+   ]
+  },
+  "fsm_ok": {
+   "returned": true,
+   "window": [
+    true,
+    2
+   ],
+   "end": [
+    false,
+    "Launch FSM"
+   ]
+  },
+  "fsm_failed": {
+   "returned": false,
+   "window": null,
+   "end": [
+    false,
+    "Launch FSM"
+   ]
+  },
+  "agent_body": {
+   "agent_type": "debate",
+   "task": "do it",
+   "max_iterations": 10,
+   "tools": [],
+   "label": ""
+  }
+ },
+ "launch_preset": {
+  "first": "Preset A",
+  "second_replaces_the_filled_one": "Preset B",
+  "typed_is_kept": "mine",
+  "cleared_gets_the_name": "Preset B",
+  "then_replaced_again": "Preset A"
+ },
+ "markdown": {
+  "fence_keeps_code": true,
+  "inline_keeps_code": "<p>use <code class=\"md-code-inline\">snake_case_a</code> and <code class=\"md-code-inline\">a*b*c</code> now</p>",
+  "ordered": "<p>Steps:<ol><li>first</li><li>second</li></ol>",
+  "unordered": "<ul><li>a</li><li>b</li></ul>",
+  "nul_forged": "<p>a0b <code class=\"md-code-inline\">c</code></p>",
+  "xss_fence": "<pre class=\"md-code-block\"><code>&lt;img src=x onerror=alert(1)&gt;</code></pre>",
+  "xss_inline": "<p><code class=\"md-code-inline\">&lt;script&gt;alert(1)&lt;/script&gt;</code></p>"
+ },
+ "markdown_blocks": {
+  "html": {
+   "list_then_text": "<ul><li>a</li><li>b</li></ul><p>After the list</p>",
+   "ordered_then_text": "<ol><li>x</li><li>y</li></ol><p>rest</p>",
+   "code_then_text": "<pre class=\"md-code-block\"><code>code</code></pre><p>after</p>",
+   "rule_then_text": "<hr class=\"md-hr\"><p>foo</p>",
+   "plain_paragraphs": "<p>Para one</p><p>Para two</p>",
+   "list_only": "<ul><li>a</li></ul>",
+   "list_gap_text": "<ul><li>a</li></ul><p>After</p>",
+   "block_run": "<pre class=\"md-code-block\"><code>x</code></pre><ul><li>a</li></ul><ol><li>b</li></ol><hr class=\"md-hr\"><pre class=\"md-code-block\"><code>y</code></pre>"
+  },
+  "balanced": {
+   "list_then_text": true,
+   "ordered_then_text": true,
+   "code_then_text": true,
+   "rule_then_text": true,
+   "plain_paragraphs": true,
+   "list_only": true,
+   "list_gap_text": true,
+   "block_run": true
+  }
+ },
+ "markdown_fences": {
+  "fence": {
+   "c++": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "c#": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "ts-node": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "objective-c": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "js  ": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "js": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "<script>alert(1)</script>": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>",
+   "<img src=x onerror=alert(1)>": "<pre class=\"md-code-block\"><code>*a* **b** _c_ __d__</code></pre>"
+  },
+  "fence_crlf_info": "<pre class=\"md-code-block\"><code>int x;</code></pre>",
+  "fence_after_text": "<p>before<pre class=\"md-code-block\"><code>int *p;</code></pre><p>after</p>",
+  "backtick_in_info": "<p>``<code class=\"md-code-inline\">a</code>b<br>code<br>```</p>",
+  "nested_unchanged": "<p>`a <pre class=\"md-code-block\"><code>x&lt;b&gt;</code></pre><p> b`</p>",
+  "italic_pair": "<p><em>a</em> <em>b</em></p>",
+  "italic_three": "<p><em>a</em> <em>b</em> <em>c</em></p>",
+  "italic_lines": "<p><em>a</em><br><em>b</em></p>",
+  "italic_punct": "<p>(<em>a</em>), <em>b</em>.</p>",
+  "identifiers": [
+   "<p>snake_case_here</p>",
+   "<p>foo_bar_baz</p>",
+   "<p>http://x/a_b_c</p>",
+   "<p>a_b_ c</p>"
+  ],
+  "star_item": "<ul><li>item with <em>emph</em></li><li>two</li></ul>",
+  "star_spaced": "<p>2 * 3 * 4</p>",
+  "star_inside": "<p>a<em>b</em>c</p>",
+  "star_pair": "<p><em>a</em> <em>b</em></p>",
+  "star_flank": [
+   "<p>x * a* y</p>",
+   "<p>x *a * b</p>"
+  ],
+  "star_bold": "<ul><li><strong>b</strong> x</li></ul>",
+  "rule_dash_list": "<ul><li>a</li></ul><hr class=\"md-hr\"><ul><li>b</li></ul>",
+  "rule_star_list": "<ul><li>a</li></ul><hr class=\"md-hr\"><ul><li>b</li></ul>",
+  "rule_ordered": "<ol><li>a</li></ol><hr class=\"md-hr\"><ol><li>b</li></ol>",
+  "star_hostile": [
+   "<ul><li>&lt;script&gt;alert(1)&lt;/script&gt; <em>x</em></li></ul>",
+   "<p><em>&lt;img src=x onerror=alert(1)&gt;</em></p>",
+   "<ul><li><em>a</em>&lt;b&gt;</li></ul><hr class=\"md-hr\"><ul><li><em>&quot;c&quot;</em></li></ul>"
+  ],
+  "fuzz": {
+   "unpaired": 0,
+   "rawTag": 0
+  }
+ },
+ "markdown_tables": {
+  "html": {
+   "table_basic": "<table class=\"md-table\"><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+   "table_align": "<table class=\"md-table\"><thead><tr><th class=\"md-al-left\">l</th><th class=\"md-al-center\">c</th><th class=\"md-al-right\">r</th><th>n</th></tr></thead><tbody><tr><td class=\"md-al-left\">1</td><td class=\"md-al-center\">2</td><td class=\"md-al-right\">3</td><td>4</td></tr></tbody></table>",
+   "table_no_outer_pipes": "<table class=\"md-table\"><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+   "table_code_pipe": "<table class=\"md-table\"><thead><tr><th>k</th><th>v</th></tr></thead><tbody><tr><td><code class=\"md-code-inline\">a|b</code></td><td>x</td></tr></tbody></table>",
+   "table_escaped_pipe": "<table class=\"md-table\"><thead><tr><th>a | b</th><th>c</th></tr></thead></table>",
+   "table_short_row": "<table class=\"md-table\"><thead><tr><th>a</th><th>b</th><th>c</th></tr></thead><tbody><tr><td>1</td><td></td><td></td></tr></tbody></table>",
+   "table_long_row": "<table class=\"md-table\"><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+   "table_head_only": "<table class=\"md-table\"><thead><tr><th>a</th></tr></thead></table>",
+   "table_inline": "<table class=\"md-table\"><thead><tr><th><strong>b</strong></th><th><em>i</em></th></tr></thead><tbody><tr><td><em>e</em></td><td><strong>s</strong></td></tr></tbody></table>",
+   "table_between_text": "<p>before</p><table class=\"md-table\"><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><p>after</p>",
+   "table_blank_after": "<table class=\"md-table\"><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><p>after</p>",
+   "table_after_list": "<ul><li>x</li></ul><table class=\"md-table\"><thead><tr><th>a</th></tr></thead></table>",
+   "no_delimiter": "<p>a | b<br>c | d</p>",
+   "delimiter_no_pipe": "<p>a | b<br><hr class=\"md-hr\">",
+   "count_mismatch": "<p>| a | b |<br>|---|</p>",
+   "fence_pipe": "<pre class=\"md-code-block\"><code>| a |\n|---|</code></pre>",
+   "quote_simple": "<blockquote class=\"md-quote\"><p>a<br>b</p></blockquote>",
+   "quote_list": "<blockquote class=\"md-quote\"><p>intro<ul><li>x</li><li>y</li></ul></blockquote>",
+   "quote_nested": "<blockquote class=\"md-quote\"><p>a</p><blockquote class=\"md-quote\"><p>b</p></blockquote></blockquote>",
+   "quote_table": "<blockquote class=\"md-quote\"><table class=\"md-table\"><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></blockquote>",
+   "quote_then_text": "<blockquote class=\"md-quote\"><p>q</p></blockquote><p>after</p>",
+   "quote_blank_then_text": "<blockquote class=\"md-quote\"><p>q</p></blockquote><p>after</p>",
+   "text_then_quote": "<p>para</p><blockquote class=\"md-quote\"><p>q</p></blockquote>",
+   "quote_empty_line": "<blockquote class=\"md-quote\"><p><br>a</p></blockquote>",
+   "quote_indented": "<blockquote class=\"md-quote\"><p>a</p></blockquote>",
+   "quote_code": "<blockquote class=\"md-quote\"><p>use <code class=\"md-code-inline\">x &gt; y</code></p></blockquote>",
+   "not_quote": "<p>a &gt; b</p>",
+   "hostile_table": "<table class=\"md-table\"><thead><tr><th>&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;</th></tr></thead><tbody><tr><td>&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;</td></tr></tbody></table>",
+   "hostile_quote": "<blockquote class=\"md-quote\"><p>&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;<ul><li>&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;</li></ul></blockquote>",
+   "hostile_align": "<table class=\"md-table\"><thead><tr><th class=\"md-al-center\">a</th></tr></thead><tbody><tr><td class=\"md-al-center\">&lt;b class=&quot;x&quot; onclick=y&gt;</td></tr></tbody></table>"
+  },
+  "balanced": {
+   "table_basic": true,
+   "table_align": true,
+   "table_no_outer_pipes": true,
+   "table_code_pipe": true,
+   "table_escaped_pipe": true,
+   "table_short_row": true,
+   "table_long_row": true,
+   "table_head_only": true,
+   "table_inline": true,
+   "table_between_text": true,
+   "table_blank_after": true,
+   "table_after_list": true,
+   "no_delimiter": true,
+   "delimiter_no_pipe": false,
+   "count_mismatch": true,
+   "fence_pipe": true,
+   "quote_simple": true,
+   "quote_list": false,
+   "quote_nested": true,
+   "quote_table": true,
+   "quote_then_text": true,
+   "quote_blank_then_text": true,
+   "text_then_quote": true,
+   "quote_empty_line": true,
+   "quote_indented": true,
+   "quote_code": true,
+   "not_quote": true,
+   "hostile_table": true,
+   "hostile_quote": false,
+   "hostile_align": true
+  },
+  "paired": true,
+  "no_raw_tag": true,
+  "deep": {
+   "quotes": 8,
+   "text": true
+  },
+  "quote_inner_same": true,
+  "plain": {
+   "a > b": "<p>a &gt; b</p>",
+   "x | y": "<p>x | y</p>",
+   "5 > 3 and 2 < 4 | ok": "<p>5 &gt; 3 and 2 &lt; 4 | ok</p>",
+   "a | b\nc | d": "<p>a | b<br>c | d</p>",
+   "a | b\n---": "<p>a | b<br><hr class=\"md-hr\">",
+   "Title\n---": "<p>Title<br><hr class=\"md-hr\">",
+   "| a |": "<p>| a |</p>",
+   "# H\n**b** _i_ `c|d`\n- l\n1. o\n\n```\nq | r\n```\nend": "<p><strong class=\"md-h1\">H</strong><br><strong>b</strong> <em>i</em> <code class=\"md-code-inline\">c|d</code><ul><li>l</li></ul><p>1. o</p><pre class=\"md-code-block\"><code>q | r</code></pre><p>end</p>",
+   "x > y\n\n- a > b\n1. c | d": "<p>x &gt; y</p><ul><li>a &gt; b</li></ul><p>1. c | d</p>"
+  },
+  "fuzz": {
+   "a": "9af0f3cadbbdeefde4d8cf35348db94326c9f137",
+   "b": "0246ec49521e15fb335eb96bc8da0b65fd318aff"
+  },
+  "big": {
+   "wide": {
+    "fast": true,
+    "th": 64,
+    "td": 0,
+    "tr": 1
+   },
+   "long": {
+    "fast": true,
+    "th": 64,
+    "td": 192000,
+    "tr": 3001
+   },
+   "capped": {
+    "th": 64,
+    "td": 64,
+    "last": true
+   }
+  }
+ },
+ "roles_page": {
+  "graph": {
+   "sha1": "f263de7bd06eb1280c2d5f36c1708c720105b48d",
+   "viewBox": "0 0 900 400",
+   "plain_pills": 0,
+   "empty_role_same": true,
+   "pills": 2,
+   "boxes_same": true,
+   "pill_text": true,
+   "hostile_escaped": true,
+   "hostile_title": true
+  },
+  "conversation": {
+   "plain": false,
+   "role": true,
+   "raw": false
+  },
+  "card": {
+   "plain": false,
+   "role": true,
+   "raw": false,
+   "state_kept": true
+  },
+  "visualizer": {
+   "none": {
+    "tab": "none",
+    "html": ""
+   },
+   "roles": {
+    "tab": "",
+    "html": "<tr><td>&lt;img onerror=x&gt;</td><td>fast</td><td>a, &lt;script&gt;t</td><td>none</td><td>k</td><td>30</td><td>&lt;img onerror=x&gt; be kind</td></tr>",
+    "raw": false
+   },
+   "back_to_info": {
+    "tab": "none",
+    "html": "",
+    "switched": [
+     0,
+     1
+    ]
+   }
+  },
+  "settings": {
+   "none": {
+    "display": "none",
+    "names": ""
+   },
+   "catalog": {
+    "display": "",
+    "names": "fast, <img onerror=x>"
+   },
+   "many": {
+    "display": "",
+    "names": "c0, c1, c2, c3, c4, c5, c6, c7 (+2 more)"
+   },
+   "names_inner_html": ""
+  },
+  "eventlog": {
+   "plain": false,
+   "role": true,
+   "raw": false
+  }
+ },
+ "shared_markup": {
+  "grid": {
+   "first": 12,
+   "last": 6,
+   "pager": {
+    "html": "<button class=\"btn btn-sm\" data-action=\"inst-page-prev\">&laquo; Prev</button><span class=\"pagination-info\">Page 3 of 3</span><button class=\"btn btn-sm\" data-action=\"inst-page-next\" disabled>Next &raquo;</button>",
+    "shown": "flex"
+   }
+  },
+  "table": {
+   "first": 25,
+   "last": 5,
+   "pager": {
+    "html": "<button class=\"btn btn-sm\" data-action=\"ctrl-page-prev\">&laquo; Prev</button><span class=\"pagination-info\">Page 2 of 2</span><button class=\"btn btn-sm\" data-action=\"ctrl-page-next\" disabled>Next &raquo;</button>",
+    "shown": "flex"
+   }
+  },
+  "activity": {
+   "first": 20,
+   "last": 5,
+   "pager": {
+    "html": "<button class=\"btn btn-sm\" data-action=\"activity-page-prev\">&laquo; Prev</button><span class=\"pagination-info\">Page 2 of 2</span><button class=\"btn btn-sm\" data-action=\"activity-page-next\" disabled>Next &raquo;</button>",
+    "shown": "flex"
+   }
+  },
+  "panels": [
+   "Last Extraction",
+   "Last Response Generation",
+   "Transition Classifier",
+   "Message History"
+  ],
+  "panel": 1,
+  "history": "<div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">system</div><div class=\"md-body\"><p><strong>hi</strong></p></div></div><div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>&lt;b&gt;</div></div>",
+  "sent": [
+   "<div class=\"chat-bubble user\"><div class=\"chat-role-tag\">user</div>&lt;hi&gt;</div>",
+   "<div class=\"chat-bubble assistant\"><div class=\"chat-role-tag\">assistant</div><div class=\"md-body\"><p><em>yo</em></p></div></div>"
+  ],
+  "agent": "<div class=\"chat-container\" style=\"max-height:500px;overflow-y:auto;\"><div style=\"text-align:center;padding:0.5rem 0;font-size:0.75rem;\"><span class=\"text-dim\">Agent started — init</span></div><div style=\"text-align:center;padding:0.15rem 0;font-size:0.7rem;\"><span class=\"text-dim\">── Iteration 1 ──</span></div><div class=\"chat-bubble assistant\" style=\"background:var(--surface-alt,#1a1c24);border-left:3px solid var(--danger);\"><div class=\"chat-role-tag\" style=\"color:var(--danger);\">⚠ Error</div><div class=\"error-message\">&lt;boom&gt;</div></div><div style=\"text-align:center;padding:0.5rem 0;font-size:0.75rem;\"><span class=\"text-dim\">Agent completed</span></div><div class=\"chat-bubble assistant\" style=\"background:var(--surface-alt,#1a1c24);border-left:3px solid var(--success);\"><div class=\"chat-role-tag\" style=\"color:var(--success);\">✔ Final State</div><div style=\"margin-top:0.25rem;\"><span class=\"text-dim\">done:</span> y</div></div></div>",
+  "reset": [
+   "1.0",
+   "1000",
+   "5000",
+   "INFO",
+   false,
+   true
+  ]
+ },
+ "stale_state": {
+  "capabilities": {
+   "defaults": {
+    "fsm": true,
+    "agents": true
+   },
+   "kept": {
+    "fsm": true,
+    "agents": true
+   },
+   "toasts": 1,
+   "agent_posts": 1,
+   "agent_status": "<span class=\"status-msg status-success\">Launched: X1</span>"
+  },
+  "tool_templates": {
+   "count": 16,
+   "first": [
+    "",
+    "-- Add a tool from templates --"
+   ],
+   "search": [
+    "search",
+    "search — Search the web for information on a topic"
+   ],
+   "innerHTML": ""
+  },
+  "fsm_partial": {
+   "after": {
+    "status": "<span class=\"error-message\">Launched: L1, but starting the first conversation failed: LLM operation timed out</span>",
+    "disabled": true,
+    "pages": []
+   },
+   "ran": 1,
+   "pages": [
+    "control"
+   ],
+   "drawer": 0,
+   "disabled": false,
+   "launches": 1,
+   "modal": "none",
+   "toast": 1
+  },
+  "fsm_first_failed": {
+   "status": "<span class=\"error-message\">Launch failed: bad preset</span>",
+   "disabled": false,
+   "timers": 0,
+   "pages": [],
+   "posts": 1
+  },
+  "fsm_stays_open": {
+   "disabled_in_window": true,
+   "pages": [
+    "control"
+   ],
+   "drawer": 1,
+   "disabled": false,
+   "modal": "none"
+  },
+  "fsm_closed": {
+   "disabled_in_window": true,
+   "pages": [],
+   "drawer": 0,
+   "disabled": false,
+   "modal": "none"
+  },
+  "fsm_closed_and_reopened": {
+   "disabled_in_window": true,
+   "pages": [],
+   "drawer": 0,
+   "disabled": false,
+   "modal": "flex"
+  },
+  "agent_stays_open": {
+   "disabled_in_window": true,
+   "pages": [
+    "control"
+   ],
+   "drawer": 0,
+   "disabled": false,
+   "modal": "none"
+  },
+  "agent_closed": {
+   "disabled_in_window": true,
+   "pages": [],
+   "drawer": 0,
+   "disabled": false,
+   "modal": "none"
+  },
+  "agent_closed_and_reopened": {
+   "disabled_in_window": true,
+   "pages": [],
+   "drawer": 0,
+   "disabled": false,
+   "modal": "flex"
+  },
+  "fsm_closed_during_start": {
+   "pages": [],
+   "drawer": 0,
+   "disabled": false
+  },
+  "launch_newer_owns_button": {
+   "before": true,
+   "afterA": {
+    "disabled": true,
+    "text": "Launching..."
+   },
+   "afterB": {
+    "disabled": false,
+    "text": "Launch Agent"
+   },
+   "posts": 2
+  },
+  "builder_partial": {
+   "status": "<span class=\"error-message\">Launched: L1, but starting the first conversation failed: LLM operation timed out</span>",
+   "disabled": true,
+   "pages_before": [],
+   "toast": 1,
+   "pages": [
+    "control"
+   ],
+   "disabled_after": false,
+   "launches": 1
+  },
+  "builder_double": {
+   "inFlight": {
+    "disabled": true,
+    "launches": 1
+   },
+   "launches": 1,
+   "disabled_after": false
+  },
+  "builder_first_failed": {
+   "disabled": true,
+   "status": "<span class=\"error-message\">Launch failed: bad definition</span>",
+   "disabled_after": false,
+   "timers": 0,
+   "retry_launches": 2
+  },
+  "detail_superseded": {
+   "before": {
+    "live": true,
+    "prior": false,
+    "error": null,
+    "input": "block"
+   },
+   "after": {
+    "live": true,
+    "prior": false,
+    "error": null,
+    "input": "block"
+   },
+   "selected": "B"
+  },
+  "detail_current_fails": {
+   "live": false,
+   "prior": false,
+   "error": "Failed to load conversation: ended &lt;b&gt;A&lt;/b&gt;",
+   "input": "none"
+  },
+  "detail_after_back": {
+   "live": false,
+   "prior": true,
+   "error": null,
+   "input": "block"
+  },
+  "focus": {
+   "stays": {
+    "focused": 1,
+    "disabled": false
+   },
+   "switched": {
+    "focused": 0,
+    "disabled": false
+   },
+   "terminal": {
+    "focused": 0,
+    "disabled": false
+   }
+  },
+  "eventlog_more": {
+   "first": {
+    "seqs": 200,
+    "more": true,
+    "notice": true,
+    "end": false
+   },
+   "second": {
+    "seqs": 400,
+    "more": true,
+    "notice": false,
+    "headers": 1,
+    "escaped": true,
+    "raw": false
+   },
+   "third": {
+    "rows": 450,
+    "unique": 450,
+    "last": 450,
+    "more": false,
+    "notice": false,
+    "end": true,
+    "headers": 1
+   },
+   "asked": [
+    "GET /api/eventlog/abc",
+    "GET /api/eventlog/abc?since_seq=200",
+    "GET /api/eventlog/abc?since_seq=400"
+   ],
+   "asked_after_end": 0
+  },
+  "eventlog_double_click": {
+   "asked": [
+    "GET /api/eventlog/abc",
+    "GET /api/eventlog/abc?since_seq=200"
+   ],
+   "rows": 400
+  },
+  "eventlog_error": {
+   "rows": 200,
+   "error": true,
+   "raw": false,
+   "more": true,
+   "rows_after": 400,
+   "error_after": false
+  },
+  "eventlog_open_race": {
+   "b_shown": true,
+   "final_b": true,
+   "final_rows": 200
+  },
+  "eventlog_more_race": {
+   "rows": 200,
+   "b_only": true,
+   "next_rows": 400,
+   "next_b_only": true,
+   "asked": [
+    "GET /api/eventlog/A?since_seq=200",
+    "GET /api/eventlog/B?since_seq=200"
+   ]
+  },
+  "eventlog_more_during_open": {
+   "b_only": true,
+   "asked": [
+    "GET /api/eventlog/A",
+    "GET /api/eventlog/B"
+   ]
+  },
+  "eventlog_stale_failure": {
+   "b_only": true
+  },
+  "eventlog_hostile": {
+   "raw": [],
+   "escaped": 5
+  },
+  "eventlog_cap": {
+   "rows": 2000,
+   "more": false,
+   "line": "Showing the first 2000 events; the log continues after seq 2000",
+   "asked": 10
+  },
+  "eventlog_failed_open": {
+   "error": true,
+   "more": false,
+   "asked_more": 0
+  },
+  "builder_input_start": {
+   "pending": "none",
+   "after": "flex"
+  },
+  "builder_input_failed": {
+   "input": "none",
+   "error": true
+  },
+  "builder_input_superseded": {
+   "after_stale": "none",
+   "after_current": "flex"
+  },
+  "builder_input_complete": "flex",
+  "builder_status_first": {
+   "first": "<span class=\"status-msg status-info\">Building artifact... 0 s</span>",
+   "after": "<span class=\"status-msg status-success\">Session active</span>"
+  },
+  "builder_edit_graph": {
+   "before": "block",
+   "with_states": "block",
+   "no_states": "none",
+   "again": "block",
+   "empty_states": "none"
+  },
+  "builder_edit_workflow_graph": "none",
+  "graph_rows": {
+   "overlaps": [],
+   "row1_minus_row0": 860,
+   "row2_minus_row1": 220
+  },
+  "graph_rows_tall_second": {
+   "overlaps": [],
+   "row1_minus_row0": 220,
+   "row2_minus_row1": 540
+  },
+  "graph_unmoved": {
+   "one": [
+    "f263de7bd06eb1280c2d5f36c1708c720105b48d",
+    "0 0 900 400"
+   ],
+   "two": [
+    "776132f4d6d901c5be55d72d187e5e1091a2511a",
+    "0 0 1500 460"
+   ]
+  },
+  "graph_empty": {
+   "html": "",
+   "viewBox": null,
+   "bad": false,
+   "threw": null,
+   "no_nodes_key": null
+  },
+  "markdown_crlf": {
+   "fence": true,
+   "same_as_lf": true,
+   "cr_same_as_lf": true,
+   "stray_cr": false,
+   "lists": [
+    true,
+    true
+   ],
+   "paragraphs": true
+  },
+  "markdown_crlf_hostile": {
+   "raw": false,
+   "fence": true,
+   "img": true
+  },
+  "viz_empty_agent": {
+   "drawn": true,
+   "cleared": null,
+   "drew": true,
+   "svg": "",
+   "rows": "",
+   "info": "",
+   "hint": "Select an agent type to visualize",
+   "hint_display": "",
+   "details_after_draw": "",
+   "details_after_clear": "none",
+   "source_after_clear": ""
+  },
+  "viz_late_after_clear": {
+   "svg": "",
+   "rows": "",
+   "info": false,
+   "returned": null
+  },
+  "viz_late_after_newer": {
+   "info_is_b": true,
+   "info_is_a": false
+  },
+  "viz_late_failure": {
+   "returned": null,
+   "late_toasts": 0,
+   "current_returned": false,
+   "current_toasts": 1
+  },
+  "logs_clear": {
+   "refreshed": 3,
+   "cleared": 0,
+   "refresh_after_clear": 0,
+   "pill_off": 0,
+   "pill_on": 0,
+   "search": 0,
+   "page_show": 0,
+   "sync": 0,
+   "new_by_refresh": 1,
+   "new_by_append": 2,
+   "new_after_toggles": 2,
+   "pill_text": "Info (2)",
+   "second_clear": 0,
+   "after_second_clear": 1
+  },
+  "logs_clear_levels": {
+   "shown_before": 2,
+   "cursor_request": 1,
+   "after_clear": 0,
+   "debug_on": 0,
+   "new_debug": 1,
+   "new_info": 2,
+   "info_off_shown": 1,
+   "info_on": 0,
+   "info_new": 1,
+   "late_reply": 0,
+   "cursor_failed": 0
+  },
+  "logs_clear_pending": {
+   "shown_before": 1,
+   "during": 0,
+   "after_landing": 0
+  },
+  "logs_clear_hung_cursor": {
+   "timers": 1,
+   "ms_in_range": true,
+   "settled_before_timer": false,
+   "requests_before_timer": 0,
+   "settled_after_timer": true,
+   "requests_after_timer": 1
+  },
+  "logs_search": {
+   "module": 2,
+   "module_highlight": true,
+   "conversation": 1,
+   "conversation_upper": 1,
+   "conversation_highlight": true,
+   "message": 1,
+   "line_and_message": 1,
+   "no_match": 0,
+   "regex_chars": 1,
+   "regex_highlight": true,
+   "regex_toasts": 0,
+   "append_before": 0,
+   "append_by_conversation": 1,
+   "append_by_module": 2
+  },
+  "drawer_direct": {
+   "census": [
+    "/api/conversations/c"
+   ],
+   "chosen": {
+    "id": "I",
+    "type": "fsm",
+    "conv": "c",
+    "polling": true
+   }
+  },
+  "drawer_back": {
+   "census": [
+    "/api/fsm/I/conversations",
+    "/api/instances/I/events?limit=100"
+   ],
+   "chosen": {
+    "id": "I",
+    "type": "fsm",
+    "conv": null,
+    "polling": true
+   }
+  },
+  "drawer_plain_open": [
+   "/api/fsm/I/conversations",
+   "/api/instances/I/events?limit=100"
+  ],
+  "drawer_already_selected": [
+   "/api/conversations/c"
+  ]
+ },
+ "usage_tiles": {
+  "withUsage": {
+   "display": "",
+   "tiles": [
+    "7",
+    "12",
+    "2"
+   ]
+  },
+  "without": {
+   "display": "none",
+   "tiles": [
+    "7",
+    "12",
+    "2"
+   ]
+  }
+ }
+}

@@ -1,6 +1,6 @@
 // JSON colouring on every surface (plan 51fde95b D-040): each page marks its JSON `json-view` (text escaped), plain text stays plain,
 // and the colouring pass leaves exactly the page's text. The stub cannot parse HTML, so `wire` finds the marked elements in innerHTML.
-import { El, el, serve, sleep, out } from './stub.mjs';
+import { El, el, serve, sleep, out, collecting, draftReply } from './stub.mjs';
 import { state } from '../static/services/state.js';
 import * as eventlog from '../static/pages/eventlog.js';
 import * as conv from '../static/pages/conversations.js';
@@ -42,7 +42,7 @@ const conversationRow = { views: view(convSeen), raw: rawTags(el('conv-detail').
 const fsm = { name: 'Built', initial_state: 'a', states: { a: { id: 'a', description: '<b>d</b>', purpose: 'p' } } };
 serve(url => {
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
-    return { session_id: 's', response: 'hi', internal_state: { artifact_preview: { x: 1 }, builder_summary: 'plain summary' }, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm, null, 2), artifact_type: 'fsm', is_valid: true, design: { active: true, kind: 'fsm', versions: [{ number: 1, current: true }] } };
+    return { session_id: 's', ...draftReply(fsm, 'fsm', true, 1, { internal_state: { artifact_preview: { x: 1 }, builder_summary: 'plain summary' } }) };
 });
 builder.setDeps({ showPage() {}, refreshInstances() {} });
 const stateSeen = wire(el('builder-state-content'));
@@ -53,13 +53,18 @@ const builderRow = {
     state: view(stateSeen), stateRaw: rawTags(el('builder-state-content').innerHTML),
 };
 
-// Builder again: the raw state fallback
-serve(url => url.startsWith('/api/fsm/visualize') ? { nodes: [], edges: [] } : ({ session_id: 's', response: 'hi', internal_state: { note: { k: [1] } }, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm), artifact_type: 'fsm', is_valid: true }));
+// Builder again: the raw state fallback of a chat with no draft yet, and the edited result after Apply
+serve((url, opts) => url === '/api/builder/command' ? draftReply(JSON.parse(opts.body).args.document, 'fsm', true, 2) : ({ session_id: 's', ...draftReply(fsm, 'fsm', true, 1, { internal_state: { note: { k: [1] } } }) }));
 builder.startBuilderSession(); await sleep(30);
 const rawState = view(stateSeen);
+builder.editBuilderResult();
+const edited = { ...fsm, name: 'Edited' };
+el('builder-result-edit').value = JSON.stringify(edited);
+builder.editBuilderResult(); await sleep(30);
+const applied = [resultPre.textContent === JSON.stringify(edited, null, 2), (resultPre.children ?? []).map(c => c.textContent).join('') === resultPre.textContent];
 
 // Builder: a key the server never sends (`requirements`) is shown by the Raw block, as JSON (plan c9d908d4 step 2, C3)
-serve(url => url.startsWith('/api/fsm/visualize') ? { nodes: [], edges: [] } : ({ session_id: 's', response: 'hi', internal_state: { phase: 'x', requirements: { n: { a: 1 } } }, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm), artifact_type: 'fsm', is_valid: true }));
+serve(() => ({ session_id: 's', reply: 'hi', internal_state: { phase: 'x', requirements: { n: { a: 1 } } }, is_complete: false, design: collecting }));
 builder.startBuilderSession(); await sleep(30);
 const requirementsState = view(stateSeen);
 const requirementsHtml = el('builder-state-content').innerHTML;
@@ -88,6 +93,7 @@ out({
     builderResult: builderRow.result.every(Boolean),
     builderRawState: same(texts({ views: rawState }), ['{\n  "note": {\n    "k": [\n      1\n    ]\n  }\n}']) && coloured({ views: rawState }),
     builderUnknownKeyIsRaw: same(texts({ views: requirementsState }), ['{\n  "phase": "x",\n  "requirements": {\n    "n": {\n      "a": 1\n    }\n  }\n}']) && coloured({ views: requirementsState }) && !requirementsHtml.includes('[object Object]') && requirementsHtml.includes('<h4>Raw</h4>') && !requirementsHtml.includes('<h4>Requirements</h4>'),
+    builderApplied: applied.every(Boolean),
     builderState: same(texts({ views: builderRow.state }), ['{\n  "x": 1\n}']) && coloured({ views: builderRow.state }) && !builderRow.stateRaw,
     agentDrawer: same(texts(a), ['{\n  "a": 1\n}', '{\n  "a": 1\n}', '{\n "q": "<script>x</script>"\n}']) && coloured(a) && !a.raw,
 });

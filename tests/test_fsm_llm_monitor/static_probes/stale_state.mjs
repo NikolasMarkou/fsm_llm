@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { El, el, serve, out } from './stub.mjs';
+import { El, el, serve, out, collecting, draftReply } from './stub.mjs';
 import { state } from '../static/services/state.js';
 import * as launch from '../static/pages/launch.js';
 import * as builder from '../static/pages/builder.js';
@@ -42,7 +42,7 @@ serve(async (url, opts) => {
     if (url === '/api/fsm/i1/start') return { conversation_id: 'c1' };
     if (url === '/api/agent/launch') return { instance_id: 'x1', label: 'X1' };
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
-    return { session_id: 's', response: 'done', internal_state: {}, is_complete: true, artifact: FSM, artifact_json: JSON.stringify(FSM), artifact_type: 'fsm', is_valid: true };
+    return { session_id: 's', ...draftReply(FSM) };
 });
 const FSM = { name: 'F', initial_state: 'a', states: { a: { id: 'a', description: 'd', purpose: 'p' } } };
 const count = url => calls.filter(c => c === `POST ${url}`).length;
@@ -416,7 +416,7 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
 {
     const input = () => el('builder-input-area').style.display;
     const status = () => el('builder-status').innerHTML;
-    const notDone = { session_id: 's', response: 'hi', internal_state: {}, is_complete: false };
+    const notDone = { session_id: 's', reply: 'hi', reply_kind: 'collect', internal_state: {}, is_complete: false, design: collecting };
     reset();
     const g = gate();
     route.custom = url => (url === '/api/builder/start' ? g.p.then(() => notDone) : undefined);
@@ -460,6 +460,30 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
     gS.open(); await flush();
     result.builder_status_first = { first, after: status() };
 
+    // an edit of the built FSM: with states the graph stays, with no states it is hidden (the server adopts the edit)
+    reset();
+    let kind = 'fsm';
+    const adopt = (url, opts) => (url === '/api/builder/command' ? draftReply(JSON.parse(opts.body).args.document, kind, kind === 'fsm', 2) : undefined);
+    route.custom = adopt;
+    builder.startBuilderSession(); await flush();
+    const graph = el('builder-result-graph');
+    const apply = async text => { builder.editBuilderResult(); el('builder-result-edit').value = text; builder.editBuilderResult(); await flush(); };
+    const before = graph.style.display;
+    await apply(JSON.stringify({ ...FSM, name: 'E' }));
+    const withStates = graph.style.display;
+    await apply(JSON.stringify({ name: 'NoStates', initial_state: 'a' }));
+    const noStates = graph.style.display;
+    await apply(JSON.stringify({ ...FSM, name: 'Again' }));      // states again: the hidden graph must come back
+    const again = graph.style.display;
+    await apply(JSON.stringify({ name: 'EmptyStates', initial_state: 'a', states: {} }));
+    result.builder_edit_graph = { before, with_states: withStates, no_states: noStates, again, empty_states: graph.style.display };
+    // a workflow artifact has no graph: an edit that happens to hold `states` does not show one
+    reset();
+    kind = 'workflow';
+    route.custom = (url, opts) => (url === '/api/builder/start' ? { session_id: 's', ...draftReply({ name: 'W' }, kind) } : adopt(url, opts));
+    builder.startBuilderSession(); await flush();
+    await apply(JSON.stringify(FSM));
+    result.builder_edit_workflow_graph = graph.style.display;
 }
 
 // --- graph rows as a running sum, the empty graph, CRLF markdown ---

@@ -64,7 +64,7 @@ const afterCancel = { deletes: [...log.deletes], inputArea: el('builder-input-ar
 log.commands.length = 0;
 await say('/show', 30);
 result.cancelKept = { slotBusy, ...afterCancel, nextCommandSid: log.commands.map(c => c.session_id), expectedSid: sidA, repliedAfter: bubbles().includes('did show') };
-// a build with no version yet is still abandoned (the legacy branch): the collect phase of a design session
+// a build with no version yet is still abandoned: the collect phase of a design session
 await open(mk({ active: false, versions: [], suggestions: [] }), { is_complete: false, artifact_json: '{}', artifact: {}, artifact_type: undefined });
 hang = true; sendReply = null;
 const sid0 = n;
@@ -88,7 +88,7 @@ result.refusedAdopt.thenAccepted = { editor: editor.style.display, label: editBt
 // --- W-3: Save of a loaded artifact goes through the session; no overwrite is ever sent
 await open(mk({ loaded_name: 'my-saved' }));
 const name = el('builder-save-name');
-result.saveLoaded = { name: name.value, panel: el('builder-save-panel').style.display, hint: shown('builder-save-hint') };
+result.saveLoaded = { name: name.value, panel: el('builder-save-panel').style.display };
 commandHandler = body => ({ reply: "'damaged2_fixed' already exists in the library and this session did not load or create it, so it is not replaced. Pick another name: /save OTHER-NAME.", reply_kind: 'refused', reason: 'exists', ...fields(), design: mk({ loaded_name: 'my-saved' }) });
 name.value = 'damaged2_fixed';
 await builder.saveBuilderToLibrary(); await sleep(30);
@@ -163,14 +163,6 @@ await say('/help', 30); await say('/show', 30); await say('/bogus', 30); await s
 const typedBefore = { sends: log.sends.length, commands: log.commands.length, help: bubbles().includes('/undo, /redo'), noDraft: bubbles().includes('There is no draft yet'), unknown: bubbles().includes('Unknown command /bogus') };
 await say('a pizza bot', 30);
 result.beforeBuild = { ...typedBefore, plainTextSent: log.sends.map(s => s.message) };
-// a server with no design object at all: the text goes to the model, as before
-builder.resetBuilder(); reset();
-startReply = { reply: 'hi', internal_state: {}, is_complete: false };
-builder.startBuilderSession(); await sleep(30);
-sendReply = { reply: 'ok', internal_state: {}, is_complete: false };
-await say('/help', 30);
-result.beforeBuildLegacy = { sends: log.sends.map(s => s.message) };
-
 // --- N-3: the live words are written when they change; the seconds tick outside the live region
 await open(mk());
 let liveWrites = 0, liveHtml = '';
@@ -182,7 +174,7 @@ let finish;
 commandHandler = () => new Promise(r => { finish = () => r({ reply: 'answer', reply_kind: 'command', ...fields(), design: mk() }); });
 await say('/fix all', 10);
 await sleep(3300);
-const duringWrites = { live: liveWrites, time: timeWrites, words: liveHtml.includes('Checking the draft') };
+const duringWrites = { live: liveWrites, ticks: timeWrites >= 3, words: liveHtml.includes('Checking the draft') };
 finish(); await sleep(30);
 result.progressLive = duringWrites;
 
@@ -195,7 +187,7 @@ builder.resetBuilder();
 const afterReset = [...log.deletes];
 // an unfinished build is deleted as before
 reset(); builder.resetBuilder();
-startReply = { reply: 'hi', internal_state: {}, is_complete: false };
+startReply = { reply: 'hi', internal_state: {}, is_complete: false, design: mk({ active: false, versions: [], suggestions: [] }) };
 builder.startBuilderSession(); await sleep(30);
 builder.startBuilderSession(); await sleep(30);
 result.discard = { first, afterStart, afterReset, unfinishedDeletes: [...log.deletes] };

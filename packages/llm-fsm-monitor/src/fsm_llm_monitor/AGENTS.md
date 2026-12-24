@@ -129,7 +129,7 @@ fsm-llm-monitor [--library DIR] [--event-log DIR] [--okf DIR] [--skills DIR] [--
 make monitor                                                              # the same with --env-file .env
 ```
 
-- The JS probes are `tests/test_fsm_llm_monitor/static_probes/*.mjs`, run by `test_static_js.py` on a DOM stand-in (`stub.mjs`); they need node 18 or newer and skip without it. Add a probe for a front-end behaviour fix.
+- The JS probes are `tests/test_fsm_llm_monitor/static_probes/*.mjs`, run by `test_static_js.py` on a DOM stand-in (`stub.mjs`); they need node 18 or newer and skip without it. Each prints one JSON line that must equal its entry in `static_probes/expected.json`; `python -m tests.test_fsm_llm_monitor.test_static_js` writes that file again after a change you meant, and its diff is the review. A probe answers with replies the server sends (`draftReply` and `collecting` of `stub.mjs` for the Builder). Add a probe for a front-end behaviour fix.
 - A test patch aims at the module that performs the lookup (`fsm_llm_monitor.server.routes_visualize.build_fsm_graph`, `fsm_llm_monitor.instance_manager.agent.create_agent`), never at a package `__init__`.
 - The dashboard is at `http://127.0.0.1:8420` (`--host`, `--port`); `python -m fsm_llm_monitor` is the same entry. It starts without a model: a launch names one, else `LLM_MODEL`, else it answers 400.
 - `make lint-imports` checks the import contracts of `instance_manager/` and `server/`.
