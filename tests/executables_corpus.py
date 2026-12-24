@@ -211,18 +211,9 @@ def fsm_cases() -> dict[str, dict[str, Any]]:
     return cases
 
 
-def render(definition: dict[str, Any]) -> str:
-    """The fixture text: insertion order kept, ASCII only, one final newline."""
-    return json.dumps(definition, indent=2, ensure_ascii=True) + "\n"
-
-
 def canonical_sha256(value: Any) -> str:
     """The recipe of the hash goldens: sha256 of ``json.dumps(value, sort_keys=True)``."""
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-
-
-def fixture_path(case: str) -> Path:
-    return FIXTURES / f"{case}.json"
 
 
 def index() -> dict[str, dict[str, str]]:
@@ -308,18 +299,9 @@ def wrap(case: str, raw: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def write_all() -> None:
-    """Regenerate every fixture and the index; delete a fixture no case owns."""
-    cases = fsm_cases()
-    files = {fixture_path(case): render(d) for case, d in cases.items()}
-    files[INDEX_PATH] = index_text()
-    files.update(pattern_run_texts())
-    for path, text in files.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-    for path in FIXTURES.glob("*/*.json"):
-        if path not in files:
-            path.unlink()
+    """Regenerate the index and the two request-byte goldens; the frozen FSMs are data."""
+    for path, text in {INDEX_PATH: index_text(), **pattern_run_texts()}.items():
+        path.write_text(text, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

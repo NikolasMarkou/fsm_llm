@@ -83,7 +83,7 @@ Executables and the entry point:
 ## Testing
 
 - `.venv/bin/python -m pytest tests/test_fsm_llm_reasoning/`. No test calls a real model: whole solves run through the engine on scripted doubles (`test_engine_scripted.py`, `test_orchestrator_call.py`).
-- `tests/fixtures/executables/index.json` pins the hash, the `fsm_id` and the digest of every FSM of `strategies/`, beside the text fixtures `tests/fixtures/executables/reasoning/<name>.json` (`tests/test_fsm_llm/test_executables_corpus.py`). After an edit of a `body.fsm` run `.venv/bin/python -m tests.executables_corpus --write` and review the diff.
+- `tests/fixtures/executables/index.json` pins the hash, the `fsm_id` and the digest of every FSM of `strategies/` (`tests/test_fsm_llm/test_executables_corpus.py`). After an edit of a `body.fsm` run `.venv/bin/python -m tests.executables_corpus --write` and review the diff.
 - `test_classifier_intents.py` holds `classifier.json` equal to its derivation; regenerate with `.venv/bin/python -m tests.test_fsm_llm_reasoning.classifier_file --write`.
 - `test_strategy_files.py` holds the `handler_only_keys` of the orchestrator equal to `ORCHESTRATOR_HANDLER_ONLY_KEYS`; `test_strategy_scopes.py` checks the read scopes against the instruction text.
 - Check one file: `.venv/bin/fsm-llm-validate --fsm src/fsm_llm/reasoning/strategies/<name>.json`.

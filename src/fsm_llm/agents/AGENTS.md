@@ -94,7 +94,7 @@ Outcome and wire strings:
 ## Testing
 
 - `.venv/bin/python -m pytest tests/test_fsm_llm_agents/`, then `make lint-imports` after an import change and `make api-snapshot` after a change of `__all__`.
-- Request bytes: `test_pattern_request_bytes.py` (`tests/fixtures/executables/pattern_request_bytes.json`), `test_graph_pattern_bytes.py` (`pattern_graph_request_bytes.json`, `graph_mode_expected.json`), `test_native_fc_golden.py` (`tests/test_fsm_llm_agents/fixtures/native_fc_golden_requests.json`).
+- Request bytes: `test_request_bytes.py` (every pattern and `native_fc` against its recorded requests), `test_pattern_request_bytes.py` (`tests/fixtures/executables/pattern_request_bytes.json`), `test_graph_pattern_bytes.py` (`pattern_graph_request_bytes.json`, `graph_mode_expected.json`), `test_native_fc_golden.py` (`tests/test_fsm_llm_agents/fixtures/native_fc_golden_requests.json`).
 - Documents: `test_pattern_files.py`, `test_pattern_shapes.py` (the shape rules, each proven able to fail), `test_shipped_pattern_findings.py` (`tests/test_fsm_llm_agents/fixtures/shipped_pattern_findings.json`), `test_builtin_pin.py` (`tests/fixtures/executables/builtin_pin.json`), `test_agent_preview_golden.py` (`tests/fixtures/agent_preview_golden.json`).
 - Trust boundary: `test_hitl_security.py`, `test_trust_boundary.py`, `test_secret_hygiene.py`. Wire strings: `test_stop_reason.py`, `test_constants.py`, `test_public_api.py`.
 - A test patch aims at the module that performs the lookup (`fsm_llm.agents.agent_context.API`), never at the package.
