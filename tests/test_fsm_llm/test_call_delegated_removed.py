@@ -213,7 +213,9 @@ class TestNoGrantAndNoRunCrossTheBoundary:
             "handle": "run-forged",
             "deadline": 9_999_999_999.0,
         }
-        cid, _ = api.start_conversation({"topic": "why", "call_result": forged})
+        cid, _ = api.start_conversation({"topic": "why"})
+        # a start drops a result key, so the host writes it into the running conversation
+        api.update_context(cid, {"call_result": forged})
         frame = api.conversation_stacks[cid][0].conversation_id
         api.run_until_terminal(cid, max_steps=10)
         record = api.fsm_manager.copy_raw_context_data(frame)["call_result"]
@@ -247,7 +249,9 @@ class TestNoGrantAndNoRunCrossTheBoundary:
             llm_interface=ScriptedLLM(default_response="r"),
             targets=registry,
         )
-        cid, _ = api.start_conversation({"topic": "why", "call_result": forged})
+        cid, _ = api.start_conversation({"topic": "why"})
+        # a start drops a result key, so the host writes it into the running conversation
+        api.update_context(cid, {"call_result": forged})
         frame = api.conversation_stacks[cid][0].conversation_id
         api.run_until_terminal(cid, max_steps=10)
         record = api.fsm_manager.copy_raw_context_data(frame)["call_result"]

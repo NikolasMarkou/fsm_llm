@@ -265,3 +265,10 @@ def test_the_function_of_a_refused_step_never_runs() -> None:
 
     assert ran == []
     assert result.status is Status.FAILED
+
+
+def test_a_seeded_record_never_skips_a_step() -> None:
+    ran = []
+    flow = Workflow("f").step("load", lambda: ran.append(1) or {"x": 1}, gives=["x"])
+    assert flow.run({"load_result": {"status": "ok"}}).outputs["x"] == 1
+    assert ran == [1]

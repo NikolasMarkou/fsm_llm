@@ -9,6 +9,11 @@ from typing import Any
 
 from fsm_llm.aio import acall, run_sync
 from fsm_llm.core.definitions import AdvanceResult
+from fsm_llm.engine.kinds.call_inputs import (
+    InputSide,
+    filter_caller_inputs,
+    outcome_names,
+)
 from fsm_llm.logging import logger
 
 from .budget import budget_kwargs
@@ -80,6 +85,8 @@ class TurnEntriesMixin(_ApiSurface):
 
         ``max_steps`` and ``max_seconds`` are the lifetime turn budget of this
         conversation, instead of the ``API`` default (``ValueError`` when invalid).
+        A result key of the FSM in ``initial_context`` is dropped with a WARNING: a seeded
+        record would skip the state that writes it, its approval included.
         ``_suppress_start`` and ``_conversation_id`` are internal: a restore skips
         the arrival effects and the greeting, a resume keeps its id.
 
@@ -109,6 +116,14 @@ class TurnEntriesMixin(_ApiSurface):
         with api_errors("Error starting conversation", "Failed to start conversation"):
             if not _suppress_start:  # a stopped context makes no greeting call
                 refuse_stopped_context(self._context)
+                # Never filter a restore: its result keys come from the log and are the run's own.
+                if isinstance(initial_context, dict):
+                    initial_context = filter_caller_inputs(
+                        initial_context,
+                        side=InputSide.IN_PROCESS,
+                        source="initial_context",
+                        owned=outcome_names(self.fsm_definition),
+                    )
             # Start conversation using enhanced FSM manager
             # a logged start mints its id here so the greeting can be logged (start_event_id)
             minted = start_event_id(self, _suppress_start, _conversation_id)

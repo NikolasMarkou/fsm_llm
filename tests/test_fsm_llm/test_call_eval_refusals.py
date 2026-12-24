@@ -352,18 +352,15 @@ class TestApprovalInsideTheFrame:
 class TestAForgedRecord:
     def test_a_recorded_digest_the_value_does_not_have_ends_run_lost(self) -> None:
         api = api_for(parent(["ping"]))
-        cid, _ = api.start_conversation(
-            {
-                "topic": "why",
-                "procedure": tool_graph(),
-                "call_result": {
-                    "status": "running",
-                    "state": "work",
-                    "mode": "frame",
-                    "graph_digest": "f" * 64,
-                },
-            }
-        )
+        cid, _ = api.start_conversation({"topic": "why", "procedure": tool_graph()})
+        # a start drops a result key, so the host writes it into the running conversation
+        forged = {
+            "status": "running",
+            "state": "work",
+            "mode": "frame",
+            "graph_digest": "f" * 64,
+        }
+        api.update_context(cid, {"call_result": forged})
         api.advance(cid)
         assert api.get_stack_depth(cid) == 1
         assert outcome(api, cid) == ("failed", "run_lost")

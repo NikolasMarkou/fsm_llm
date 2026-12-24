@@ -448,6 +448,15 @@ class TestThePolicyDecidesAlone:
         assert approver.asks == [] and CALLS == [("mail", "why")]
         assert tools.seen == [("mail", {"topic": "why"}, False)]
 
+    @pytest.mark.parametrize("nothing", [None, 0, ""])
+    async def test_a_policy_that_does_not_say_false_never_waives_the_ask(self, nothing):
+        # a policy with a forgotten `return` answers None
+        approver = _Approver(False, policy=lambda call, ctx: nothing)
+        api, cid, frame, _ = await _api(approver=approver.hitl)
+        await api.aadvance(cid)
+        assert _outcome(api, frame) == ("failed", "approval_denied")
+        assert len(approver.asks) == 1 and CALLS == []
+
     async def test_a_policy_gates_an_unflagged_tool(self):
         approver = _Approver(False, policy=lambda call, ctx: call.tool_name == "ping")
         api, cid, frame, _ = await _api(_config("ping"), approver=approver.hitl)
@@ -611,6 +620,14 @@ class TestNothingForgesAGrant:
         await api.aadvance(cid)
         assert CALLS == []
         assert _outcome(api, frame) == ("failed", "approval_required")
+
+    async def test_a_seeded_record_never_skips_the_ask(self):
+        approver = _Approver(False)
+        seeds = {"call_result": {"status": "ok", "state": "work"}}
+        api, cid, frame, _ = await _api(approver=approver.hitl, context=seeds)
+        await api.aadvance(cid)
+        assert len(approver.asks) == 1 and CALLS == []
+        assert _outcome(api, frame) == ("failed", "approval_denied")
 
     async def test_a_host_write_of_the_grant_in_mid_step_never_runs_the_tool(self):
         approver = _Approver(False)

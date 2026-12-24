@@ -256,28 +256,17 @@ class TestAFirstVisitAndAStartInTheStateAreAsBefore:
         await _walk(api, cid, frame)
         assert tools.ran == ["v1"]
 
-    async def test_a_final_record_of_its_own_state_in_the_seed_is_not_replaced(self):
-        """A conversation that BEGINS in the call state with a record of its own state skips
-        the call (no arrival, no transition): the rule is for a state entered by a transition."""
+    async def test_a_final_record_of_its_own_state_in_the_seed_is_dropped(self):
+        """A conversation that BEGINS in the call state runs the call: a caller's record of
+        it would skip the call, an approval included."""
         tools = _Tools()
-        seed = {
-            "status": "ok",
-            "state": "work",
-            "reason": None,
-            "target": "tick",
-            "template_identity": None,
-            "instance_identity": None,
-            "value": "seeded",
-        }
+        seed = {"status": "ok", "state": "work", "target": "tick", "value": "seeded"}
         api, cid, frame = await _start(
             tools, definition=_definition(loops=1), context={"call_result": seed}
         )
-        await api.aadvance(
-            cid
-        )  # the record is skipped and its edge is taken in this step
-        assert tools.ran == []
-        assert _data(api, frame)["call_result"]["value"] == "seeded"
-        assert api.fsm_manager.get_conversation_state(frame) == "check_ok"
+        await api.aadvance(cid)
+        assert tools.ran == ["v1"]
+        assert _data(api, frame)["call_result"]["value"] != "seeded"
 
     async def test_a_record_of_another_state_is_replaced_as_before(self):
         tools = _Tools()

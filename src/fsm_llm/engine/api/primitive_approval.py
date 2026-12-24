@@ -158,6 +158,7 @@ def _stopped(api: _ApiSurface) -> Review:
 def _ask_sync(
     approver: Any,
     decide: bool,
+    flagged: bool,
     call: Any,
     context: dict[str, Any],
     stopped: Callable[[], bool],
@@ -166,8 +167,11 @@ def _ask_sync(
     for a yes, the member ``Reason.AWAITING_APPROVAL`` itself for a pending answer, and
     ``Reason.CANCELLED`` when the run's token was set after the policy gated the call: nobody is
     asked about a stopped run."""
-    if decide and not approver.requires_approval(call, context):
-        return None
+    if decide:
+        gate = approver.requires_approval(call, context)
+        # Only the value `False` waives the ask of a flagged tool: a policy with a forgotten `return` answers None.
+        if gate is False or (not flagged and not gate):
+            return None
     if stopped():
         return Reason.CANCELLED
     answer = approver.request_approval(call, copy.deepcopy(context))
@@ -211,6 +215,7 @@ async def _ask(
                 _ask_sync,
                 approver,
                 policy,
+                flagged,
                 call,
                 copy.deepcopy(dict(data)),
                 lambda: cancelled(api),
@@ -277,7 +282,7 @@ async def review(
     Every approver of the call is asked in turn (``frames.approvers_of``, then *extra*: the
     approvers a role on the call state itself names) and each must let it run on the same
     target and inputs. For each: a POLICY decides alone (it may gate an unflagged tool and
-    let a flagged one run); a callback with no policy gates the flagged tools; an approver
+    let a flagged one run by answering ``False``, no other falsy value); a callback with no policy gates the flagged tools; an approver
     with neither refuses a flagged tool. A call that needs no ask never suspends here.
     """
     if ungrantable(api, top.conversation_id, target, flagged):

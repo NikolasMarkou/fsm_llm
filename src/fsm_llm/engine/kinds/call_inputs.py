@@ -27,7 +27,7 @@ from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.redaction import REDACTED
 from fsm_llm.logging import logger
 
-__all__ = ["InputSide", "call_inputs", "filter_caller_inputs"]
+__all__ = ["InputSide", "call_inputs", "filter_caller_inputs", "outcome_names"]
 
 
 def call_inputs(
@@ -109,6 +109,13 @@ def _argument_object(key: str, data: Mapping[str, Any]) -> dict[str, Any] | None
     return dict(found)
 
 
+def outcome_names(definition: FSMDefinition) -> frozenset[str]:
+    """The names no caller may seed: every result key and the first segment of a dotted one
+    (``var`` splits on dots, so a gate on ``a.b`` also reads a value nested under ``a``)."""
+    results = result_key_names(definition)
+    return results | {key.split(".", 1)[0] for key in results}
+
+
 class InputSide(str, Enum):
     """Who hands entries to whom; picks the refusals of ``filter_caller_inputs``."""
 
@@ -159,12 +166,8 @@ def filter_caller_inputs(
     if side is InputSide.FRAME:
         if definition is None:
             raise ValueError("the FRAME side needs the definition of the callee")
-        results = result_key_names(definition)
-        # `var` splits on dots, so a gate on `a.b` also reads a caller's nested value under `a`
-        refused |= (
-            results
-            | {key.split(".", 1)[0] for key in results}
-            | (returned.union(definition.handler_only_keys) - taken)
+        refused |= outcome_names(definition) | (
+            returned.union(definition.handler_only_keys) - taken
         )
     elif definition is not None or returned or taken:
         raise ValueError(
