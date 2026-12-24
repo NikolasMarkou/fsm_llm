@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from fsm_llm import API
 from fsm_llm.agents.agent_context import AgentRunContext, HostObjects
-from fsm_llm.agents.agent_hitl import HitlGateMixin
+from fsm_llm.agents.agent_hitl import HitlGateMixin, approving_patterns
 from fsm_llm.agents.agent_verdict import AgentVerdict
 from fsm_llm.agents.auto_memory_steps import (
     MEMORY_CALLABLE,
@@ -38,7 +38,6 @@ from fsm_llm.agents.outcome import (
     _prompt_overflow_error,
     _with_instructions,
     adopt_context,
-    reject_misplaced_kwargs,
     run_owned_keys,
 )
 from fsm_llm.agents.pattern_graph import (
@@ -206,14 +205,24 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         body = envelope.body
         wanted = envelope.requires.tools
         if wanted == "none":
-            # a file that runs no tool of its own refuses tools= and hitl= by name; a file that
-            # takes_tools takes a registry: its private step runs it, the host's workers read it,
-            # or it applies tools by name
-            named = (("tools", tools),) if not takes_tools(envelope) else ()
-            reject_misplaced_kwargs(
-                "Agent",
-                {k: v for k, v in (*named, ("hitl", hitl)) if v is not None},
-            )
+            # a file that takes_tools takes a registry: its private step runs it or it applies
+            # tools by name
+            if tools is not None and not takes_tools(envelope):
+                workers = "worker_factory" in spec_of(envelope).keywords
+                raise TypeError(
+                    f"Agent does not accept tools= for the pattern {envelope.id!r}, which runs "
+                    "none"
+                    + (
+                        ": give them to the agents worker_factory= makes"
+                        if workers
+                        else ""
+                    )
+                )
+            if hitl is not None:
+                raise TypeError(
+                    f"Agent does not accept hitl= for the pattern {envelope.id!r}, which asks "
+                    f"no approval; these do: {approving_patterns()}"
+                )
         elif tools is None or len(tools) == 0:
             raise AgentError(
                 f"pattern {envelope.id!r} requires tools and none were given"
@@ -361,7 +370,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             primitives and self.envelope.requires.tools != "none"
         ):
             self._refuse_flagged_tools()
-        if not primitives:
+        elif not primitives and self.envelope.requires.tools == "none":
+            self._refuse_flagged_tools()  # it applies host tools by name and takes no hitl=
+        elif not primitives:
             self._refuse_unapprovable_flagged_tools()
         refuse_unsupported(self)
 

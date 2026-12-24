@@ -130,13 +130,9 @@ class TestOrchestratorIsAPatternAgent:
         with pytest.raises(TypeError, match="Agent does not accept"):
             Agent("orchestrator", hitl=runs._hitl())
 
-    def test_a_tool_flagged_during_the_run_is_still_no_business_of_the_run(self):
-        agent = _agent(tools=runs._tools())
-        agent.tools.register_function(
-            lambda p: "x", name="pay", description="d", requires_approval=True
-        )
-
-        assert agent.run("go").answer == "Answer: ok"
+    def test_tools_are_refused_and_the_message_says_where_they_go(self):
+        with pytest.raises(TypeError, match=r"tools= .*worker_factory="):
+            Agent("orchestrator", runs._tools())
 
     def test_the_default_cap_of_the_file_is_the_default_of_the_package(self):
         envelope = pf.load_envelope("orchestrator")
@@ -322,13 +318,13 @@ class TestTheDelegation:
 
 class TestTheWorkerToolIsPrivate:
     def test_the_run_api_holds_that_tool_alone(self):
-        agent = _agent(worker_factory=_worker, tools=runs._tools())
+        agent = _agent(worker_factory=_worker)
 
         kwargs = graph_api_kwargs(agent)
 
         assert list(kwargs) == ["tools"]
         assert [t.name for t in kwargs["tools"].list_tools()] == [DELEGATE_TOOL]
-        assert DELEGATE_TOOL not in agent.tools
+        assert agent.tools is None
         assert applied_primitives(agent.envelope) == (DELEGATE_TOOL,)
 
     def test_a_model_document_cannot_name_it(self):
@@ -420,7 +416,7 @@ class TestTheOrchestratorExecutableIsTheFile:
         executable = self._exe()
 
         assert executable.template_identity
-        assert set(executable.optional_callables) == {"tools", "worker_factory"}
+        assert set(executable.optional_callables) == {"worker_factory"}
         assert list(executable.requires.callables) == []
         assert executable.requires.tools == "none"
 

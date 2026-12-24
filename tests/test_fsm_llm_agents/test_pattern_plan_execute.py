@@ -141,7 +141,7 @@ def _outcome(result: Any, calls: list[str]) -> tuple[Any, ...]:
     )
 
 
-#: (plans, picks, keywords) -> (stop reason, tool calls, step flags, model turns) of the handler agent
+#: (plans, picks, keywords) -> (stop reason, tool calls, step flags, model turns) of a run
 ROWS: dict[str, tuple[Any, Any, dict[str, Any], tuple[Any, ...]]] = {
     "two_ok": ([_steps(2)], [OK], {}, ("evidence", 2, "yy", 5)),
     "fourteen_capped": ([_steps(14)], [OK], {}, ("evidence", 10, "y" * 10, 21)),
@@ -152,7 +152,14 @@ ROWS: dict[str, tuple[Any, Any, dict[str, Any], tuple[Any, ...]]] = {
     "no_replans": ([_steps(2)], [BOOM], {"max_replans": 0}, ("no_result", 1, "n", 3)),
     "big_dict": ([_steps(3)], [("bigdict", {})], {}, ("evidence", 3, "yyy", 7)),
     "unknown_tool": ([_steps(2)], [("nope", {}), OK], {}, ("evidence", 1, "ny", 5)),
-    "stall": ([_steps(5)], [NONE, NONE, NONE, OK], {}, ("stalled", 0, "n" * 5, 11)),
+    # a step the model answers itself needs no tool: three in a row are no stall
+    "answered": ([_steps(5)], [NONE, NONE, NONE, OK], {}, ("evidence", 2, "nnnyy", 11)),
+    "stall": (
+        [_steps(5)],
+        [NONE, NONE, NONE, OK],
+        {"result": None},
+        ("stalled", 0, "", 11),
+    ),
     "empty_plan": ([[]], [OK], {}, ("evidence", 1, "y", 3)),
     "replan_empty": ([_steps(2), []], [BOOM, OK], {}, ("evidence", 2, "ny", 6)),
     "toolless": ([_steps(3)], [OK], {"tools": False}, ("evidence", 0, "yyy", 7)),

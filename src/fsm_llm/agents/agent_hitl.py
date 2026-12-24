@@ -12,6 +12,19 @@ from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
 
 
+def approving_patterns() -> str:
+    """The shipped patterns that ask an approval, as text: those with the approval variant."""
+    from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
+    from fsm_llm.agents.pattern_inputs import APPROVAL_VARIANT
+
+    names = [
+        name
+        for name in PATTERN_ORDER
+        if APPROVAL_VARIANT in load_envelope(name).body.variants
+    ]
+    return ", ".join([*names, "reasoning_react"])
+
+
 class HitlGateMixin:
     """The HITL side of ``Agent``: the predicate and the two refusals."""
 
@@ -67,7 +80,7 @@ class HitlGateMixin:
         if flagged:
             raise AgentError(
                 f"{type(self).__name__} has no human-in-the-loop approval, but "
-                f"tools {flagged} have requires_approval=True. Use the react or "
-                f"reflexion pattern with a HumanInTheLoop, "
+                f"tools {flagged} have requires_approval=True. Use a pattern that "
+                f"asks one ({approving_patterns()}) with a HumanInTheLoop, "
                 f"or register these tools without requires_approval."
             )

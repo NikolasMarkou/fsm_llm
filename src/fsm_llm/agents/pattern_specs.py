@@ -28,7 +28,7 @@ class PatternSpec:
     run_outputs: frozenset[str] = frozenset()
     #: keys a run starts with beyond the file's ``context_seed`` (a file's seed holds no dict)
     seed: Mapping[str, Any] = field(default_factory=dict)
-    #: takes ``tools`` beside a file that claims none: its private step runs them, or the host's workers read them
+    #: takes ``tools`` beside a file that claims none: its private step runs them
     takes_tools: bool = False
     #: the host objects a run of the shipped file reads when present
     served: tuple[str, ...] = ()
@@ -147,7 +147,6 @@ SPECS: Mapping[str, PatternSpec] = {
         run_outputs=_keys(
             _K.SUBTASKS, _K.WORKER_RESULTS, _K.SKIPPED_SUBTASKS, _K.ALL_COLLECTED,
         ),
-        takes_tools=True,
         served=("worker_factory",),
         keywords=("worker_factory",),
         callables=("worker_factory",),
@@ -158,7 +157,6 @@ SPECS: Mapping[str, PatternSpec] = {
             _K.ATTEMPT_RESULT, _K.ATTEMPT_SUCCEEDED, _K.SUBTASKS, _K.SUBTASK_RESULTS,
             _K.CURRENT_DEPTH, _K.OPERATOR,
         ),
-        takes_tools=True,
         unparsed="depth",
         answer_rule="adapt",
     ),

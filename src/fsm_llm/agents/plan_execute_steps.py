@@ -182,7 +182,9 @@ class StepTools:
         unknown = bool(tool_name) and tool_name != ContextKeys.NO_TOOL
         unknown = unknown and str(tool_name) not in self.registry
         if not tool_name or tool_name == ContextKeys.NO_TOOL or unknown:
-            return self._no_tool(tool_name if unknown else None)
+            # A step the model answered itself is a step done: the prompt offers "none", so never count it as a stall.
+            answered = not unknown and bool(context.get(ContextKeys.STEP_RESULT))
+            return self._no_tool(tool_name if unknown else None, answered=answered)
 
         # The input is recovered ONCE and the log, the trace and the run use this call.
         tool_input = tool_call_from_context(context, self.registry).parameters
@@ -225,12 +227,12 @@ class StepTools:
             ContextKeys.SHOULD_TERMINATE: None,
         }
 
-    def _no_tool(self, unknown: Any) -> dict[str, Any]:
+    def _no_tool(self, unknown: Any, *, answered: bool) -> dict[str, Any]:
         """The updates of a step that selected no tool, or the unknown tool *unknown*."""
         miss = f"Unknown tool '{unknown}'. " if unknown else ""
         names = ", ".join(t.name for t in self.registry.list_tools())
-        self._consecutive_no_tool += 1
-        # Stall detection: force terminate after 3 consecutive no-tool cycles
+        self._consecutive_no_tool = 0 if answered else self._consecutive_no_tool + 1
+        # Stall detection: force terminate after 3 consecutive steps with no tool and no answer
         if self._consecutive_no_tool >= 3:
             logger.warning(
                 f"Stall detected: {self._consecutive_no_tool} consecutive "

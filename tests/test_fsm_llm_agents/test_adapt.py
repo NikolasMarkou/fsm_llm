@@ -18,27 +18,11 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
-from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_adapt_fsm
-
-
-def _dummy_tool(params):
-    return "result"
-
-
-def _make_registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register_function(_dummy_tool, name="search", description="Search the web")
-    return registry
 
 
 class TestADaPTCreation:
     """Tests for adapt agent initialization."""
-
-    def test_create_with_tools(self):
-        registry = _make_registry()
-        agent = Agent("adapt", registry)
-        assert agent.tools is registry
 
     def test_run_takes_no_depth_or_clock_parameter(self):
         """The depth and the clock of a sub-run ride the attempt's options and scope, not run()."""

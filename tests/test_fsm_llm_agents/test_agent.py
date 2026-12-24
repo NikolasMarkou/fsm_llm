@@ -392,12 +392,12 @@ class TestPlanChainOrchestratorRuns:
 
 
 class TestAdaptSelfConsistencyParallelReactConstruction:
-    def test_adapt_takes_tools_or_none_max_depth_and_never_hitl(self) -> None:
-        assert Agent("adapt", llm_interface=ScriptedModel()).tools is None
-        agent = Agent(
-            "adapt", _registry([]), max_depth=1, llm_interface=ScriptedModel()
-        )
+    def test_adapt_takes_max_depth_and_neither_tools_nor_hitl(self) -> None:
+        agent = Agent("adapt", max_depth=1, llm_interface=ScriptedModel())
         assert agent._options["max_depth"] == 1
+        # it never ran a tool: taking them hid that, an approval flag included
+        with pytest.raises(TypeError, match="tools="):
+            Agent("adapt", _registry([]), llm_interface=ScriptedModel())
         with pytest.raises(TypeError, match="hitl"):
             Agent("adapt", hitl=HumanInTheLoop(), llm_interface=ScriptedModel())
 

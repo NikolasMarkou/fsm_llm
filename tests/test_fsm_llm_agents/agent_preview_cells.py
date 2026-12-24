@@ -33,7 +33,7 @@ OLD_TYPES = {
 }
 #: the old ``_TOOL_BASED_AGENTS``: these were built with a registry
 OLD_TOOL_BASED = frozenset(
-    {"ReactAgent", "ReflexionAgent", "PlanExecuteAgent", "REWOOAgent", "ADaPTAgent"}
+    {"ReactAgent", "ReflexionAgent", "PlanExecuteAgent", "REWOOAgent"}
 )
 CREATE_AGENT_IDS = (
     "adapt auto_memory debate evaluator_optimizer maker_checker meta_builder native_fc "
@@ -273,7 +273,7 @@ def compute_g2(old_way: bool = False) -> dict[str, Any]:
         if old_way:
             old[name] = {"id": pattern, **_g2_cell(_old_class(name)(**kwargs))}
         kwargs = {"max_iterations": 4, "llm_interface": _llm()}
-        # create_agent routes tools by what the file takes: plan_execute and adapt take them, the rest of
+        # create_agent routes tools by what the file takes: plan_execute takes them, the rest of
         # the table's tool-based types too; debate and self_consistency get none, as the old launch
         new[name] = {
             "id": pattern,

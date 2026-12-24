@@ -8,7 +8,7 @@
    "name": "adapt",
    "needs_roles": false,
    "needs_tools": false,
-   "takes_tools": true,
+   "takes_tools": false,
    "tool_names": []
   },
   {
@@ -107,7 +107,7 @@
    "name": "orchestrator",
    "needs_roles": false,
    "needs_tools": false,
-   "takes_tools": true,
+   "takes_tools": false,
    "tool_names": []
   },
   {

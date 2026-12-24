@@ -423,12 +423,26 @@ class TestConstructorKwargRejection:
     def test_create_agent_hands_tools_to_the_patterns_that_take_them_only(self):
         from fsm_llm.agents import create_agent
 
-        for pattern in ("react", "verified_react", "auto_memory", "orchestrator"):
+        for pattern in ("react", "verified_react", "auto_memory", "plan_execute"):
             built = create_agent(pattern, tools=[self._tool])
             assert "_tool" in built.tools.tool_names, pattern
-        for pattern in ("debate", "self_consistency"):
+        for pattern in ("debate", "self_consistency", "adapt", "orchestrator"):
             with pytest.raises(TypeError, match="does not take tools"):
                 create_agent(pattern, tools=[self._tool])
+
+    def test_a_refused_flagged_tool_names_the_patterns_that_can_ask(self):
+        from fsm_llm.agents import create_agent, tool
+
+        @tool(requires_approval=True)
+        def evaluator(text: str) -> str:
+            """Judge."""
+            return text
+
+        with pytest.raises(AgentError) as refused:
+            create_agent("evaluator_optimizer", [evaluator])
+        # never "pass hitl=": the pattern refuses that keyword
+        assert "reasoning_react" in str(refused.value)
+        assert "hitl=" not in str(refused.value)
 
 
 # ---------------------------------------------------------------------------
