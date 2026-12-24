@@ -5,7 +5,7 @@ For a ``call`` state with ``spawn: true`` the executor only DECIDES (a ``running
 nothing is popped: the child is a ROOT run (its own conversation tree and event log) that the
 ``Runner`` hosts.
 
-The handle of the child is minted here and written into the record BEFORE ``runner.aspawn``;
+The handle of the child is minted here and written into the record BEFORE ``runner.aspawn_all``;
 a record that already carries a handle asks again with the SAME id, so a spawn happens at
 most once per entry of the state. This is the one place a marker does not mean ``run_lost``:
 the existence of the child is checkable in its log.
@@ -101,7 +101,7 @@ async def settle_spawn(
        ``unknown_target``; a missing input ``inputs_missing``.
     2. With no ``runner`` on the run context of the API the call ends ``push_failed``: a
        spawn needs a host that owns the child.
-    3. The handle marker, then ``runner.aspawn`` (``None`` when the child is accepted, else
+    3. The handle marker, then ``runner.aspawn_all`` (``None`` when the child is accepted, else
        the ``Reason`` of the refusal).
     4. ONE write of the final record and, with ``handle_key``, the handle under that key.
        No returns are merged.
@@ -143,16 +143,15 @@ async def settle_spawn(
         # the marker: from here on a retry asks for THIS id, never a second child
         if not write_to.write_marker(record, **{HANDLE: handle}):
             return False  # the conversation moved on: the next settle looks again
-    reason = await runner.aspawn(
-        root_id,
-        target,
-        handed,
-        handle=handle,
-        inbox=[{"notice": e.notice, "payload": e.payload} for e in config.inbox],
-        member=config.member,
-        context=context,
-        **({} if site is None else {"site": site}),
-    )
+    request = {
+        "target": target,
+        "inputs": handed,
+        "handle": handle,
+        "site": site,
+        "inbox": [{"notice": e.notice, "payload": e.payload} for e in config.inbox],
+        "member": config.member,
+    }
+    (reason,) = await runner.aspawn_all(root_id, [request], context=context)
     # a refusal and a success are both written to the top frame, and the ask was awaited
     if not write_to.is_top():
         logger.warning(

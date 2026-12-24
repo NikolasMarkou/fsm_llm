@@ -88,7 +88,7 @@ Executables and `Runner`:
 - The registry retains templates, never instances. A registered entry closes its id to files. `reload` validates first, then swaps one snapshot.
 - One caller holds a run (`RunHeldError`): never hand a notice to a run another caller drives, queue one in the `Runner`, or step a run to probe it.
 - The engine starts no timer and no poll: a wait deadline is read when the run is touched or by `Runner.expire()`. The only background work is a spawned child, started in a fresh Context and joined by `close` or `aclose`.
-- Spawn: the handle is minted and written into the record before `runner.aspawn` (idempotent per handle). Refusals come before `RunBudget.charge_run()`, and a charge is never given back. With no `context.runner` the call ends `failed/push_failed`.
+- Spawn: the handle is minted and written into the record before `runner.aspawn_all` (idempotent per handle). Refusals come before `RunBudget.charge_run()`, and a charge is never given back. With no `context.runner` the call ends `failed/push_failed`.
 - A run that ends ends its spawned descendants; a run that only stops leaves them open. Never write `run/end` for a run a leg still holds. `call_done` is delivered at least once and never to a parent that waits for its approver or its user (`NOT_FOR_RUNS`).
 - Team tools take a roster name or `parent`, never a handle, and send with source `run` only. `team_cancel` ends only a run the caller spawned. A tool parameter that names a memory entry is `entry`, never `key`.
 - `RunBudget` is one ledger shared by reference through `derive`. A `CancelToken` is read between steps: it interrupts no model call and no approval wait.

@@ -271,10 +271,14 @@ class TestTheLedgerAndTheDepth:
                 return real(run, member)
 
             runner._tree.member_key = watched
-            refused = run_sync(
-                runner.aspawn(parent, "worker", {}, handle="spawned-1", member="scout")
-            )
-            assert refused is Reason.PUSH_FAILED
+            asked = {
+                "target": "worker",
+                "inputs": {},
+                "handle": "spawned-1",
+                "member": "scout",
+            }
+            refused = run_sync(runner.aspawn_all(parent, [asked]))
+            assert refused == [Reason.PUSH_FAILED]
             assert held == [False, False]  # the reservation and its undoing
             runner.close()
 
@@ -358,14 +362,12 @@ class TestClose:
             from fsm_llm.core.definitions.executable import ExecutableError
 
             with pytest.raises(ExecutableError):
-                run_sync(
-                    runner.aspawn(
-                        parent,
-                        "worker",
-                        {},
-                        handle="22222222-2222-4222-8222-222222222222",
-                    )
-                )
+                asked = {
+                    "target": "worker",
+                    "inputs": {},
+                    "handle": "22222222-2222-4222-8222-222222222222",
+                }
+                run_sync(runner.aspawn_all(parent, [asked]))
 
 
 class _Flaky(Runner):
@@ -373,12 +375,12 @@ class _Flaky(Runner):
 
     booms = 1
 
-    async def aspawn(self, *args: Any, **kwargs: Any) -> Reason | None:
-        reason = await super().aspawn(*args, **kwargs)
+    async def aspawn_all(self, *args: Any, **kwargs: Any) -> list[Reason | None]:
+        reasons = await super().aspawn_all(*args, **kwargs)
         if self.booms:
             self.booms -= 1
             raise RuntimeError("the host died after the child started")
-        return reason
+        return reasons
 
 
 class TestRunNoticesNeverAnswerAnApprovalOrTheUser:
