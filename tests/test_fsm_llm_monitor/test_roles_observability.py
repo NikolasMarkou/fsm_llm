@@ -91,7 +91,8 @@ def _two_state_fsm(name, *, role):
 
 class TestAPushedChildIsNotLabelledWithTheParentsRole:
     """Step 39.14 (B-04): the map of state id to role is the launched definition's, so only the
-    frames of that definition read it; a pushed child with a state of the same id wears nothing."""
+    frames of that definition read it; a pushed child with a state of the same id wears nothing.
+    """
 
     def _events(self, child):
         from fsm_llm.runtime import EventLog

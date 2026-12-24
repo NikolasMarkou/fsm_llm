@@ -1,4 +1,4 @@
-"""Roles in a build, ON (plan 32019baf, step 29, D-018, D-019).
+"""Roles in a build, ON.
 
 With the operator's names-only facts the FSM build may define roles and state roles: the schema
 and the prompt offer them, the assembly compiles them through ``meta/builder/roles.py``, the SAME

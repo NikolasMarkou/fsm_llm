@@ -348,8 +348,9 @@ class _DownOnce(ScriptedRunnerLLM):
 
 
 class TestAnOutageRaisesToTheHost:
-    """D-031: a provider outage in the compile frame or in the frame of the procedure raises,
-    as in any call frame."""
+    """A provider outage in the compile frame or in the frame of the procedure raises,
+    as in any call frame.
+    """
 
     def test_an_outage_inside_the_run_of_the_procedure_is_raised(
         self, valid_fsm, tmp_path

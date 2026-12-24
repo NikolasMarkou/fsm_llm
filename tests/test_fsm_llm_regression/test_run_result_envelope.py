@@ -1,9 +1,4 @@
-"""Every public run-result type yields the one ``RunResult`` envelope (roadmap 0.16).
-
-Plan ace7a8c8 step 11, decision D-047. A new public run type adds a row to
-``ENVELOPE_ROWS``; the other
-``*Result`` types are step or phase records, not runs, and are not listed.
-"""
+"""Every public run-result type yields the one ``RunResult`` envelope."""
 
 from __future__ import annotations
 

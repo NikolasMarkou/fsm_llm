@@ -23,10 +23,11 @@ def _strategy_for(recommended, preferred):
 
 
 class TestTheStrategyIsChosenByTheClassifiedTypeThenThePreferredOne:
-    """D-031 (plan baa37f40, step 15): ``_strategy_for`` is the one rule that turns the
+    """D-031: ``_strategy_for`` is the one rule that turns the
     classifier's recommendation and ``preferred_reasoning_type`` into a strategy name. It
     replaces the choice of ``_prepare_reasoning_execution`` (and the dead branch of D-009 that
-    forced ``analytical`` for an unknown preferred type)."""
+    forced ``analytical`` for an unknown preferred type).
+    """
 
     @staticmethod
     def _warnings(call, *args: Any) -> tuple[str, str]:

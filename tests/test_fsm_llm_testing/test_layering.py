@@ -211,11 +211,12 @@ class TestSourceLayering:
     ) -> None:
         """`doubles.py` reuses the usage meter of `fsm_llm.llm.usage` (`_Metered`,
         `_meter_of`) so `ScriptedLLM.usage()` is the real meter, not a copy. That
-        is recorded debt (review gate 1 concern 12, plan d454fd62 step 58.1). Step 73
+        is recorded debt (review gate 1 concern 12). Step 73
         split `llm.py` and retargeted the two names to their defining module,
         `fsm_llm.llm.usage`; it did not give the seam a public name. This pins it: no
         third private name may be imported from the package into `testing/`,
-        absolute or relative (re-review concern 9)."""
+        absolute or relative (re-review concern 9).
+        """
         found = set()
         for path in sorted(_TESTING_DIR.rglob("*.py")):
             package = _package_of(path)

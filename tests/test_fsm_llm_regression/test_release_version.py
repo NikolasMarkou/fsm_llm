@@ -1,18 +1,4 @@
-"""One version, everywhere it is written (step 119 of plan d454fd62, roadmap row 0.1).
-
-A release is cut by a version bump that touches a dozen files. The literal pins of
-`test_app.py` and `TestVersionAlignment` are a deliberate release gate (they fail until the
-bump is made on purpose); this file adds the check that the places which merely QUOTE the
-version agree with the one place that defines it, so a bump that forgets the README badge, a
-`> Covers` header, the changelog heading or a compare link fails here and names the file.
-
-The source of truth is `pyproject.toml` (`[project] version`). Every other place is read as
-text from the working tree (no import of the package for the file-level checks, so a stale
-editable install cannot hide a stale file) and compared with it. The release section of the
-CHANGELOG also opens with a short "Highlights" preamble that survives the cut of the GitHub
-release body (`release.yml` cuts a body at 120,000 characters; the section is much longer);
-`TestTheHighlights` pins its shape and its size.
-"""
+"""One version, everywhere it is written (step 119 of plan d454fd62)."""
 
 from __future__ import annotations
 

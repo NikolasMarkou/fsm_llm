@@ -1,5 +1,6 @@
 """Plan 51fde95b step 12.2: LLM usage on ``MetricSnapshot`` (read-only meter reads, never
-``reset_usage``)."""
+``reset_usage``).
+"""
 
 from __future__ import annotations
 

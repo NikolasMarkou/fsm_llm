@@ -1,11 +1,4 @@
-"""Which procedures may be served: `admission` and the ``allowed_executables`` list.
-
-The G5 policy admits a ``call`` state that names an executable ``allowed_executables`` lists
-(the review of 2026-12-18, superseding D-003 of plan 8525c797). `admission` refused every
-``supported_in_procedure=False`` kind, so such a compile passed G5 and was then refused at
-``compile_review``/``compile_store``: a dead end. These rows pin that a listed ``call`` is
-admitted and every other unsupported kind stays refused.
-"""
+"""Which procedures may be served: `admission` and the ``allowed_executables`` list."""
 
 from __future__ import annotations
 

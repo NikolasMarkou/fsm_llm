@@ -1,19 +1,4 @@
-"""What the checkers say about every shipped pattern file, pinned (plan 791517ca, step 8).
-
-``check_executable`` (operator origin, as the registry loads a built-in) over each file and ``check_fsm`` over
-its instances (default and representative options, built by ``pattern_fsm`` as an agent builds them) give a
-fixed set of findings, recorded in ``fixtures/shipped_pattern_findings.json``. A new finding, and a finding
-that went away, both fail here. No instance has a load error.
-
-The ``undeclared-input`` and ``undeclared-read`` lines of the graph templates are the conservative side of the
-data-flow analysis, not defects: the read of an absent key is the designed meaning ("no forced stop yet", "no
-earlier draft"), held equal to the handler path by the frozen scenarios (``test_wave2_frozen.py``,
-``test_graph_pattern_bytes.py``). ``TestTheGraphReadsAreSafe`` holds the property that makes them harmless.
-
-Rewrite the fixture after a deliberate change, and review the diff::
-
-    python -m tests.test_fsm_llm_agents.test_shipped_pattern_findings --write
-"""
+"""What the checkers say about every shipped pattern file, pinned."""
 
 from __future__ import annotations
 

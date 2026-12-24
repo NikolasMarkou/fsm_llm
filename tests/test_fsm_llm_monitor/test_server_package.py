@@ -1,17 +1,4 @@
-"""``monitor/server.py`` is a package at the same dotted path (plan d454fd62, step 94).
-
-The module became ``monitor/server/``: ``application`` (the ``app`` object, the
-state ``configure()`` rebinds, the middleware, ``configure``), ``support``, the
-route modules and ``websocket``. Three things can break silently in a split like
-this, and each has tests here:
-
-* a ``Path(__file__).parent`` read that counts directories from where its module
-  sits (the static and template directories);
-* a piece of module-level state that ``configure()`` rebinds, read through a
-  copy another module imported (``configure()`` then no longer reaches it);
-* the registration order of routes and middleware (FastAPI matches in order, and
-  the OpenAPI schema lists paths in it).
-"""
+"""``monitor/server.py`` is a package at the same dotted path."""
 
 from __future__ import annotations
 

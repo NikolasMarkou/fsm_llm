@@ -1,9 +1,4 @@
-"""The safety core of a model-written role (plan 32019baf step 28, D-018, D-019).
-
-``meta/builder/roles.py`` is the one place where model-proposed role text becomes a role of
-the document. Every refusal is an error line and never a silent repair; the operator gate (the
-facts) and the unchanged G5 and V7 are proven here, the compile of a build reply is step 29's.
-"""
+"""The safety core of a model-written role."""
 
 from __future__ import annotations
 
@@ -115,9 +110,10 @@ def _role_document() -> dict[str, Any]:
 
 
 class TestTheBuilderIsOperatorOriginAndG5AndV7StayShut:
-    """D-018: the operator gate lives in the constructor and the facts. A document the builder
+    """The operator gate lives in the constructor and the facts. A document the builder
     writes is still a document with ``roles``: a MODEL that wrote the same bytes (synthesis, a
-    model-origin executable) is refused by G5 and V7, which are untouched."""
+    model-origin executable) is refused by G5 and V7, which are untouched.
+    """
 
     def test_g5_still_refuses_the_table_and_every_state_role(self):
         findings = check_policy(_role_document(), SynthesisPolicy())

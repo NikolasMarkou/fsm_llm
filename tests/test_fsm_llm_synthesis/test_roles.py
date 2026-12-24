@@ -1,7 +1,4 @@
-"""The roles of a simulated compile: where they appear, where the refusal is raised.
-
-Plan c720601d, step 6 (D-009). Everything runs on scripted doubles.
-"""
+"""The roles of a simulated compile: where they appear, where the refusal is raised."""
 
 from __future__ import annotations
 

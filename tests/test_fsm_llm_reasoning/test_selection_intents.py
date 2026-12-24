@@ -1,10 +1,4 @@
-"""The classifier's intents come from the registry (plan baa37f40, step 17b, D-034, roadmap E3.4b).
-
-``selection.classification_intents(choices)`` derives the closed intents of ``recommend_strategy``
-from the SAME list ``choose.targets`` came from: at most fifteen, ``analytical`` always kept, one
-line per description. With the built-in registry the result equals the classifier file of step 5b,
-so no byte moves. Every row is scripted: no network.
-"""
+"""The classifier's intents come from the registry (step 17b, D-034, roadmap E3.4b)."""
 
 from __future__ import annotations
 

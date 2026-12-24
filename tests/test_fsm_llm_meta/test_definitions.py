@@ -28,7 +28,8 @@ class TestMetaBuilderConfig:
     def test_removed_build_fields_are_rejected(self, subtests):
         """D-012 of plan 944e2692: the three unread build_* fields are removed;
         the config is extra="forbid", so an old caller gets an error naming
-        the key (the parent commit accepted them)."""
+        the key (the parent commit accepted them).
+        """
         for field, value in [
             ("build_temperature", 0.3),
             ("build_max_iterations", 25),
@@ -47,7 +48,7 @@ class TestMetaBuilderConfig:
 
 
 # The settings of an agent that the meta-builder never reads are refused by name, at their default or
-# off it (plan f2de25c6 D-016): the rows are in ``test_standalone_models.py``.
+# off it: the rows are in ``test_standalone_models.py``.
 
 
 class TestMetaBuilderResult:

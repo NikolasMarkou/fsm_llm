@@ -1,16 +1,4 @@
-"""CR-01 / F-LIVE-02: a ReAct-family ``think`` state must never BLOCK.
-
-Plan: plan-2026-09-24T045559-3e4eb3e5 / D-002.
-
-Root cause: ``think -> act`` was gated on a valid tool selection
-(``tool_name in [...tools, NO_TOOL]``, or ``has_context: tool_calls`` for
-ParallelReact). A null or unknown selection left ``think`` BLOCKED, and on a
-BLOCKED turn neither the ``act`` entry handler (no-tool feedback, stall
-detector) nor any PRE_TRANSITION handler (iteration limiter) runs, so the run
-burned the whole 3x loop ceiling and raised ``BudgetExhaustedError``. The fix
-makes ``think -> act`` the unconditional lowest-priority fallback, so the
-existing no-tool handling runs and the agent concludes.
-"""
+"""CR-01 / F-LIVE-02: a ReAct-family ``think`` state must never BLOCK."""
 
 from __future__ import annotations
 

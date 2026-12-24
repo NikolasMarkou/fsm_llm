@@ -1,4 +1,4 @@
-"""Roles in the design session (plan 32019baf, step 31, D-018, D-019).
+"""Roles in the design session.
 
 With the operator's names-only ``RoleFacts`` (``DesignSession(roles=)``, ``EditLane(roles=)``) the op
 lane of an FSM gains four operations on the spec's ``roles`` (``ops_roles.py``), a saved FSM that

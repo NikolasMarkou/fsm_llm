@@ -1,26 +1,5 @@
 """The import contract of the package (Section 5.2 of the roadmap) runs with the tests.
 
-Plan d454fd62, step 95. ``.importlinter`` holds the layered contract (a layer package imports
-only the layers below it), the kernel contract and the contracts that say what the layers
-contract cannot. ``make lint-imports`` runs it by hand; this module runs the same command as one
-test, so pytest gates it: a layer violation fails the default non-slow selection.
-
-Five things are held here:
-
-* the command itself: it exits 0, and the number of kept contracts it prints equals the number of
-  ``[importlinter:contract:*]`` sections of the file (read from the file, never a literal);
-* every ``ignore_imports`` line is a named debt: it carries a ``# retired by: <row>`` or a
-  ``# permanent: <reason>`` comment, and the set of debts equals ``NAMED_DEBTS`` below, so adding
-  one is a visible diff of this file (import-linter itself fails on an ignore that matches no
-  import, so a stale line is caught by the run);
-* the shape of the layers contract (the roadmap rows, the amendment of D-037: ``policy`` above
-  ``tools``) and that no package on disk is left out of the layers or the kernel contract;
-* the kernel wheel imports no distribution of ``packages/``: every import package found
-  under ``packages/*/src`` is a root package and is forbidden to ``fsm_llm``, and that
-  contract carries no ``ignore_imports`` line at all;
-* the mechanism is not vacuous: a forbidden import planted in a copy of the tree makes the same
-  command fail, naming the contract.
-
 The test skips, with its reason, only when import-linter (the ``dev`` extra) is not installed.
 """
 
@@ -69,7 +48,7 @@ NAMED_DEBTS = {
     **dict.fromkeys(sorted(PACKAGE_OWN_IGNORES), "permanent"),
 }
 
-# Kernel modules (D-014, D-016), entry modules and the test doubles: the top-level names that are
+# Kernel modules, entry modules and the test doubles: the top-level names that are
 # not layer packages. Every other top-level module or package must be in the layers contract.
 KERNEL = {
     "aio",

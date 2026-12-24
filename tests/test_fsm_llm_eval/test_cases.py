@@ -273,7 +273,7 @@ class TestRunCli:
 
 
 # ---------------------------------------------------------------------------
-# Review-iter-1 fixes (D-009)
+# Review-iter-1 fixes
 # ---------------------------------------------------------------------------
 
 
@@ -323,15 +323,7 @@ class TestRunDataset:
 
 
 class TestRunsNeedNoModelWithAFactory:
-    """Review gate 1, concern 2: an injected factory needs no ``LLM_MODEL``.
-
-    The root autouse fixture sets ``LLM_MODEL`` for every test, so each test
-    deletes it. ``run_cases`` and ``run_dataset`` label the run after the
-    factory's ``model`` attribute, else a named model, else ``injected`` (the
-    strict resolver, so no default model ever labels an injected run); without a
-    factory and without a model they raise ``ModelNotConfiguredError`` (plan
-    ace7a8c8 D-048, roadmap 0.15).
-    """
+    """Review gate 1, concern 2: an injected factory needs no ``LLM_MODEL``."""
 
     @pytest.fixture(autouse=True)
     def _no_model(self, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,17 +1,5 @@
 """The 16 reference tasks of the retired synthesis bench, and the user-turn loop that drives one.
 
-Ported from ``scripts/synthesis_bench.py`` (plan baa37f40, step 4, D-012) when the bench, its
-stdlib helpers and its recorded blocks were deleted. What stays is what an offline test reads:
-
-- ``TASKS``, ``hand_fsm`` and ``host_definition``: the task table, the reference hand-written
-  child of each task and the host every FSM arm shares. They are text for text what the bench
-  built, because the kind-equality baseline holds ``bench/hand`` and ``bench/host`` records of
-  them (``tests/test_fsm_llm/kind_corpus.py``): an edit moves the baseline.
-- ``User``: the scripted user (a rule table, no model).
-- ``grade`` (with ``holds``, ``squash``, ``NEGATORS``): one grader for the values a run returned.
-- ``drive_fsm``: arms S (a compiled child) and H (a hand-written child) on one host, one
-  bare ``API`` with a ``SynthesisRegistry`` and one library, user turn by user turn.
-
 Interface of ``drive_fsm(arm, task, lib_dir, llms)``: ``arm`` is ``SYNTH`` or ``HAND``;
 ``llms`` maps ``compile``, ``sim`` (arm S only) and ``run`` to ``LLMInterface`` objects;
 ``lib_dir`` is the library directory. It returns the row fields (``correct``, ``per_key``,

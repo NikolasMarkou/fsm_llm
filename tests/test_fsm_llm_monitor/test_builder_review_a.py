@@ -1,15 +1,4 @@
-"""Tests for the monitor side of the review round, part A (plan 030aea07, step 24).
-
-Two server changes: the library listing says which saved documents a design session can edit (the
-rows were silent about it), and the page's Save goes through the session as the command ``save``, so
-the rules of ``DesignSession.save`` (a draft with errors is refused unless ``allow_invalid``, a name the
-session does not own is refused, a library entry changed since it was loaded is not replaced, D-048)
-apply on the page too. The model is a scripted double: no network. The rows hold:
-
-(a) ``GET /api/library``: every row carries ``editable`` and ``editable_reason``, the other keys stay;
-(b) the command ``save``: the plain ``invalid`` refusal and the "save anyway" retry, the owner rule, a
-    changed entry, bad arguments, no absolute path in a reply, no model call.
-"""
+"""Tests for the monitor side of the review round, part A."""
 
 from __future__ import annotations
 

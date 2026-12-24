@@ -1,8 +1,4 @@
-"""``MetaBuilderConfig`` and ``MetaBuilderResult`` are standalone models (plan f2de25c6 step 5.3, D-016).
-
-They were subclasses of the agent config and result models (kept alive for the meta-builder alone; those models
-are gone, plan f2de25c6 step 6). Each
-silent-degradation path of the change has a row here, red on the parent commit (``ad7ce992``):
+"""``MetaBuilderConfig`` and ``MetaBuilderResult`` are standalone models.
 
 - a setting of an ``Agent`` that the meta-builder never reads is refused BY NAME, whatever its value
   (the parent accepted ``max_iterations`` and ``instructions``, and refused the other eight only when set

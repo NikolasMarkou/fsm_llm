@@ -103,7 +103,7 @@ class TestEarlyTerminationRemoved:
         from fsm_llm.core.transition_evaluator import TransitionEvaluator
 
         # Create a state with 2 transitions, all with conditions that pass.
-        # Distinct priorities: the unique lowest value wins (D-003).
+        # Distinct priorities: the unique lowest value wins.
         state = State(
             id="test_state",
             description="Test",

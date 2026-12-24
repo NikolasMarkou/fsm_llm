@@ -162,7 +162,7 @@ class TestThroughCore:
 
 
 # ---------------------------------------------------------------------------
-# The judge runs the real check (plan 276ef57a, step 2)
+# The judge runs the real check
 # ---------------------------------------------------------------------------
 
 
@@ -285,7 +285,7 @@ class TestJudgeRunsTheRealCheck:
 
 
 # ---------------------------------------------------------------------------
-# The bounded repair loop of the driver (plan 276ef57a, step 3, D-016)
+# The bounded repair loop of the driver
 # ---------------------------------------------------------------------------
 
 from fsm_llm.core.definitions import LLMResponseError

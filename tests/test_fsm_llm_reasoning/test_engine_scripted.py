@@ -1,10 +1,4 @@
-"""Scripted end-to-end reasoning solves (plan 944e2692 step 23).
-
-A scripted ``LLMInterface`` answers every per-field, bulk and Pass-2 call from
-a fixed table and records each request, so a whole solve runs offline: the
-orchestrator, the classifier and a strategy pushed as frames, the private
-primitives and the validation retry loop.
-"""
+"""Scripted end-to-end reasoning solves."""
 
 from __future__ import annotations
 
@@ -85,18 +79,7 @@ _FAILING_SCRIPT: dict[str, Any] = {
 
 
 class _ScriptedLLM(LLMInterface):
-    """Answers each call from ``script``; records every request.
-
-    A field missing from the script is answered with ``None`` (nothing
-    extracted). Bulk extraction extracts nothing; Pass 2 replies ``"ok"``.
-    The strategy choice is a core classification (one ``complete`` call with
-    a closed ``intent`` enum, plan baa37f40 step 5b): ``complete`` answers it
-    with ``script["recommended_reasoning_type"]`` as the intent and
-    ``script["classification_confidence"]`` (default 0.9); with no such key,
-    or for any other ``complete`` call, it raises ``LLMResponseError``. The
-    ``complete`` requests are kept apart in ``completions`` so ``requests``
-    holds the extraction and Pass 2 requests only.
-    """
+    """Answers each call from ``script``; records every request."""
 
     def __init__(self, script: dict[str, Any]) -> None:
         self.script = script
@@ -384,7 +367,8 @@ class _MovingLLM(_ScriptedLLM):
     """``_ScriptedLLM`` whose bulk extraction writes one NEW note per call: a solve that keeps
     moving and never finishes, so only a budget stops it. Plan 9ee64bbc D-021: the run loop's
     dwell rule stops a solve that stands still (``_NEVER_ENDING_SCRIPT`` alone, see
-    ``TestAStalledSolve``), so the budget rows run on this double."""
+    ``TestAStalledSolve``), so the budget rows run on this double.
+    """
 
     def __init__(self, script: dict[str, Any]) -> None:
         super().__init__(script)
@@ -418,17 +402,19 @@ class _CancelsAtReply(_ScriptedLLM):
 
 
 class TestAStalledSolve:
-    """Plan 9ee64bbc step 5 (D-013, D-020): a solve that stands still (``problem_components``
+    """Plan 9ee64bbc step 5: a solve that stands still (``problem_components``
     never arrives, so ``problem_analysis`` changes nothing from step 2 on) is stopped by the run
     loop's dwell rule after three such steps: ``aborted/needs_user_input`` with the partial
     context, where it used to spend all 180 steps and end ``aborted/budget_spent``. The solve's
     token and ledger ride in its ``before_step``, which the loop cannot read, so the solve reads
-    them itself after the return: a cancel or a spent ledger still wins."""
+    them itself after the return: a cancel or a spent ledger still wins.
+    """
 
     def test_a_token_set_during_the_last_step_still_cancels(self):
         """The token is set while step 4 runs; the loop stops at round 5 before any hook, so the
         solve must read its own token. Green on the parent (its hook raises there). Kills: the
-        suspension mapped before ``raise_if_stopped``."""
+        suspension mapped before ``raise_if_stopped``.
+        """
         context = RunContext()
         engine = _engine(
             _CancelsAtReply(_NEVER_ENDING_SCRIPT, context.cancel, at=5), context=context
@@ -445,7 +431,8 @@ class TestAStalledSolve:
     def test_a_ledger_spent_by_the_last_step_still_says_budget_spent(self):
         """A shared ledger of four steps is spent by step 4; the loop stops at round 5 before
         the hook would refuse the charge, so the solve must read its own ledger. Green on the
-        parent. Kills: the suspension mapped before ``raise_if_stopped``."""
+        parent. Kills: the suspension mapped before ``raise_if_stopped``.
+        """
         context = RunContext(budget=RunBudget(max_steps=4))
         engine = _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT), context=context)
 
@@ -472,9 +459,10 @@ class _FinalReplyFailsLLM(_ScriptedLLM):
 
 
 class TestFailedSolveKeepsWhatItHad:
-    """Review pass 15 W1 (D-058): any failed solve, not only a spent budget,
+    """Review pass 15 W1: any failed solve, not only a spent budget,
     reports the context it reached, so an answer validated before a failing
-    last step is not lost."""
+    last step is not lost.
+    """
 
     def test_a_failing_final_step_carries_the_partial_context(self):
         engine = _engine(_FinalReplyFailsLLM(_VALID_SCRIPT))
@@ -495,8 +483,9 @@ class TestFailedSolveKeepsWhatItHad:
 
 
 class TestAFailedStepStopsTheSolve:
-    """D-058, on the graph: a step of the orchestrator that does not run ends the solve in
-    ``solve_failed`` with no answer, instead of going on without it."""
+    """On the graph: a step of the orchestrator that does not run ends the solve in
+    ``solve_failed`` with no answer, instead of going on without it.
+    """
 
     def test_a_spent_classifier_budget_fails_the_solve(self, monkeypatch):
         load = solve_module.load_fsm
@@ -536,8 +525,8 @@ class TestAMissingStrategy:
     """D-031 supersedes 089d0ec7/D-009: a strategy the registry cannot resolve fails the CALL
     (``failed/unknown_target``), the failure edge runs and the solve goes on without it. No
     other strategy is substituted: the fallback applies to a value outside the closed list only.
-    The closed list is the eligible strategies of the registry the engine read (plan baa37f40
-    D-033), so a strategy the registry never held is not a target at all (second row)."""
+    The closed list is the eligible strategies of the registry the engine read, so a strategy the registry never held is not a target at all (second row).
+    """
 
     def test_a_listed_target_the_registry_cannot_resolve_fails_the_call(
         self, monkeypatch
@@ -589,7 +578,8 @@ class TestAMissingStrategy:
 
 class TestFailingPop:
     """Review pass 15 W3 (D-053(3)): a pop that fails stops the solve; it is
-    not swallowed into a "successful" solve on the strategy's context."""
+    not swallowed into a "successful" solve on the strategy's context.
+    """
 
     def test_a_failing_pop_raises_and_leaves_nothing_live(self, monkeypatch):
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
@@ -712,9 +702,10 @@ _NON_STR_IDS = ["list", "number", "dict"]
 
 
 class TestNonStrProblemType:
-    """Review pass 17 W1 (D-061): a non-str problem_type (caller context or
+    """Review pass 17 W1: a non-str problem_type (caller context or
     model value) reads as "" in the validator and the retry limiter, so the
-    solve finishes instead of failing on `.lower()`."""
+    solve finishes instead of failing on `.lower()`.
+    """
 
     def test_the_validator_reads_it_as_empty(self, subtests):
         for case_id, problem_type in zip(_NON_STR_IDS, _NON_STR_VALUES, strict=True):
@@ -769,7 +760,8 @@ class _InsightsLateLLM(_ScriptedLLM):
 
 class TestAnEarlyVerdictWaitsForTheInsights:
     """F2 (reasoning audit 1.1): the attempt is judged once the whole synthesis step is
-    done, so key_insights that arrive late in it cost no strategy pass and no retry (D-054)."""
+    done, so key_insights that arrive late in it cost no strategy pass and no retry.
+    """
 
     def test_late_insights_do_not_cost_a_retry(self):
         llm = _InsightsLateLLM(_VALID_SCRIPT)

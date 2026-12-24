@@ -1,9 +1,4 @@
-"""``ToolRegistry`` on ``NameRegistry`` (plan ace7a8c8 step 13, roadmap 0.17, decision D-049).
-
-A duplicate tool name raises unless ``replace=True``; registration order is kept; the one leaf
-lock is the name registry's; no subclass reads a private dict; ``execute`` still runs the
-CURRENT definition (c1d5bfbc/D-024, 06a5ec0a/D-052 live view).
-"""
+"""``ToolRegistry`` on ``NameRegistry`` (decision D-049)."""
 
 from __future__ import annotations
 

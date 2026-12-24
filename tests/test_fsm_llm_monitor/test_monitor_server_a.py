@@ -1,9 +1,5 @@
 """Plan bae35b90 step 8: monitor server A (audit claims, each a row that fails on the parent).
 
-(a) an agent is not marked failed while its thread is being started, and a failed start leaves no
-ghost instance; (b) one instance's teardown error does not abort ``close()``; (c)
-``attach_library`` alone serves ``<library>/executables``.
-
 Doubles only: no model, no network, no real thread of an agent.
 """
 

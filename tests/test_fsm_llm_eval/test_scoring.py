@@ -6,16 +6,6 @@ The function of today must return exactly the same (score, failures) for each
 row: new example scores stay comparable with the historical runs in
 EVALUATE.md. Do NOT regenerate this table from the new function; a mismatch
 means the rubric changed.
-
-Rubric changes after that commit (iteration 1 of plan 0068b055, step 12.19) are
-NOT in this table: the golden rows hold for every input that carries no
-``Error:`` line, no ``Success: False`` line and no extraction rate of exactly
-50% or lower-but-nonzero; ``TestReportedFailure`` below pins the changes.
-
-The rows cover every return statement: the four score-0 crash branches, both
-timeout returns, each output signal (traceback, tool, extraction keywords,
-budget, parse), the extraction-rate, [MISSING], stuck-state and handler
-checks, nonzero exit with long/short stdout, and every exit-0 severity branch.
 """
 
 from __future__ import annotations

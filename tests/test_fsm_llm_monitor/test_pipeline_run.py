@@ -1,16 +1,4 @@
-"""Plan 6790f902 step 3 (D-004, D-007): a Steps pipeline runs in the background on the manager.
-
-``InstanceManager.run_pipeline`` reads a saved pipeline back (the gate), builds ONE interface and the
-per-run targets, registers an FSM instance that hosts a ``PipelineRun`` and starts a daemon thread
-that drives the conversation with ``run_until_terminal``. Every row runs on ``_Model``, a
-``ScriptedModel`` whose every request can block on an event and call back, so a row decides when a
-model call is "in flight" with no sleep and no network.
-
-Interface contract of the double: ``_Model.hold()`` makes the next request wait until ``go()``;
-``entered`` is set when a request arrived; ``on_call(n)`` runs inside request ``n`` (before it
-answers) on the run thread; a tool file writes one line to ``lookup.calls`` beside itself each
-time its body runs.
-"""
+"""Plan 6790f902 step 3: a Steps pipeline runs in the background on the manager."""
 
 from __future__ import annotations
 

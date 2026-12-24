@@ -1,16 +1,4 @@
-"""No module of the library imports another module by a string, outside one file.
-
-Plan d454fd62, review gate 2 blind spot. The import contracts of ``.importlinter`` read
-``import`` statements; ``importlib.import_module("fsm_llm.engine")`` (or ``__import__``) is
-invisible to them (a plant of such a call in ``llm/text.py`` left every contract kept). Today
-``src/fsm_llm`` has exactly one place that loads by a name computed at run time, on purpose:
-``fsm_llm/agents/python_tools.py`` loads the Python files of a user's tool folder
-(``spec_from_file_location``, ``module_from_spec``, ``exec_module``).
-
-This test reads every module of the package with ``ast`` and fails on a call of one of the
-string-import functions anywhere else, and on an allowlist entry that no longer holds such a
-call (so the list cannot go stale). The scanner is itself tested on synthetic text.
-"""
+"""No module of the library imports another module by a string, outside one file."""
 
 from __future__ import annotations
 

@@ -191,7 +191,7 @@ def _split_note(text: str) -> tuple[str, list[str]]:
 
 
 class TestOperatorNote:
-    """D-099: the unknown-operator finding keeps the allowed operators as ASCII."""
+    """The unknown-operator finding keeps the allowed operators as ASCII."""
 
     def test_every_allowed_operator_appears_literally(self, valid_fsm):
         text = _bad_operator(valid_fsm, "truthy").repair_text()
@@ -278,7 +278,7 @@ _NOTE = (
 
 
 class TestKeyNameNote:
-    """D-104: the computed-key finding says what a key name is."""
+    """The computed-key finding says what a key name is."""
 
     def test_the_finding_is_the_real_g3_one(self, valid_fsm):
         (finding,) = _nested_missing(valid_fsm).findings
@@ -400,7 +400,7 @@ def _missing_and_test(valid_fsm: dict[str, Any]) -> GateReport:
 
 
 class TestMissingNote:
-    """D-108: a dead edge says what `missing` means."""
+    """A dead edge says what `missing` means."""
 
     def test_the_finding_is_the_real_g6a_one(self, valid_fsm):
         report = _missing_and_test(valid_fsm)
@@ -447,7 +447,7 @@ _VALUE_GATE_NOTE = (
 
 
 class TestValueGateNote:
-    """D-109: a failing happy path says how a listed-value key gets a real value."""
+    """A failing happy path says how a listed-value key gets a real value."""
 
     def _report(self, n: int = 2) -> GateReport:
         found = tuple(
@@ -522,8 +522,9 @@ _NOT_HIGH = {"!": [{"var": "urgency"}, "high"]}
 
 
 class TestNegationOperands:
-    """Step 11 (D-036): G6a refuses `!` or `!!` with more than one operand. The dry run
-    found a witness for such an edge in a falsy value (0, False) of its first operand."""
+    """Step 11: G6a refuses `!` or `!!` with more than one operand. The dry run
+    found a witness for such an edge in a falsy value (0, False) of its first operand.
+    """
 
     def test_the_dry_run_alone_still_passes_the_trap_which_is_why_the_rule_exists(self):
         from fsm_llm.synthesis.dryrun import analyze_dryrun

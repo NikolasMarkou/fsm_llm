@@ -283,7 +283,8 @@ def _wait_dead(pids: list[int], wait: float = 5.0) -> list[int]:
 class TestSigtermEndsRunningExamples:
     """Review pass 3 NOTE 5 (step 12.34): SIGTERM wrote the report at once but
     the process lived until every running example subprocess finished (up to
-    its 360 s harness timeout). An interrupt now ends the running examples."""
+    its 360 s harness timeout). An interrupt now ends the running examples.
+    """
 
     def test_a_timeout_ends_the_examples_own_subprocess_too(
         self, tmp_path: Path, timing_factor: float

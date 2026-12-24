@@ -1,22 +1,4 @@
-"""Tests for ``DesignSession.try_run`` and ``fix_run`` (plan 030aea07, step 11).
-
-``/try`` runs the current draft through a ``RunPort`` and shows the report; ``/fix run`` turns the
-report of a failed run into ONE change text composed by code. Run text reaches a model through
-``fix_run`` and nowhere else. The ports are fakes or the real ``FsmTryPort`` over a scripted double
-(no network, no child process). The rows hold:
-
-(a) try of an FSM through the real in-process port, and of a workflow and an agent through a fake;
-(b) what the port is given (kind, document, name, messages, inputs, bound) and the lazy default
-    ports; an injected port wins; a port that raises is a report;
-(c) the report is kept with its version: shown while that version is current, gone after a change,
-    back after an undo;
-(d) refusals with no port call: no draft, a draft with errors;
-(e) ``fix_run``: the change text is exactly ``run_change``, goes through the same edit path, adds a
-    version with source ``fix`` and re-states the check; refusals with no model call;
-(f) run text reaches a model ONLY through ``fix_run`` (a scripted model's whole traffic is read);
-(g) ``run_change``: one line, capped, defanged, labelled as data;
-(h) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
-"""
+"""Tests for ``DesignSession.try_run`` and ``fix_run``."""
 
 from __future__ import annotations
 

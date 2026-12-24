@@ -712,8 +712,9 @@ class TestEdgeWitnesses:
 
 
 class TestOverTheCapWitnesses:
-    """A state whose pool product passes the cap proves nothing dead (D-042), but
-    its edges still get the witnesses G6b speaks (plan D-071)."""
+    """A state whose pool product passes the cap proves nothing dead, but
+    its edges still get the witnesses G6b speaks.
+    """
 
     GATE: ClassVar[dict[str, Any]] = {
         "and": [
@@ -818,7 +819,7 @@ class TestSpeed:
         definition = _fsm(*states)
         # a suite that ran the monitor tests first may have left library logging
         # on (leaked loguru state): every evaluator call would then write a record
-        # (plan D-073); the library default is off, so measure the search with it off
+        # ; the library default is off, so measure the search with it off
         was_on = dict(logger._core.activation_list).get("fsm_llm.", False)  # type: ignore[attr-defined]
         logger.disable("fsm_llm")
         try:

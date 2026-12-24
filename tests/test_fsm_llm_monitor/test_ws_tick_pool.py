@@ -1,9 +1,4 @@
-"""Plan bae35b90 completion fix 9.1 (D-018): the ``/ws`` tick gather has its own small pool.
-
-``asyncio.to_thread`` puts the gather on the loop's default executor, which about thirty other
-call sites (a converse, a builder send) hold for minutes, so with enough of them in flight every
-client's tick queued and the dashboard stopped updating. The gather now runs on a lazily made
-``ThreadPoolExecutor`` named ``monitor-ws-tick``, shut down with the app.
+"""Plan bae35b90 completion fix 9.1: the ``/ws`` tick gather has its own small pool.
 
 Doubles only: no model, no network.
 """

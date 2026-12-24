@@ -1,5 +1,4 @@
-"""
-Tests for the best-effort witness of an edge outside the G6a fragment (plan
+"""Tests for the best-effort witness of an edge outside the G6a fragment (plan
 51fde95b D-027, part 4b): it fills ``edge_witnesses(best_effort=True)`` for
 ``happy_path`` and never decides anything G6a reports.
 """

@@ -1,4 +1,4 @@
-"""Plan 659c07c3 step 4: the monitor launches an agent by executable id (roadmap E4.2).
+"""Plan 659c07c3 step 4: the monitor launches an agent by executable id.
 
 ``agent_type`` of the wire is an id (``react``), matched EXACTLY against the launchable rows; the class
 table and the tool-based table are gone. ``create_agent`` gets only ``config``, ``handlers``,
@@ -312,7 +312,8 @@ class TestUserFiles:
         self, tmp_path, monkeypatch
     ):
         """Review of plan 659c07c3 (probe4): the form tools REPLACED the stubs of the named tools,
-        so a file naming ``search`` failed as soon as the user added one tool."""
+        so a file naming ``search`` failed as soon as the user added one tool.
+        """
         alone = self._tool_names_of(tmp_path, monkeypatch, [])
         assert alone.tool_names == ["search"]
         beside = self._tool_names_of(tmp_path, monkeypatch, [_STUB])

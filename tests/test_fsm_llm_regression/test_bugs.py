@@ -14,12 +14,7 @@ import pytest
 
 
 def _package_sources(package: str) -> dict[str, str]:
-    """The source of every module of the package `package`, by dotted name.
-
-    A package whose `__init__` re-exports its public names (`fsm_llm.llm`, step 73 of
-    plan d454fd62; `fsm_llm.engine.api`, step 81): `inspect.getsource(package)` returns
-    only that facade, so a test about "the code of the package" must read each module.
-    """
+    """The source of every module of the package `package`, by dotted name."""
     import importlib
     import pkgutil
 
@@ -352,7 +347,7 @@ class TestConversationMemoryLeak:
         api._stack_lock = __import__("threading").Lock()
         api._last_accessed = {"conv1": 0.0}
         # end_conversation writes the ended-conversation cache after the frames
-        # end (D-050), no longer inside a swallow-everything try; mirror __init__.
+        # end, no longer inside a swallow-everything try; mirror __init__.
         api._ended_conversations = {}
         api._MAX_ENDED_CACHE = 10_000
         # end_conversation also forgets what settle kept for the child frames
@@ -361,10 +356,10 @@ class TestConversationMemoryLeak:
 
         api._call_marks = CallMarks()
         # ... and tells a run launcher to stop the runs of the ended conversation (the
-        # delegated mode of the call kind, plan baa37f40 D-050): no resolver, none to tell.
+        # delegated mode of the call kind): no resolver, none to tell.
         api._targets = None
         # ... and drops the inbox of the notices of the ended conversation (a dict under a leaf
-        # lock, plan 9ee64bbc step 9): mirror __init__ once more. A step gate of that plan never ran
+        # lock): mirror __init__ once more. A step gate of that plan never ran
         # this file, so the row was red from step 9 until the gate of the fix round (step 13).
         api._inbox = {}
         api._inbox_lock = __import__("threading").Lock()

@@ -1,4 +1,4 @@
-"""Plan 6790f902 step 4 (D-003, D-004): the six Steps routes of the monitor.
+"""Plan 6790f902 step 4: the six Steps routes of the monitor.
 
 ``GET /api/pipeline/catalog``, ``POST /api/pipeline`` (save), ``GET /api/pipeline/{name}`` (open),
 ``POST /api/pipeline/run``, ``GET /api/pipeline/run/{instance_id}`` (status) and
@@ -6,10 +6,6 @@
 ``test_pipeline_targets.py`` and ``test_pipeline_run.py``; here only what the HTTP layer adds: the
 gate, the 404 with no library, the status of each refusal and its text, the answer that returns
 before the first model call, and the source scans that keep an operator source out of any request.
-
-Interface contract of the doubles: ``_Model`` is the held ``ScriptedModel`` of
-``test_pipeline_run.py`` (``hold()``, ``go()``, ``entered``); a tool file writes one line to
-``lookup.calls`` beside itself each time its body runs. No network.
 """
 
 from __future__ import annotations

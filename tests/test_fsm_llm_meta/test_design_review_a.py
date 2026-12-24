@@ -1,18 +1,4 @@
-"""Tests for the review round of the design chat, part A (plan 030aea07, step 24).
-
-The adversarial review of iteration 1 found defects in the store, the session logic, the run port and
-the CLI; each row below is one finding (S-n of the security review, L-n of the logic review) and FAILS on
-the commit before this round. The model is a scripted double (no network, no port). The rows hold:
-
-(a) the design file: a stored spec that is not its artifact's (S-1), the owned entries cut at eight and
-    a loaded name nothing vouches for (S-2), a library entry changed in a live session (S-3), no path
-    in a reply (S-4), a FIFO that must not block (S-5), mode 0600 (S-7), the newest files listed (S-8);
-(b) the edit path: a long workflow chat (L1), an invalid draft that takes an edit adding no error (L2),
-    the carried request lines (L6), a blank gate read as no gate (L8);
-(c) diff: every top-level key of an FSM, the spacing of a condition text, the id of a workflow (L3);
-(d) tries: a time bound is not a defect (L4), the data of a try that failed (L5);
-(e) the run port: an unknown status and a long report (L10).
-"""
+"""Tests for the review round of the design chat, part A."""
 
 from __future__ import annotations
 

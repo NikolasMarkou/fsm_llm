@@ -1,10 +1,4 @@
-"""Step 20.1 (D-078, review-iter-2 concern 1): ``valid`` of the library means the registry loads it.
-
-The save, the check and the list judge a document with the registry's own load sequence.
-Hand-written shapes of a workflow (a graph of ``call`` states) that the loader refuses are the
-probe rows; every row runs through the HTTP route and then asks the REAL registry whether it serves
-the file.
-"""
+"""Step 20.1 (review-iter-2 concern 1): ``valid`` of the library means the registry loads it."""
 
 from __future__ import annotations
 

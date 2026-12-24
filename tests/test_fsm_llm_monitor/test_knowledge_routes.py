@@ -1,25 +1,4 @@
-"""Plan f6945fe6: the Knowledge page of the monitor (``fsm-llm-monitor --okf DIR --skills DIR``).
-
-Step 3, the configuration: the two flags follow the ``--library`` rule (a path that exists and is
-not a directory is one stderr line and exit 1 before the server is configured, a missing
-directory starts and nothing is created), the manager keeps only the resolved root path, and the
-lifespan's replacement of a closed manager keeps both roots.
-
-Step 4, the read routes: without its flag every route is a 404 with a fixed detail, every route
-is gated by the API key, a hostile bundle name, concept id, skill folder or resource path is a 400
-or a 404 and never reads outside the root (a symlinked bundle included), hostile text comes back
-as data (the editor text faithful, the view fields control-stripped), and no error body names the
-root. The fixture tree ``tests/fixtures/knowledge/`` is copied to a temp directory first. No
-network, no model.
-
-Step 5, the write routes: every write is gated, refused from a foreign origin, capped at 1 MiB
-and closed to stray fields; a save carries the digest it opened (a stale one is a 409, a create
-of an existing name a 409, the disk unchanged), an unchanged save is byte-identical (CRLF, BOM,
-mode), a text the check refuses is a 400 with its issues and every other refusal is
-``{detail}``; a validate answers the issues and a bounded line diff and writes nothing; two
-saves racing on one digest give one 200 and one 409 (D-004: the row fails with the lock
-removed).
-"""
+"""Plan f6945fe6: the Knowledge page of the monitor (``fsm-llm-monitor --okf DIR --skills DIR``)."""
 
 from __future__ import annotations
 

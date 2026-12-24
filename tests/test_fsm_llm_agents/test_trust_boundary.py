@@ -1,7 +1,5 @@
 """Caller context cannot forge the approval grant or a run's outputs.
 
-Plan: plan-2026-09-29T103145-06a5ec0a / D-002 (SEC-01, LOOP-12).
-
 Before the fix ``Agent._seed`` copied ``initial_context`` verbatim.
 A caller (or a remote ``AgentServer`` client) passing the driver-only
 ``_approval_granted`` plus a preset ``tool_name``/``tool_input`` ran a gated
@@ -241,8 +239,9 @@ def _first_context(agent: Any, initial_context: dict[str, Any]) -> dict[str, Any
 
 
 class TestInitContextKeepsPolicyInputs:
-    """D-002: only run-owned keys are dropped in-process; other internal keys
-    (approval-policy inputs) still reach the run."""
+    """Only run-owned keys are dropped in-process; other internal keys
+    (approval-policy inputs) still reach the run.
+    """
 
     def test_internal_policy_key_passes(self):
         agent = _Harness().react()
@@ -352,9 +351,10 @@ class TestSiblingPatterns:
 
 
 class TestConstructorKwargRejection:
-    """SEC-02 / PAT-12 / API-02 (D-003): a constructor kwarg the pattern cannot
+    """SEC-02 / PAT-12 / API-02: a constructor kwarg the pattern cannot
     use raises at construction instead of reaching ``litellm.completion`` with
-    HITL or tools silently ignored. Open passthrough kwargs keep flowing."""
+    HITL or tools silently ignored. Open passthrough kwargs keep flowing.
+    """
 
     @staticmethod
     def _tool(q: str) -> str:
@@ -392,7 +392,8 @@ class TestConstructorKwargRejection:
         """``seed``/``timeout`` beside ``llm_interface`` used to construct and
         run with both silently dropped (the injected interface owns its
         settings); an ``Agent`` has no ``timeout`` keyword, so it is a ``TypeError`` naming it at
-        construction (D-029 of plan 944e2692, plan f2de25c6 D-018)."""
+        construction (D-029 of plan 944e2692).
+        """
         harness = _Harness()
         with pytest.raises(TypeError, match=r"\['timeout'\]"):
             Agent(
@@ -431,7 +432,7 @@ class TestConstructorKwargRejection:
 
 
 # ---------------------------------------------------------------------------
-# SEC-03 / REACT-08 (D-004): requires_approval=True is the default policy when
+# SEC-03 / REACT-08: requires_approval=True is the default policy when
 # HITL has a callback and no policy. A policy, when set, still decides alone.
 # ---------------------------------------------------------------------------
 
@@ -536,7 +537,8 @@ class TestFlagDerivedApproval:
 
 class TestPolicyStillDecidesAlone:
     """With a policy, behaviour is unchanged: the flag is never ANDed or ORed in
-    (c1d5bfbc D-005)."""
+    (c1d5bfbc D-005).
+    """
 
     def test_policy_false_lets_flagged_tool_run_unasked(self):
         harness = _FlagHarness(approve=False)
@@ -557,7 +559,8 @@ class TestPolicyStillDecidesAlone:
 
 class TestUngatedFlaggedToolWarning:
     """REACT-08 / D-052: a flagged tool nobody can approve fails closed; a
-    policy without a callback warns."""
+    policy without a callback warns.
+    """
 
     @staticmethod
     def _warnings(build: Any) -> list[str]:
@@ -595,7 +598,7 @@ class TestUngatedFlaggedToolWarning:
 
 
 # ---------------------------------------------------------------------------
-# SEC-04 (D-005): patterns with no HITL refuse approval-gated tools
+# SEC-04: patterns with no HITL refuse approval-gated tools
 # ---------------------------------------------------------------------------
 
 
@@ -796,7 +799,7 @@ class TestFlaggedToolsFailClosed:
             agent.run("do it")
 
     def test_policy_without_callback_still_constructs(self):
-        # An explicit policy owns its decision (D-004); a call it gates raises
+        # An explicit policy owns its decision; a call it gates raises
         # ApprovalDeniedError instead.
         harness = _Harness()
         _REACT(

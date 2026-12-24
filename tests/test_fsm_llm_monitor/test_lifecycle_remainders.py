@@ -1,5 +1,6 @@
 """Plan 51fde95b step 12.1: the confirmed remainders of the plan 52ce5464 monitor audit
-(a closed manager is not served again)."""
+(a closed manager is not served again).
+"""
 
 from __future__ import annotations
 

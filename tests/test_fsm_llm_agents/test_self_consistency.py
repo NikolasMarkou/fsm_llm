@@ -6,12 +6,9 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API
 from fsm_llm.agents import Agent
-from fsm_llm.agents.agent_context import AgentRunContext
 from fsm_llm.agents.constants import (
     ContextKeys,
-    Defaults,
     ErrorMessages,
 )
 from fsm_llm.agents.self_consistency_steps import (
@@ -44,10 +41,6 @@ class TestSelfConsistencySampleFSM:
         assert fsm_def.name == "self_consistency_sample"
 
 
-class TestSelfConsistencyConstants:
-    """Tests for self-consistency related constants."""
-
-
 class TestMajorityVote:
     """Tests for the majority_vote default aggregation function."""
 
@@ -67,70 +60,6 @@ class TestMajorityVote:
 # ---------------------------------------------------------------------------
 # Plan 07ad3f8c step 13: a sample is one turn (the dead loop is gone)
 # ---------------------------------------------------------------------------
-
-
-class _SampleProbe:
-    """A self_consistency agent on a recording fake, plus every ``API`` entry
-    its samples called and each sample conversation's history."""
-
-    REPLY = "Canberra is the capital.\nAnswer: Canberra"
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, num_samples: int = 3) -> None:
-        self.llm = PromptGroundedLLM(default_response=self.REPLY)
-        self.calls: list[str] = []
-        self.sample_apis: list[API] = []
-        create = AgentRunContext._create_api
-        probe = self
-
-        def _create(agent: Any, fsm_def: dict[str, Any], **kw: Any) -> API:
-            api = create(agent, fsm_def, **kw)
-            if fsm_def["name"] == SAMPLE_FSM["name"]:
-                probe.sample_apis.append(api)
-            return api
-
-        monkeypatch.setattr(AgentRunContext, "_create_api", _create)
-        self.histories: list[list[dict[str, str]]] = []
-        for name in (
-            "start_conversation",
-            "converse",
-            "converse_stream",
-            "advance",
-            "advance_stream",
-            "run_until_terminal",
-            "run_until_terminal_stream",
-        ):
-            self._record(monkeypatch, name)
-        end = API.end_conversation
-        probe = self
-
-        def _end(api: API, conversation_id: str) -> None:
-            if api in probe.sample_apis:
-                probe.histories.append(api.get_conversation_history(conversation_id))
-            end(api, conversation_id)
-
-        monkeypatch.setattr(API, "end_conversation", _end)
-        self.agent = Agent(
-            "self_consistency",
-            model="mock/model",
-            num_samples=num_samples,
-            llm_interface=self.llm,
-        )
-
-    def _record(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-        real = getattr(API, name)
-
-        def _entry(api: API, *args: Any, **kwargs: Any) -> Any:
-            if api in self.sample_apis:
-                self.calls.append(name)
-            return real(api, *args, **kwargs)
-
-        monkeypatch.setattr(API, name, _entry)
-
-
-class TestSampleIsOneTurn:
-    """A sample is the greeting reply of the terminal initial state: one
-    ``start_conversation``, one reply request, and no further turn. On d4b1626
-    a dead ``iteration < 5`` loop stood ready to send "Continue." turns."""
 
 
 class TestAnAggregateWithNoAnswer:
@@ -185,17 +114,3 @@ class TestTally:
             with subtests.test(context=context):
                 with pytest.raises(AgentError, match="All samples failed"):
                     tally(context, None)
-
-
-class TestPrivatePrimitives:
-    """The two primitives are private to the pattern file and bound by code."""
-
-
-class TestSelfConsistencySampleTemperatures:
-    """Each sample's temperature reaches the provider, with the interface
-    injected or built by core."""
-
-    @staticmethod
-    def _expected(n: int) -> list[float]:
-        low, high = Defaults.SAMPLE_TEMPERATURE_RANGE
-        return [low + (high - low) * i / (n - 1) for i in range(n)]

@@ -86,7 +86,7 @@ class TestCliSurvivesAnUnencodableStdout:
 
 
 # ---------------------------------------------------------------------------
-# Non-interactive and honest (plan 276ef57a step 5): --request, --type, --json,
+# Non-interactive and honest: --request, --type, --json,
 # --library, --name, --overwrite, --repair-rounds, the spec labels, the exit codes
 # ---------------------------------------------------------------------------
 
@@ -196,7 +196,7 @@ class TestRequestAndJson:
 
 
 class TestStrict:
-    """``--strict`` (plan 276ef57a step 18): any warning of the build is a failed run."""
+    """``--strict``: any warning of the build is a failed run."""
 
     def test_an_invalid_build_is_still_the_invalid_message_under_strict(self, cli):
         c = cli(ScriptedMetaLLM(builds=[_BAD_FSM]))

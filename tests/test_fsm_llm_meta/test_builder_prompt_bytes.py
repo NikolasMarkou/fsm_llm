@@ -1,4 +1,4 @@
-"""The byte differential of the meta-builder with roles off (plan 32019baf, step 29, D-018).
+"""The byte differential of the meta-builder with roles off.
 
 ``builder_bytes_corpus.py`` records the sha256 of every prompt, schema, response format, build
 request, assembled document and judge verdict of a fixed corpus (replies that carry a ``roles``

@@ -1,4 +1,4 @@
-"""Plan 51fde95b step 13: the Builder improvements (D-038), one class per sub-step."""
+"""Plan 51fde95b step 13: the Builder improvements, one class per sub-step."""
 
 from __future__ import annotations
 
@@ -116,8 +116,9 @@ class TestForceDeleteOfABusyBuilderSession:
 
 
 class TestAbandonedBuildsStayCounted:
-    """D-054: a force-deleted build whose worker thread still runs counts against the
-    session cap and against ``MAX_ABANDONED_BUILDERS`` until that thread ends."""
+    """A force-deleted build whose worker thread still runs counts against the
+    session cap and against ``MAX_ABANDONED_BUILDERS`` until that thread ends.
+    """
 
     @staticmethod
     def _abandon(sid: str, agent: _SlowBuilderAgent):

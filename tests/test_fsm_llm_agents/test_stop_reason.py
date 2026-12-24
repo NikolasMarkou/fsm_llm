@@ -1,9 +1,4 @@
-"""The 0.16 adoption in agents: StopReason is an Enum and maps to a core status.
-
-Plan ace7a8c8 step 10, decision D-046; the result half moved to ``RunResult`` with plan f2de25c6 (step 6, D-040:
-``RunResult`` is gone, a run returns ``RunResult`` and keeps the stop reason in ``detail``). The truth table
-below is the OLD one, as literals: success only for ``answered`` and ``evidence``.
-"""
+"""The 0.16 adoption in agents: StopReason is an Enum and maps to a core status."""
 
 from __future__ import annotations
 

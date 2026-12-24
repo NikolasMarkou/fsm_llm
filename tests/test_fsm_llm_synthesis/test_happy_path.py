@@ -1,5 +1,4 @@
-"""
-Tests for the G6b happy path built from the definition (plan D-057, D-058, D-060).
+"""Tests for the G6b happy path built from the definition.
 
 The executor here is an HONEST double: it extracts what the CURRENT user turn
 says (``<key> is <value>``), never the gold value whatever the turn is. A
@@ -156,8 +155,9 @@ class TestAnHonestExtractorPasses:
 
 class TestAStateThatValidatesSeveralValuesPasses:
     """One state that tests three keys passes the dead-edge search's cap, so the
-    witnesses come from the bounded per-edge search (plan D-071): an honest
-    procedure must still pass G6b (review-iter-2 pass 2, WARNING 1)."""
+    witnesses come from the bounded per-edge search: an honest
+    procedure must still pass G6b (review-iter-2 pass 2, WARNING 1).
+    """
 
     @staticmethod
     def _three(fields, gate, keys, stay=True):
@@ -194,8 +194,9 @@ class TestTheScriptedTurns:
 
 
 class TestTheCorrectionChannel:
-    """A retry-shaped child (D-058): the SECOND answer to a key needs the bulk
-    ``extraction_instructions`` pass, the field pass never overwrites a key."""
+    """A retry-shaped child: the SECOND answer to a key needs the bulk
+    ``extraction_instructions`` pass, the field pass never overwrites a key.
+    """
 
     def _retry(self, *, channel: bool) -> dict[str, Any]:
         gate = {"and": [{">=": [{"var": "party"}, 1]}, {"<=": [{"var": "party"}, 8]}]}

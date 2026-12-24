@@ -1,11 +1,4 @@
-"""The contract of a strategy envelope is the problem in, every mapped key out (plan baa37f40, step 14).
-
-D-030 (planned decision P6): a strategy must be a valid ``call`` target for the orchestrator
-(step 15) and keep its standalone behaviour. The ``contract`` block of each of the nine files
-is ``inputs [problem_statement]`` and ``outputs []``; the bodies (``body.fsm``, ``body.strategy``)
-stay byte equal, so a refused calculator expression returns its error key instead of failing
-the run, and a caller with no ``constraints`` runs. Offline: a scripted model, no network.
-"""
+"""The contract of a strategy envelope is the problem in, every mapped key out."""
 
 from __future__ import annotations
 

@@ -1,16 +1,5 @@
-"""Plan 276ef57a iteration 2, step 16.3 (D-035, D-034, D-062): the monitor launches a host FSM with a
+"""Plan 276ef57a iteration 2, step 16.3: the monitor launches a host FSM with a
 ``synthesize`` state under ``--library``, and refuses a ``call`` state with the reason.
-
-With a library attached the launch registers ONE ``SynthesisRegistry`` built in server code: the
-launch model, an ``FSMLibrary`` at ``DIR/synthesis``, the default policy with ``max_synthesis_seconds``
-under the route cap, no reviewer, no simulator. Nothing of it comes from a request. With no library the
-old refusal stays; a ``call`` state is refused with why and what to run instead. After a message the
-monitor advances a host that sits on a settled synthesize state, so one message reaches the wrap-up.
-
-Interface contract of the doubles: ``_Seams`` replaces ``API.from_definition`` of the launch (the cheap
-model is a ``ScriptedRunnerLLM``, ``targets=`` and ``tools=`` pass through) and ``SynthesisRegistry`` of the launch
-(the strong model is a ``ScriptedLLM``; the arguments the launch gave are kept in ``built``). No model,
-no network.
 """
 
 from __future__ import annotations
@@ -71,7 +60,7 @@ def seams(monkeypatch):
         )
 
     monkeypatch.setattr(fsm_mod.API, "from_definition", from_definition)
-    # `_build_api` imports the synthesis package when a host first needs it (D-079): the lookup
+    # `_build_api` imports the synthesis package when a host first needs it: the lookup
     # is then the package attribute
     monkeypatch.setattr(synthesis_pkg, "SynthesisRegistry", registry)
     return seams

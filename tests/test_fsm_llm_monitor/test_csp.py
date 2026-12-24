@@ -1,12 +1,5 @@
-"""Plan bae35b90 step 10 (D-011) and its completion fix 10.1 (D-016): the
+"""Plan bae35b90 step 10 and its completion fix 10.1: the
 monitor CSP.
-
-The dashboard fonts live on fonts.gstatic.com and the first policy had no
-``font-src``, so the browser blocked them: ``font-src`` stays. The FastAPI docs
-pages (``/api/docs``, ``/redoc``) load third-party CDN scripts, but they share
-the dashboard's origin, whose API key sits in ``sessionStorage``, so no CDN
-may be allowed on them: they stay under the one strict policy (and render
-blank in a browser; ``/openapi.json`` is the contract).
 
 Doubles only: no model, no network, no browser.
 """

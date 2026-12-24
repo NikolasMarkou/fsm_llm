@@ -48,7 +48,8 @@ class TestLogLevelFiltering:
 
     def test_no_level_means_all_like_an_unknown_one(self):
         """The in-process reader keeps ``level=None`` as all; only the REST route
-        refuses an unknown level (step 1, G8)."""
+        refuses an unknown level (step 1, G8).
+        """
         collector = EventCollector()
         collector.record_log(LogRecord(level="TRACE", message="t"))
         collector.record_log(LogRecord(level="ERROR", message="e"))

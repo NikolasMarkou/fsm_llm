@@ -1,7 +1,4 @@
-"""The fixture and the readings of the conversation list rows (plan 9283c1fd step 3). Not collected.
-
-``build()`` makes an ``InstanceManager`` with 20 managed FSMs of 5 conversations each, one attached
-API with two live conversations, and the shapes the list has to keep:
+"""The fixture and the readings of the conversation list rows. Not collected.
 
 - every seventh conversation is ended: gone from its API, kept in ``conversation_ids`` and in the
   ended cache (the cache is filled in a different order from the creation order);
@@ -11,9 +8,6 @@ API with two live conversations, and the shapes the list has to keep:
 - ``fsm09`` raises when asked for its active conversations;
 - ``fsm13`` has one live conversation that is not in its ``conversation_ids``;
 - an agent instance sits between two FSMs, two cached conversations have no owner left.
-
-The APIs are doubles: ``get_complete_conversation`` answers a live id and raises ``KeyError`` for
-any other, and every call is written to ``Probe`` with the state of ``manager._lock`` at that moment.
 
 ``rows(snapshots)`` is what the golden holds: ``[conversation_id, instance_id, current_state,
 is_terminal]`` per snapshot, in list order. ``tests/fixtures/conversation_list_golden.json`` was

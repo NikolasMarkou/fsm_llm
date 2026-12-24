@@ -1,13 +1,4 @@
-"""Windows: a refused ``os.replace`` of an atomic save is retried, a few times, there only.
-
-CI run 43959038258 (Windows 3.15): 367 of 1,200 concurrent saves of one target raised
-``PermissionError: [WinError 5]`` because another writer's replace held it. The save
-of ``SemanticMemoryStore._save_locked`` carries a bounded retry; the library overwrite
-(``core.fsm_library._create``, plan d8354ea3 A11) is the second, with the same schedule
-and an ``io`` ``LibraryError`` as its failure (the helper below unwraps it to the cause). The tests simulate the
-platform (``sys.platform``) and the refusal (a patched ``os.replace``) on any OS; the
-real contention only exists on Windows and is checked by the CI leg.
-"""
+"""Windows: a refused ``os.replace`` of an atomic save is retried, a few times, there only."""
 
 from __future__ import annotations
 

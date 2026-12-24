@@ -1,9 +1,4 @@
-"""A built FSM carries its extraction text as one ``field_extractions`` entry per key (plan 276ef57a step 12, D-044).
-
-Every behaviour row here fails on the parent commit: there ``add_state`` wrote the model's text as the
-state-level ``extraction_instructions``, which starts the engine's additive bulk pass, and that pass mints
-keys no state declares (15 of 15 live builds) and a second copy of each value (12 of 15).
-"""
+"""A built FSM carries its extraction text as one ``field_extractions`` entry per key."""
 
 from __future__ import annotations
 
@@ -62,8 +57,9 @@ class TestTheEmittedShape:
     def test_the_null_sentence_is_added_after_the_models_own_clause_and_never_twice(
         self,
     ):
-        """D-069: a model copies the clause into its own text (so the code skips it), and the
-        sentence still has to reach the entry, with a full stop before it."""
+        """A model copies the clause into its own text (so the code skips it), and the
+        sentence still has to reach the entry, with a full stop before it.
+        """
         own = (
             "Extract the reason as reason, only if the user states it in this message; "
             "otherwise leave it unset"

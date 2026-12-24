@@ -182,11 +182,7 @@ class TestFSMDictToSnapshot:
 
 
 class TestFSMVisualizeReadsTheCoreGraph:
-    """`/api/fsm/visualize` nodes and edges are core's `build_fsm_graph` data.
-
-    plan-2026-09-30T062855-07ad3f8c D-018: the monitor adds the `from`/`to`
-    names and the 30-char label, nothing else (the page lays the nodes out).
-    """
+    """`/api/fsm/visualize` nodes and edges are core's `build_fsm_graph` data."""
 
     def setup_method(self):
         configure(manager=InstanceManager())
@@ -212,7 +208,8 @@ class TestFSMVisualizeReadsTheCoreGraph:
 
 class TestConfigPostMerges:
     """``POST /api/config`` applies the fields the body sends over the live
-    config and refuses an unknown key (plan 9283c1fd step 1, B2)."""
+    config and refuses an unknown key (B2).
+    """
 
     def _client(self, **config):
         configure(manager=InstanceManager(config=MonitorConfig(**config)))
@@ -232,7 +229,8 @@ class TestConfigPostMerges:
 
 class TestLogsLevelIsValidated:
     """``GET /api/logs?level=`` takes a name of ``LOG_LEVELS`` (any case, blanks
-    around it stripped); anything else is 422 with no echo (step 1, G8)."""
+    around it stripped); anything else is 422 with no echo (step 1, G8).
+    """
 
     def _client(self):
         mgr = InstanceManager()
@@ -321,21 +319,14 @@ class TestServerHygiene:
 
 
 class TestApiKeyGate:
-    """F2 — optional API-key gate on mutating monitor routes (D-008)."""
+    """F2 — optional API-key gate on mutating monitor routes."""
 
     def teardown_method(self):
         # Ensure no test in this class leaves _api_key set for later tests.
         configure(manager=InstanceManager())
 
     def test_non_ascii_api_key_header_returns_401_not_500(self):
-        """D-020: a malformed/non-ASCII X-API-Key header must 401, never 500.
-
-        Pre-fix, `hmac.compare_digest(token, _api_key)` compared two `str`
-        objects directly; CPython's str overload of compare_digest raises
-        `TypeError: comparing strings with non-ASCII characters is not
-        supported` whenever either operand contains a non-ASCII character,
-        turning an unauthenticated, attacker-controlled header into an
-        unhandled 500 instead of the expected 401.
+        """A malformed/non-ASCII X-API-Key header must 401, never 500.
 
         httpx/TestClient refuse to even construct a request carrying a
         non-ASCII header value (`UnicodeEncodeError` at the client), so this
@@ -357,7 +348,7 @@ class TestApiKeyGate:
         assert excinfo.value.status_code == 401
 
     def test_empty_env_api_key_still_means_unset(self, monkeypatch):
-        """D-006: FSM_LLM_MONITOR_API_KEY="" keeps its unset meaning (no auth)."""
+        """FSM_LLM_MONITOR_API_KEY="" keeps its unset meaning (no auth)."""
         from fsm_llm_monitor.server import application as server_module
 
         monkeypatch.setenv("FSM_LLM_MONITOR_API_KEY", "")

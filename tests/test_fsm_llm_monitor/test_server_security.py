@@ -370,7 +370,8 @@ class TestDashboardConfigRefusesWhatItWouldDrop:
 class TestDashboardConfigFalsyNonObjects:
     """Step 1, G1: ``panels``, ``alerts`` and ``config`` default only when the
     key is absent or null; ``[]``, ``""``, ``false`` and ``0`` are 400 and the
-    applied dashboard (and its version) stay."""
+    applied dashboard (and its version) stay.
+    """
 
     def _applied(self, client):
         assert (

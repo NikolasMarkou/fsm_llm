@@ -1,10 +1,4 @@
-"""Selection of a reasoning strategy over a registry (plan baa37f40, step 17, D-033, roadmap E3.4a).
-
-``strategy_choices(registry)`` is the one function that decides which registered executables a solve
-may choose; ``solve(registry=)`` closes the orchestrator's ``choose.targets`` over it, a
-user strategy is reached by ``preferred_reasoning_type`` and keeps its answer, an ineligible one is
-skipped with a WARNING naming why. Every row is scripted: no network.
-"""
+"""Selection of a reasoning strategy over a registry (roadmap E3.4a)."""
 
 from __future__ import annotations
 
@@ -351,7 +345,8 @@ class TestAUserStrategyIsChosenAndKeepsItsAnswer:
 
     def test_the_builtin_keys_would_lose_the_answer(self) -> None:
         """Mutant row: the nine built-in solution keys miss a registered strategy's answer, so
-        a solve reads the keys of its own eligible strategies (D-033 (5))."""
+        a solve reads the keys of its own eligible strategies (D-033 (5)).
+        """
         _e, _l, (_solution, trace) = self._solve(
             _registry(_document()), {"preferred_reasoning_type": "pirate"}
         )
@@ -378,8 +373,9 @@ class TestAUserStrategyIsChosenAndKeepsItsAnswer:
     def test_a_forged_choice_key_outside_the_closed_list_takes_the_fallback(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """D-054: the list of the call is closed. Even a choice that names a target outside it
-        takes the fallback, and a caller's own ``classified_problem_type`` is written over."""
+        """The list of the call is closed. Even a choice that names a target outside it
+        takes the fallback, and a caller's own ``classified_problem_type`` is written over.
+        """
         chosen = replace(builtin_choices()[0], target_id="user.not_listed")
         monkeypatch.setattr(primitives, "strategy_for", lambda *_: chosen)
         engine = _engine(

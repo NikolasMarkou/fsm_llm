@@ -30,9 +30,10 @@ class TestDefaults:
         assert Defaults.MIN_SOLUTION_LENGTH == 20
 
     def test_solve_steps_budget_is_cumulative(self):
-        """D-013: orchestrator steps, one classifier run and one full strategy run per
+        """Orchestrator steps, one classifier run and one full strategy run per
         attempt. The two budgets are the ``call.max_steps`` of the orchestrator file and
-        ``solve_step_budget`` derives the total (plan baa37f40 D-032)."""
+        ``solve_step_budget`` derives the total.
+        """
         states = load_fsm("orchestrator")["states"]
         strategy = states["execute_reasoning"]["call"]["max_steps"]
         classifier = states["classify"]["call"]["max_steps"]

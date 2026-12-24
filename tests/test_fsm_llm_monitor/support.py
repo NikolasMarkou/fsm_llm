@@ -154,7 +154,8 @@ def server_modules() -> dict[str, str]:
     """The source text of every module of the ``fsm_llm_monitor.server`` package,
     by module name (``__init__`` included). The server is a package since step
     94 of plan d454fd62: a test that reads "the server's source" reads all of it,
-    never the facade alone."""
+    never the facade alone.
+    """
     import inspect
     from pathlib import Path
 

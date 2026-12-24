@@ -13,12 +13,7 @@ import pytest
 
 
 class TestReplayHistoryGuard:
-    """Verify the restore seed handles missing FSM instances.
-
-    History replay moved from ``API._replay_history`` into
-    ``FSMManager.seed_restored_conversation`` (plan-2026-09-22T080837-8b258a25
-    step 3); a missing instance is now a typed ``FSMError`` (never a bare
-    ``KeyError``), which the restore turns into a teardown."""
+    """Verify the restore seed handles missing FSM instances."""
 
     def test_missing_instance_raises_typed_error(self):
         """The seed raises FSMError, not KeyError, for an unknown fsm_id."""

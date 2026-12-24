@@ -1,5 +1,4 @@
-"""``ToolRegistry.subset(names)`` and the wrapper policy of each registry class (plan 32019baf,
-step 14).
+"""``ToolRegistry.subset(names)`` and the wrapper policy of each registry class.
 
 A role narrows the tools of its host's registry to a named list; the narrowed registry must be
 the same KIND of registry (a retrying registry stays retrying, a caching one starts a fresh

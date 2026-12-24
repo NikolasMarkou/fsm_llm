@@ -1,15 +1,4 @@
-"""The tool layer (`fsm_llm.tools`) and its seam with `fsm_llm.agents`.
-
-Step 85 of plan d454fd62 moved `ToolRegistry`, the tool models, the tool errors,
-`require_int_limit` and the helpers around them from `fsm_llm.agents` down into
-the layer package `fsm_llm.tools`. These tests pin what that move promised:
-
-- the agents constants classes extend the tool-layer ones and redefine nothing;
-- `fsm_llm.agents` re-exports the tool-layer objects, and the old module paths no
-  longer define them (no shim);
-- an `except AgentError` still catches a tool error, `AgentError` lives in core;
-- importing the layer loads no subpackage and no module above it.
-"""
+"""The tool layer (`fsm_llm.tools`) and its seam with `fsm_llm.agents`."""
 
 from __future__ import annotations
 

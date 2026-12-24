@@ -135,7 +135,7 @@ ALL_PACKAGES: frozenset[str] = SRC_PACKAGES | frozenset(APP_PACKAGE_DIRS)
 #: Every package directly under `src/fsm_llm/`, derived from disk.
 _ON_DISK_PACKAGES: frozenset[str] = _packages_under(PACKAGE_DIRS["fsm_llm"])
 
-#: The layer packages of the 0.4 layout (plan d454fd62, D-014): they ship with the core,
+#: The layer packages of the 0.4 layout: they ship with the core,
 #: need no extra and have no per-suite test folder. The set is the layer packages that
 #: exist NOW; each split step adds the name of the package it creates (security at step
 #: 67, core at step 69, llm and context at step 72, engine at
@@ -300,7 +300,7 @@ class TestEveryPackageIsWired:
     def test_every_package_ships_a_py_typed_marker(self):
         # Makes the package-data slot meaningful: listing `py.typed` in
         # package-data does nothing if the marker file is absent from the tree.
-        # PEP 561: the top-level marker covers every subpackage (D-010).
+        # PEP 561: the top-level marker covers every subpackage.
         missing = [
             pkg
             for pkg in sorted(SRC_PACKAGES)
@@ -628,10 +628,6 @@ class TestEveryInstallListRequestsEveryDeclaredExtra:
     their packages. `TestPackageBackedExtrasAreInstalled` judges the extras that have a
     subpackage; this class judges every extra, `mcp`, `otel` and `a2a` included. Nothing was
     exempted: the older rule simply never looked at them (they have no package behind them).
-
-    `make install-dev` and `tox` leave `mcp` out as a wiring pin; CI and the pin refresh
-    install it. The old reason (the documented test counts were the no-`mcp` counts) retired
-    with plan 611bbe9d, which removed every documented count.
     """
 
     #: Left out of the local install lists (`make install-dev`, tox), named in CI.
@@ -982,7 +978,8 @@ class TestDeclaredRangesMatchPins:
         `dev` extra installed it: `ensurepip` stopped seeding setuptools in Python 3.12 and
         `pip install -e` only puts it into an isolated build environment, so on every
         CI leg from 3.12 up the test failed with `ModuleNotFoundError`. On 3.11 the
-        virtualenv seed hid it."""
+        virtualenv seed hid it.
+        """
         importer = re.compile(r"^\s*(?:import|from)\s+setuptools\b", re.MULTILINE)
         importers = [
             p.relative_to(_REPO_ROOT).as_posix()
@@ -1398,11 +1395,7 @@ def _dist_info_problems(wheel: pathlib.Path, project: dict | None = None) -> lis
 
 
 class TestTheDistributionIsLlmFsm:
-    """Non-slow facts of the rename (step 113, D-020) that need no build.
-
-    `[project] name` decides the wheel, sdist, `.dist-info` and `.pth` file names;
-    the slow classes below check the built files themselves.
-    """
+    """Non-slow facts of the rename that need no build."""
 
     def test_the_project_name_is_llm_fsm(self):
         assert _pyproject()["project"]["name"] == _DISTRIBUTION
@@ -1856,7 +1849,7 @@ class TestSdistContent:
 
 
 # ══════════════════════════════════════════════════════════════
-# Explicit text encodings (D-011, D-018): Windows and the C locale do not
+# Explicit text encodings: Windows and the C locale do not
 # default to UTF-8, so every text file call names its encoding.
 # ══════════════════════════════════════════════════════════════
 
@@ -2551,8 +2544,8 @@ _PTH_SHAPES = _pth_shapes()
 class TestAuditPthJudgesEveryLineSiteMaySee:
     """The audit splits the content as `site` does on EVERY supported interpreter: the
     newline split of 3.11 and `str.splitlines()` of 3.12.15 and later. Code that hides
-    behind a line break only one of them honours must be flagged (plan d7719b03 step 9.1;
-    the review ran 22 shapes through `site.addsitedir` on 3.11, 3.12, 3.14 and 3.15)."""
+    behind a line break only one of them honours must be flagged (the review ran 22 shapes through `site.addsitedir` on 3.11, 3.12, 3.14 and 3.15).
+    """
 
     def _audit(self, tmp_path, monkeypatch, files: dict[str, bytes]) -> int:
         for name, data in files.items():

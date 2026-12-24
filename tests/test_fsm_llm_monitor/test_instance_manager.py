@@ -255,7 +255,7 @@ class TestFindExamplesDir:
 
 
 class TestAgentConcurrencyHardening:
-    """Snapshot-under-lock + dead-thread resolution (plan Step 4, D-003)."""
+    """Snapshot-under-lock + dead-thread resolution (plan Step 4)."""
 
     def _make_manager(self) -> InstanceManager:
         mgr = InstanceManager(config=MonitorConfig())
@@ -450,8 +450,8 @@ class TestRedaction:
     def test_get_agent_result_has_no_trace_steps_key(self):
         """A finished run's result carries what the drawer reads (answer, success,
         tools_used, final_context) and no ``trace_steps``: the trace has no
-        steps, so the key was an always-empty list nothing read (plan 9283c1fd
-        step 5)."""
+        steps, so the key was an always-empty list nothing read.
+        """
         mgr = _manager()
         agent = ManagedAgent("a1")
         agent.result = RunResult(
@@ -693,7 +693,8 @@ class TestInstanceManagerPackageLayout:
 
 class TestInstanceManagerEdgesOfTheSplit:
     """Edges of ``InstanceManager`` that no test pinned before the split and
-    that the mutation proof of step 93 reached (D-001)."""
+    that the mutation proof of step 93 reached.
+    """
 
     def test_a_lexical_dot_dot_in_a_preset_id_is_refused_even_inside_the_tree(self):
         # ``sub/../x`` resolves INSIDE the examples directory: only the lexical
@@ -781,7 +782,8 @@ def _chat_api(llm_text: str = "What is your name?"):
 
 class TestARefusedFsmLaunchClosesItsApi:
     """D-005 of plan 1f0925d2 keeps ``_register_instance`` as it is: the launch closes
-    the API it built when the registration is refused."""
+    the API it built when the registration is refused.
+    """
 
     def test_the_api_is_closed_once_and_the_refusal_is_unchanged(self, monkeypatch):
         from fsm_llm import API

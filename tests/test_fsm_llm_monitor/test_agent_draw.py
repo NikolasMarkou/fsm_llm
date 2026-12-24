@@ -1,11 +1,4 @@
-"""Plan 659c07c3 step 5: the monitor draws an agent by executable id (roadmap E2.4).
-
-``GET /api/agent/visualize?agent_type=<id>`` answers ``_fsm_viz_or_400`` of the preview FSM of a LISTED
-registry row (anchor 07ad3f8c D-018: one graph builder); the hand-drawn agents half of ``flows.json`` is
-gone and its workflows half stays. G1: every drawable id draws the graph of the parent golden
-(``tests/fixtures/agent_preview_golden.json``, written from the parent archive). Hostile ids are 404 with a
-fixed text (never echoed, never a 422 that echoes its input). Doubles only: no model, no network.
-"""
+"""Plan 659c07c3 step 5: the monitor draws an agent by executable id."""
 
 from __future__ import annotations
 

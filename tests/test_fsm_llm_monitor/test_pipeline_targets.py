@@ -1,16 +1,4 @@
-"""Plan 6790f902 step 1 (D-001, D-002, D-003): operator tools, tool presets, the per-run targets.
-
-``fsm-llm-monitor --tools DIR`` loads the operator's tools once. A Steps pipeline is an ordinary FSM
-of ``call`` states (``call_chain``); a step with tools targets a code-written preset
-``<pipeline>-<step>`` (``extends`` ``react`` or ``orchestrator``, ``requires.tools``), which is no
-frame in the shared registry. ``pipeline_targets`` builds, for one run, a NEW registry of configured
-agents over the operator tools. The model-origin rows (class ``TestModelOriginRows``) say that no
-other path reaches them: ``POST /api/library``, ``workflow_targets`` and the generic launch.
-
-Interface contract of the doubles: ``ScriptedModel`` (``tests.pattern_runs``) answers every field of
-a react or orchestrator run by name and counter, so a run needs no network; a tool file writes one
-line to ``<name>.calls`` beside itself each time its body runs, so a count is a number of lines.
-"""
+"""Plan 6790f902 step 1: operator tools, tool presets, the per-run targets."""
 
 from __future__ import annotations
 
@@ -193,8 +181,9 @@ def _save_preset(lib: Path, doc: dict[str, Any], tools) -> None:
 
 
 class TestModelOriginRows:
-    """D-003: no path other than a Run reaches an operator tool. Each row builds the preset with
-    ``tool_preset`` or attaches tools with ``attach_tools``, so it is red on the parent."""
+    """No path other than a Run reaches an operator tool. Each row builds the preset with
+    ``tool_preset`` or attaches tools with ``attach_tools``, so it is red on the parent.
+    """
 
     def test_post_library_refuses_the_preset_whatever_the_manager_holds(
         self, tmp_path, tools
@@ -218,7 +207,7 @@ class TestModelOriginRows:
     ):
         # Before plan 6790f902 step 5 this launched and the first step ended
         # `failed/unknown_target` with an empty reply, because the preset is no frame in the
-        # shared registry. The cause is the same; the launch now refuses it, by name (D-005).
+        # shared registry. The cause is the same; the launch now refuses it, by name.
         lib = tmp_path / "lib"
         _save_preset(lib, _preset("research", "react"), tools)
         (lib / "fsms").mkdir()

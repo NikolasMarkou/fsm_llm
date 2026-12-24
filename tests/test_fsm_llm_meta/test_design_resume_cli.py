@@ -1,17 +1,4 @@
-"""Tests for ``/save-session``, ``/sessions``, ``/resume`` and ``--resume NAME`` of the design chat (plan 030aea07, step 22).
-
-The command line over a scripted model and piped stdin, as ``test_design_cli.py`` does it. Two processes
-are two ``design_cli.main`` calls over the same library directory. The rows hold:
-
-(a) usage errors (exit 2): ``--resume`` needs a library and a name, does not combine with ``--edit`` or
-    ``--type``;
-(b) a kept session reopened by a SECOND process: versions, the undo position, the names, ``/redo``,
-    ``/save`` over the artifact the first process loaded, an edit that numbers on;
-(c) a missing, corrupt or foreign session is one error line and exit 1, before any prompt or model call;
-(d) the commands in the chat: ``/save-session`` with and without a name, ``/sessions``, ``/resume``,
-    ``--overwrite``, the usage lines, a chat with no library;
-(e) nothing is written to the design folder unless the user asks (D-034) and ``--help`` names the flag.
-"""
+"""Tests for ``/save-session``, ``/sessions``, ``/resume`` and ``--resume NAME`` of the design chat."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The runs view of the monitor (plan b437dce8 step 31, epic item 7.1).
+"""The runs view of the monitor (epic item 7.1).
 
 ``GET /api/runs`` reads an event log that real ``Runner`` runs wrote (scripted doubles, no model):
 a run that waits for a notice, a run that ended, a run that spawned another and chats. The view is

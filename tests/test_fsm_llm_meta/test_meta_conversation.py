@@ -230,7 +230,7 @@ class TestAgentBaseFromTheBuildSchema:
 
 
 # ---------------------------------------------------------------------------
-# A switch word changes nothing (plan 156336e1 step 7, D-017)
+# A switch word changes nothing
 # ---------------------------------------------------------------------------
 
 
@@ -463,7 +463,7 @@ class TestInternalStateForTheMonitor:
 
 
 # ---------------------------------------------------------------------------
-# The build prompt closes every collect reply (D-024, D-025 of plan 944e2692)
+# The build prompt closes every collect reply (D-025 of plan 944e2692)
 # ---------------------------------------------------------------------------
 
 _SENTENCE = "Say 'build it' when you're ready."
@@ -473,7 +473,8 @@ _NO_PROMPT = "A support bot with three states. Should it escalate to a human?"
 class TestCollectReplyEndsWithTheBuildPrompt:
     """Step 13 live probe (qwen3.5:4b): 6 of 18 collect replies ended with the
     build prompt even with the sentence last in the instructions; the old
-    driver's canned collect text always did. The driver now appends it."""
+    driver's canned collect text always did. The driver now appends it.
+    """
 
     def test_build_failed_and_done_replies_are_untouched(self):
         llm = ScriptedMetaLLM(
@@ -759,7 +760,7 @@ class TestNegationGovernsOnlyItsBuildPhrase:
 
 
 # ---------------------------------------------------------------------------
-# The repair loop in a session (plan 276ef57a, step 3, D-016)
+# The repair loop in a session
 # ---------------------------------------------------------------------------
 
 from .test_meta_fsm import _bad, _clean

@@ -1,28 +1,8 @@
-"""A stopped run is not an answer (plan f2de25c6 step 9.2, D-051, concerns 2, 4, 5 and 6 of the review).
+"""A stopped run is not an answer (concerns 2, 4, 5 and 6 of the review).
 
-At the ``Agent`` boundary a stop is a VALUE (D-004): ``aborted/cancelled``, ``aborted/budget_spent`` (a spent
+At the ``Agent`` boundary a stop is a VALUE: ``aborted/cancelled``, ``aborted/budget_spent`` (a spent
 clock, step ledger or ceiling) and ``failed/provider_error``. On the parent a stop RAISED, so the code that reads a
 run's result after it never ran on a stop. Four consumers of the value took it for an answer:
-
-- ``agents.verify_retry`` (``verified_react``) ran the host verifier on it, retried with a fresh clock and
-  rewrote it to ``failed/verification_failed``; the verify step is a state of the graph now (``test_verify_steps.py``),
-  so a stop ends the run before it and the rows below hold that a stop is neither judged nor rewritten;
-- ``agents.memory_remember`` (``auto_memory``) stored nothing when the run stopped (it stored the raw task only
-  when the run raised); it is now a ``call`` state of the graph (``TestMemoryStoresNothingWhenARunStopsBeforeItConcludes``);
-- ``adapt_subtasks`` (through ``run_guards.ending_error_of``) read a ``max_iterations`` FORCED
-  stop, which ships an answer and maps to the same ``aborted/budget_spent``, as a spent budget and stopped;
-- ``orchestrator`` kept delegating after a worker stopped.
-
-The tell between a forced stop and a spent budget is ``detail``: a spent budget names ``budget`` (the engine's
-stop); a forced stop has the ``stop_reason`` ``max_iterations`` and no ``budget``.
-
-Plan 9ee64bbc step 5 (D-013, D-020) added a fourth kind of engine stop: a SUSPENSION. A run whose body stands still
-(it waits for a user message no run will send) is stopped by the run loop's dwell rule and returned as
-``aborted/needs_user_input`` with ``detail["suspended"]`` (where it spent its whole budget). It is a stop (no
-verdict, no retry, no rewrite, the raw task remembered), and ``ending_error_of`` gives ``None``: it
-ends only its own sub-run, so an orchestrator round and ``adapt`` go on as for a failed sub-run. The rows
-of the two parents run a REAL stalled FSM-body executable (``_stalled_run``), so they fail on a tree that still
-spends the budget.
 """
 
 from __future__ import annotations

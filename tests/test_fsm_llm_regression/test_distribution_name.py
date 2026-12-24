@@ -1,17 +1,8 @@
-"""The distribution is published as `llm-fsm` (step 113 of plan d454fd62, D-020, roadmap row 0.1).
+"""The distribution is published as `llm-fsm` (step 113 of plan d454fd62).
 
 `fsm-llm` on PyPI is another project, so only the DISTRIBUTION name moves. The import package
 `fsm_llm`, the console scripts `fsm-llm*`, the GitHub URLs and the OKF product string
 `fsm-llm/<version>` (a protocol identifier written into bundles) stay as they were.
-
-The scripts `fsm-llm-design`, `fsm-llm-monitor`, `fsm-llm-okf` and `fsm-llm-skills` are
-declared by the distributions under `packages/` that ship their modules; every
-`pyproject.toml` is read.
-
-`tests/test_packaging.py` holds the build-level facts (wheel, sdist and `.dist-info` names, the
-`all` extra extraction, the ban of the other project's install hint). This file holds the
-rest: the name in `pyproject.toml`, what did NOT change, and the install hints that
-said "From a clone" and now name the PyPI distribution with the extra the module needs.
 """
 
 from __future__ import annotations

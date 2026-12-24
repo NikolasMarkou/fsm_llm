@@ -1,27 +1,5 @@
 """The entry-point sweep: no path names a model the caller did not set (census D11).
 
-There is no built-in model anywhere (plan d454fd62 D-005 for the core; plan
-ace7a8c8 D-048, roadmap 0.15, for ``fsm-llm-eval`` and the monitor too):
-``llm.resolve_model`` is the one resolver and raises ``ModelNotConfiguredError``
-when nothing names a model. The documented rule is "an injected
-``llm_interface`` needs no model". The root autouse fixture of
-``tests/conftest.py`` sets ``LLM_MODEL`` for every test, which hid two
-regressions once (the preset and agent-config paths and the eval runners, review gate 1
-concerns 1 and 2). Every case below deletes ``LLM_MODEL`` itself and then
-builds, runs or launches a public entry point:
-
-- ``TestNoModelNeeded``: with an injected double (or no LLM) the call works;
-- ``TestModelStillRequired``: with nothing injected and nothing set the call
-  raises ``ModelNotConfiguredError``, the one message that says how to set one
-  (the library entries, the eval runners without a factory, the monitor
-  launches);
-- ``TestEveryCliWithoutAModel``: ``fsm-llm``, reasoning, meta, ``fsm-llm-run``, ``fsm-llm-eval``
-  ``run`` and ``examples`` exit 1 with that one stderr line, never a traceback;
-- ``TestMonitorRoutes``: the launch routes answer HTTP 400 with the message;
-  the dashboard itself starts without a model (``test_env_file_flag.py``);
-- ``TestPrecedence`` and ``TestNoPathNamesAModelTheCallerDidNotSet``: the
-  argument beats the environment, and no source module names a default.
-
 A new public constructor, runner or launch route that takes ``llm_interface``
 or a model gets one row here. Fix a failing row in ``src/``, never here.
 """

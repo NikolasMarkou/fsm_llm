@@ -1,19 +1,4 @@
-"""Tests for the durable design session routes of the monitor (plan 030aea07, step 22).
-
-``GET /api/builder/sessions`` lists the design sessions kept in the attached library, ``POST
-/api/builder/start`` with ``resume_name`` reopens one (the lookup runs BEFORE the one slot, D-038) and
-the command ``save_session`` keeps the session of a page. The model is a scripted double: no network.
-The rows hold:
-
-(a) the list: empty, with a library and without, newest first, files the format refuses are not listed,
-    the key gates it, it makes no model call;
-(b) ``save_session``: with a name, with the loaded name, with none, a name another chat made, bad
-    arguments, a hostile name, a failed write (a line, never a 500), the same slot as every command;
-(c) resume: the whole design comes back after a restart of the monitor, undo and redo work and move the
-    stored cursor, a send after it is one change, no model call;
-(d) every refusal of a resume is a status and a plain detail and makes NO session and holds no slot;
-(e) a monitor restart in the middle of an edit keeps what the last accepted version wrote.
-"""
+"""Tests for the durable design session routes of the monitor."""
 
 from __future__ import annotations
 

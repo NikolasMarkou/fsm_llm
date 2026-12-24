@@ -1,32 +1,10 @@
-"""Live check of the FSM build path against a real local model (plan 276ef57a, step 9).
-
-Three fixed tasks (pizza order, support ticket, doctor appointment) are built by
-`fsm-llm-meta` (path ``cli``) or through the builder routes of a real `fsm-llm-monitor`
-subprocess (path ``monitor``), saved to a library, listed, run with fixed scripted user
-turns and judged on what the conversation did. A third path, ``baseline``, builds the same
-tasks with a `git archive` of an older commit (``--baseline-src``) and runs the same bot, so a
-check that the old hollow build also passes shows up as a number, not a hope.
-
-Skipped by default (`real_llm`, and no network call at all unless
-``FSM_LLM_LIVE_BUILD_MODEL`` names a model). Also a script::
-
-    python tests/test_fsm_llm_meta/test_live_build.py --runs 3 --model ollama_chat/frob/ternary-bonsai-2.5 \
-        --repair-rounds 0,2 --paths cli --out DIR
-    python tests/test_fsm_llm_meta/test_live_build.py --summarize DIR/results.jsonl
+"""Live check of the FSM build path against a real local model.
 
 A run PASSES when the build is valid, saved, listed, run (or launched), turn 1 ("Hi", no
 information) leaves the state (monitor, baseline) and the data unchanged, every information
 turn puts its supplied text (or the obvious value) into some context VALUE (key names vary),
 and the conversation reaches a terminal state. A call that times out (a model still loading)
 makes the run UNVERIFIED, never a failure. Runs are strictly sequential: one ollama server.
-
-Step 14 of iteration 2 adds the path ``exec`` for the workflow and agent tasks (``EXEC_TASKS``):
-the document is built in-process by `MetaBuilderAgent` over a registry that holds the built-ins and a
-small operator pack of three one-state ``fsm`` envelopes, saved with ``save_executable``, loaded back
-through ``load_directory_registry`` and run ONCE per distinct document through the Python call
-``registry.get(id).run(inputs, context=RunContext(llm_interface, registry))``. A run that ends
-``failed`` (for example ``no_result``) still counts as run: the status is a column, not a gate. A
-build over ``GUARD_SECONDS`` is UNVERIFIED and retried once (another job may share the server).
 
 Limit of the ``cli`` path: `fsm-llm` prints the data only when the session ends, so the first
 turn is judged by a separate session of just "Hi" (data must stay empty; the state is not
@@ -267,7 +245,8 @@ STEP19_ARMS = ("exec-cli", "exec-monitor", "synth-monitor")
 
 def pack_documents() -> dict[str, dict[str, Any]]:
     """The operator pack of the ``exec`` path: three one-state ``fsm`` envelopes with one input
-    (``text``), the targets a workflow of text steps can run (the step 13 live check used them)."""
+    (``text``), the targets a workflow of text steps can run (the step 13 live check used them).
+    """
 
     def doc(doc_id: str, description: str, instruction: str) -> dict[str, Any]:
         return {
@@ -449,7 +428,8 @@ def cli_extra_turns(stdout: str, turns_sent: int) -> int | None:
 def _passes_with_confirmation(r: dict[str, Any]) -> bool:
     """Whether a conversation row ends by the one confirming turn of the script: the whole script of
     step 19 is the information turns plus one confirmation (a build that asks the user to confirm is
-    not wrong for needing it), and ``full pass`` stays the iteration 1 rule (ended inside the script)."""
+    not wrong for needing it), and ``full pass`` stays the iteration 1 rule (ended inside the script).
+    """
     return bool(
         r.get("valid")
         and r.get("saved")
@@ -1512,7 +1492,8 @@ def _exec_monitor_session(
 
 def synth_host(task: Task) -> dict[str, Any]:
     """The host FSM of the monitor arm: greet, one silent ``synthesize`` state with the task's goal,
-    wrap up on ``ok`` and apologise on ``failed`` or ``aborted`` (the step 16.3 host)."""
+    wrap up on ``ok`` and apologise on ``failed`` or ``aborted`` (the step 16.3 host).
+    """
 
     def state(
         sid: str, text: str, edges: list[dict[str, Any]], **extra: Any
@@ -1674,7 +1655,8 @@ def _synth_monitor_session(
 
 def summarize_arms(rows: list[dict[str, Any]]) -> str:
     """A markdown table of the step 19 arms: one row per (model, path, kind), raw counts, distinct
-    documents next to the repeats of a document (the server is near-deterministic)."""
+    documents next to the repeats of a document (the server is near-deterministic).
+    """
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for r in rows:
         if r["path"] in STEP19_ARMS:
@@ -2022,7 +2004,8 @@ class TestExecHarness:
 
 class TestStep19Arms:
     """The step 19 arms (workflow and agent through the CLI and the monitor, synthesis): the pure
-    parts, with no model and no server."""
+    parts, with no model and no server.
+    """
 
     def test_a_build_over_the_guard_becomes_unverified_and_keeps_its_old_status(self):
         rec = {"status": "pass", "build_secs": GUARD_SECONDS + 0.1}

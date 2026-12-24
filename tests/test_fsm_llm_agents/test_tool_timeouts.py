@@ -1,8 +1,4 @@
-"""Tool timeouts end as an unknown outcome: bound, status mapping, parallel batches, PlanExecute, REWOO, native_fc.
-
-A timed-out call may have run its side effect, so every executor reports ``unknown``, never ``failed``,
-and PlanExecute never re-runs such a step (plan 944e2692 review fixes D-032, D-041 to D-044).
-"""
+"""Tool timeouts end as an unknown outcome: bound, status mapping, parallel batches, PlanExecute, REWOO, native_fc."""
 
 from __future__ import annotations
 
@@ -237,8 +233,9 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
 
     def test_end_to_end_a_timed_out_step_runs_once(self, release):
         """Step 1 succeeds, step 2 times out, step 3 never runs. Review round
-        3 (pass 13 W1, D-047): the cut-short plan reported ``success=True``
-        on step 1's evidence at f85e07a; it is ``no_result`` now."""
+        3 (pass 13 W1): the cut-short plan reported ``success=True``
+        on step 1's evidence at f85e07a; it is ``no_result`` now.
+        """
         ran: list[str] = []
         registry = ToolRegistry()
 

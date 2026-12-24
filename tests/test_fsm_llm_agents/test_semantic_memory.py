@@ -105,7 +105,8 @@ def provider(monkeypatch) -> _EmbeddingProvider:
 class TestConstructorAdoptsRecordedModel:
     """Plan 0068b055 D-018 (pass-2 concern 3): ``embedding_model`` defaults to
     ``None``; a persisted store reopened through its constructor keeps the model
-    its file recorded, like ``load`` and ``from_dict``. An explicit model wins."""
+    its file recorded, like ``load`` and ``from_dict``. An explicit model wins.
+    """
 
     def test_default_is_none(self):
         import inspect

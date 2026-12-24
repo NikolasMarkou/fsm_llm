@@ -1,8 +1,4 @@
-"""The workflow and agent profiles of the meta-builder (``assemble_workflow``, ``assemble_agent``).
-
-A workflow and an agent preset have no builder class (plan 156336e1 step 7, D-017): the typed
-reply is assembled into one ``Draft`` record, the same record the FSM assembly returns.
-"""
+"""The workflow and agent profiles of the meta-builder (``assemble_workflow``, ``assemble_agent``)."""
 
 from __future__ import annotations
 

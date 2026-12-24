@@ -1,10 +1,4 @@
-"""The strategy choice is a core classification with closed intents (plan baa37f40 step 5b).
-
-Decision D-019 (owner order D-017, roadmap E3.4 slice b): ``recommend_strategy`` of the
-classifier envelope declares one ``classification_extractions`` entry whose intents are the nine
-strategies, so the choice is ONE structured ``complete`` call with a closed ``enum`` in place of a
-free-text per-field call. Everything here is scripted: no network, no clock.
-"""
+"""The strategy choice is a core classification with closed intents (plan baa37f40 step 5b)."""
 
 from __future__ import annotations
 
@@ -142,7 +136,7 @@ class TestOneClassificationRequest:
         system = request.messages[0]["content"]
         assert _PROBLEM in system
         assert request.messages[-1]["content"] is None
-        # the classified strategy is the target id the call state reads (D-031)
+        # the classified strategy is the target id the call state reads
         assert trace_info["final_context"][ContextKeys.CLASSIFIED_PROBLEM_TYPE] == (
             "reasoning.deductive"
         )
@@ -177,7 +171,7 @@ class TestOneClassificationRequest:
         )
 
         # the classifier still runs: the preferred type beats its answer in
-        # `_strategy_for` (D-031), the call count is the one of today
+        # `_strategy_for`, the call count is the one of today
         assert [r.call_type for r in llm.completions] == ["classification"]
 
 
@@ -205,7 +199,8 @@ class TestEveryUnusableChoiceEndsOnAnalytical:
         core logs any failure there as non-fatal (D-012 of plan 80b0bd4d keeps only a
         handler failure fatal): a bug in a host's ``complete`` ends on analytical with
         two WARNINGs, as a bug in its ``extract_field`` did before the intents. The
-        explorer's map said the handler would be critical; the code path says not."""
+        explorer's map said the handler would be critical; the code path says not.
+        """
 
         class _Broken(_ScriptedLLM):
             def complete(self, request: Any) -> Any:

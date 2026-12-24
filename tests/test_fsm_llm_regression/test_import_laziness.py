@@ -1,30 +1,9 @@
 """`import fsm_llm` loads a pinned set of packages and no more.
 
-Plan d454fd62, step 96; merged into one child process by plan ace7a8c8, step 3 (D-037). The
-package is lazy on purpose: `fsm_llm/__init__.py` never imports a subpackage (they import
-`from fsm_llm import API`, and a core import stays small), and the layer
-packages above the core (`tools`, `policy`, `simulation`) and the shared kernel modules that
-only they use (`text`, `frontmatter`, `cli_support`) load when a caller imports them by name.
-The public API needs the core layers, so those load. The distributions under `packages/`
-(import names `fsm_llm_*`) sit on top of the kernel wheel: neither `import fsm_llm` nor
-the import of a subpackage or of `fsm_llm.simulation` loads one (the dashboard is one of
-them, so this is also what keeps fastapi out of a core install).
-
-The allowed set is measured, not argued: `EAGER` is what `import fsm_llm` loads in a fresh
-`python -I` process (first-level names below `fsm_llm`). The test pins it exactly, so a new
-eager import, in either direction, is a visible diff of this file. That exact pin is also what
-catches a planted eager import of a subpackage, a layer package or a kernel module (an earlier
-form of this file proved it with a scratch copy of the tree per mutation; one child now serves
-every row).
-
 `MUST_NOT_LOAD_AT_IMPORT` names deeper modules that must stay out of `sys.modules` after
 `import fsm_llm`: a module that a package would otherwise pull in by a re-export or a top-level
 import (the envelope and its loader, the run context, the executable registry). A row is added
 in the step that creates the module.
-
-The probe is one child process (`python -I`, model-server variables on a closed port, nothing
-inherited): a session that already holds a module cannot hide a leak, and no model or network
-is touched.
 """
 
 from __future__ import annotations
@@ -58,7 +37,7 @@ EAGER = frozenset(
         "llm",
         "logging",
         "memory",
-        # plan 21e6f00d step 7: `engine` imports `runtime` at module top (D-007: the opt-in
+        # plan 21e6f00d step 7: `engine` imports `runtime` at module top (the opt-in
         # `API(event_log=)` and the turn boundary of `FSMManager` need it, and a function-local
         # import would hide a real dependency from this pin). Cost, measured in step 7: about
         # 5 ms and 9 small modules on top of `import fsm_llm` (standard library, `core`, `llm`).
@@ -348,15 +327,7 @@ def synthesis_modules() -> list[str]:
 
 
 class TestImportSynthesisLoadsNoAgents:
-    """`import fsm_llm.synthesis` loads no `fsm_llm.agents` module (plan c720601d, P7.4a).
-
-    The two edges that loaded the agents package were `synthesis.library` and the
-    synthesizer of the time importing `EmbedTextsFn` and `cosine_similarity` from
-    `agents.semantic_tools`; both names live in `fsm_llm.llm` now, so the pattern runtimes
-    (`agents`, and `reasoning` behind `agents.reasoning_react`) stay out of a synthesis import.
-    Precondition: this pins the module set of one fresh `python -I` process; a host that imports
-    `fsm_llm.agents` itself, or passes an `agents` object in, loads it of course.
-    """
+    """`import fsm_llm.synthesis` loads no `fsm_llm.agents` module (P7.4a)."""
 
     def test_no_agents_module_loads(self, synthesis_modules: list[str]) -> None:
         leaked = [
@@ -376,7 +347,7 @@ class TestImportSynthesisLoadsNoAgents:
 
 
 class TestImportSimulationLoadsCoreAndKernelOnly:
-    """`import fsm_llm.simulation` loads no consumer package (plan c720601d, step 2, R1)."""
+    """`import fsm_llm.simulation` loads no consumer package (R1)."""
 
     def test_no_consumer_package_loads(self) -> None:
         names = first_level(loaded_by_import_of("fsm_llm.simulation"))

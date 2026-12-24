@@ -1,14 +1,4 @@
-"""Tests for the server contract the page of the review round, part B, relies on (plan 030aea07, step 24).
-
-The page fixes of part B are proved by node probes (`static_probes/builder_review_b.mjs`); two of them rest
-on what the server does, and these rows hold that:
-
-(a) W-1: a client that stops waiting for a command (the page's Cancel) leaves the design session on the
-    server, with its versions; the slot stays busy until the worker ends, so a command sent meanwhile is
-    a 409, and the same session answers again afterwards;
-(b) N-6: the page frees the design session it leaves with a DELETE, and that route is under the API key,
-    with or without `force`, and a deleted session is gone for every route.
-"""
+"""Tests for the server contract the page of the review round, part B, relies on."""
 
 from __future__ import annotations
 

@@ -1,20 +1,4 @@
-"""Tests for ``DesignSession.suggestions`` and ``fix`` (plan 030aea07, step 11).
-
-``suggestions`` numbers what the checker found; ``fix N`` and ``fix all`` turn a choice of them into
-ONE change text composed by code and send it through the same edit path as free text, then say what
-was attempted and re-state the check result after it. The model is a scripted double (no network).
-The rows hold the feature from these sides:
-
-(a) suggestions: numbered text and data, nothing to suggest, no draft, zero model calls;
-(b) the change text the model sees is exactly ``suggest.change_for(...)`` (one number, several, all);
-(c) the reply: what was attempted, the outcome as a free-text change reports it, then
-    ``Checks after the fix: N errors, M warnings.`` and what is still open, whatever the outcome;
-(d) refusals with no model call: no draft, nothing or both chosen, an unknown number, nothing to fix,
-    a read-only draft;
-(e) a workflow or agent fix goes through the op lane, the version has source ``fix``;
-(f) an invalid first build keeps its agent path: free text after it is not a fix;
-(g) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
-"""
+"""Tests for ``DesignSession.suggestions`` and ``fix``."""
 
 from __future__ import annotations
 

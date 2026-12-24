@@ -1,10 +1,4 @@
-"""A built workflow step reads every source the model lists, joined into its one input (plan 276ef57a, step 25, D-071).
-
-Before: a step read ONE earlier answer, so a draft step saw a one-word urgency and no complaint (27b), a
-verdict saw one view (9b), and a complaint workflow answered "Friday". Now ``reads`` is a list; one
-source is read as it stands, two or more are joined into ONE text of labelled parts that code writes.
-Rows run the real compiler, the real check and a real run through the registry.
-"""
+"""A built workflow step reads every source the model lists, joined into its one input."""
 
 from __future__ import annotations
 

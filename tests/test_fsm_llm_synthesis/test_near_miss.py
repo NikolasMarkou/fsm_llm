@@ -1,6 +1,4 @@
-"""
-Tests for the library near miss in the compile prompt (plan 51fde95b D-027,
-part 5a): a stored procedure that only the key names refuse is shown to the
+"""Tests for the library near miss in the compile prompt (part 5a): a stored procedure that only the key names refuse is shown to the
 strong model as one fenced, labelled block of untrusted data. No remapping, no
 reuse: the compile that follows goes through every gate.
 """

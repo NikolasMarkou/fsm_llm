@@ -1,8 +1,4 @@
-"""``MetaBuilderAgent.get_draft`` (plan 030aea07, step 4, D-005) and the ``--strict`` report rule.
-
-``get_draft`` reads the finished build back as a frozen copy (the seam the design session reads).
-Driven through ``ScriptedMetaLLM``: no model, no network.
-"""
+"""``MetaBuilderAgent.get_draft`` and the ``--strict`` report rule."""
 
 from __future__ import annotations
 

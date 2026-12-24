@@ -39,7 +39,7 @@ class TestToolRegistry:
     """Tests for ToolRegistry."""
 
     def test_register_duplicate_name_raises_unless_replace(self):
-        """D-049: a taken name is refused; ``replace=True`` is the explicit act."""
+        """A taken name is refused; ``replace=True`` is the explicit act."""
         registry = ToolRegistry()
         first = ToolDefinition(name="add", description="first", execute_fn=_add)
         second = ToolDefinition(name="add", description="second", execute_fn=_add)
@@ -118,7 +118,8 @@ class TestRegisterAgent:
 
     def test_a_result_with_no_answer_is_an_empty_tool_result(self):
         """Plan f2de25c6 step 5.2 (R5): ``RunResult.answer`` may be ``None``. Red on the parent: the tool
-        returned ``str(getattr(result, "answer", result))``, the four letters ``None``, to the model."""
+        returned ``str(getattr(result, "answer", result))``, the four letters ``None``, to the model.
+        """
         registry = ToolRegistry()
         registry.register_agent(
             self._agent_returning(answer=None), name="helper", description="d"
@@ -425,8 +426,9 @@ def _patch_embedding(monkeypatch, provider: _EmbeddingProvider) -> None:
 
 
 class TestSemanticToolRegistryEmbedding:
-    """Plan 944e2692 step 8 (D-005): the registry embeds through core's
-    ``LiteLLMEmbedder`` or an injected ``embed_fn``; a rebuild is one batch."""
+    """Plan 944e2692 step 8: the registry embeds through core's
+    ``LiteLLMEmbedder`` or an injected ``embed_fn``; a rebuild is one batch.
+    """
 
     def test_rebuild_of_an_empty_registry_calls_no_backend(self, monkeypatch):
         from fsm_llm.agents.semantic_tools import SemanticToolRegistry
@@ -523,7 +525,8 @@ class TestToolArgumentBinding:
     """TOOL-01/02/03 (plan-2026-09-29T103145-06a5ec0a step 7): arguments are
     bound against the signature before the call, a tool runs at most once per
     ``execute``, and a fallback never feeds a named optional to a missing
-    required parameter."""
+    required parameter.
+    """
 
     @staticmethod
     def _query_limit_registry(got: list, schema: bool = True) -> ToolRegistry:

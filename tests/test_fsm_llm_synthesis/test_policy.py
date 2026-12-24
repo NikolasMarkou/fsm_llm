@@ -282,7 +282,7 @@ class TestModelSettings:
         assert [(f.gate, f.code) for f in report.findings] == [("G5", "model-setting")]
 
 
-# --- Roles per phase (plan 32019baf, step 5): a model never writes one ---------
+# --- Roles per phase: a model never writes one ---------
 
 
 def _with_role_table(**fields: Any) -> dict[str, Any]:
@@ -468,7 +468,7 @@ _REFUSED_FIELDS: dict[
         "is a parallel state",
         _set_ask("parallel", {"map": {"over": "xs", "target": "t"}, "on_failure": "x"}),
     ),
-    # plan 9ee64bbc step 8 (D-027): G5 reads a wait state as one that names a target (the hook
+    # plan 9ee64bbc step 8: G5 reads a wait state as one that names a target (the hook
     # answers one unreadable entry whatever the shape); V7 refuses the form outright
     ("State", "wait"): (
         "call-state",
@@ -558,7 +558,7 @@ _REFUSED_INSIDE: dict[
         "is a parallel state",
         lambda f: _set_ask("parallel", {"branches": [{"target": "t", f: "x"}]}),
     ),
-    # an inline graph lives inside a branch, so it is refused with it (plan b437dce8 step 13)
+    # an inline graph lives inside a branch, so it is refused with it
     "InlineGraph": (
         "call-state",
         "is a parallel state",
@@ -569,7 +569,7 @@ _REFUSED_INSIDE: dict[
         "is a wait state",
         lambda f: _set_ask("wait", {f: "x"}),
     ),
-    # a spawn inbox entry lives inside a call state, so it is refused with it (plan b437dce8 step 11)
+    # a spawn inbox entry lives inside a call state, so it is refused with it
     "SpawnInboxEntry": (
         "call-state",
         None,
@@ -580,7 +580,7 @@ _REFUSED_INSIDE: dict[
         None,
         lambda f: _set_ask("call", {"choose": {"targets": ["t"], f: "x"}}),
     ),
-    # a call that evaluates a graph value (plan b437dce8 step 21): G5 reads it as a state that
+    # a call that evaluates a graph value: G5 reads it as a state that
     # names a target, V7 refuses the key by presence
     "CallEval": (
         "call-state",
@@ -624,7 +624,8 @@ def _as_executable(fsm: dict[str, Any]) -> dict[str, Any]:
 
 class TestEveryModelOriginFieldIsClassified:
     """The field walk of plan 32019baf step 5: every field of every model a compile can write
-    is listed as allowed or refused, and the refused ones really are."""
+    is listed as allowed or refused, and the refused ones really are.
+    """
 
     def test_every_field_is_classified(self):
         reachable = {
@@ -647,10 +648,11 @@ class TestEveryModelOriginFieldIsClassified:
             assert name not in _ALLOWED_FIELDS
 
     def test_a_call_that_hands_over_history_is_refused_by_g5_and_v7(self):
-        """``call.preserve_history`` (plan b437dce8 step 9) hands the caller's exchanges to the
+        """``call.preserve_history`` hands the caller's exchanges to the
         callee: a model never sets it, even beside a target it may call. G5 refuses the call state
         and V7 refuses the key by presence on an allow-listed target. Kills: a V7 that judges the
-        target alone and lets the history through."""
+        target alone and lets the history through.
+        """
         d = _good()
         _set_ask(
             "call",
@@ -706,7 +708,8 @@ class TestNestedSynthesizeNames:
 
 class TestACompileMayCallAnExecutableThePolicyLists:
     """The review of 2026-12-18 reopened D-003 of plan 8525c797: ``allowed_executables`` admits a
-    ``call`` state, with the rule V7 applies to an envelope. Nothing else a call can carry."""
+    ``call`` state, with the rule V7 applies to an envelope. Nothing else a call can carry.
+    """
 
     def _doc(self, call: dict[str, Any]) -> dict[str, Any]:
         d = _good()

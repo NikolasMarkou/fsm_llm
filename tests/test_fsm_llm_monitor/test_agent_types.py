@@ -201,7 +201,8 @@ class TestAUserDirectory:
         self, tmp_path, capsys
     ):
         """Review of plan 659c07c3 (probe1, probe3): a user file ``React`` was listed, drawn from
-        the file and launched as the built-in ``react``; the loader now refuses it."""
+        the file and launched as the built-in ``react``; the loader now refuses it.
+        """
         _write(tmp_path, "React.json", _doc("React", "react"))
         mgr = _manager()
         mgr.attach_executables(_user_registry(tmp_path))

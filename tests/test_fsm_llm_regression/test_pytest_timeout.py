@@ -1,4 +1,4 @@
-"""The hard per-test timeout is on and cannot vanish silently (plan ace7a8c8, D-060).
+"""The hard per-test timeout is on and cannot vanish silently.
 
 `faulthandler_timeout` only dumps stacks. Two CI legs hung to the job limit (45 minutes on
 Windows 3.15, 15 minutes then exit 139 on Linux 3.12), so `pytest-timeout` stops a stuck test

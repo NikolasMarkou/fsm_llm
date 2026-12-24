@@ -1,4 +1,4 @@
-"""``show_draft`` of an FSM defangs the document before it draws it (plan 030aea07, step 14).
+"""``show_draft`` of an FSM defangs the document before it draws it.
 
 The module contract of ``meta.design.show`` says every name and text of the document is control-stripped
 and defanged before it is echoed. The first version defanged the workflow and agent drawings and only

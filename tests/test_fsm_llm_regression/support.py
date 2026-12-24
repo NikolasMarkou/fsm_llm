@@ -1,22 +1,4 @@
-"""Shared by the layout safety nets: where the package lives and its modules.
-
-Imported by the regression tests that read the source tree (`test_module_size_guard.py`, `test_patch_targets.py`, `test_em_dash_ratchet.py`), by
-`tests/test_examples/test_example_import_paths.py` and by `tests/test_packaging.py`. Not
-collected (no `test_` prefix).
-
-Interface:
-- `REPO`: the repository root.
-- `package_dir(repo=REPO) -> Path`: the directory of the `fsm_llm` package, always
-  `<repo>/src/fsm_llm`. It does not look at the file system: the package has sat in the
-  standard `src/` layout since the 0.3 move (plan d454fd62, step 62), so there is no
-  second layout to detect. A tree that has no such directory gives a path that does not
-  exist, not another directory.
-- `source_modules(repo=REPO) -> dict[str, Path]`: every `.py` file of the package
-  as `{dotted module: path}`, in sorted order; a package `__init__.py` is named
-  by its package (`fsm_llm.agents`) and the root `__init__.py` by `fsm_llm`. Reads the
-  file system only, imports nothing. `__pycache__` and dot directories are
-  skipped. Never raises for a missing package: returns `{}`.
-"""
+"""Shared by the layout safety nets: where the package lives and its modules."""
 
 from __future__ import annotations
 

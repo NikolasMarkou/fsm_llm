@@ -4,37 +4,8 @@ A package `__init__` that re-exports a name binds it a second time: patching
 `pkg.NAME` replaces that binding only, while the code that performs the lookup
 (`pkg.sub.NAME`) keeps the real object, so the patch silently does nothing (a
 patched `llm.completion` that is no-op reaches the network). The rule of the
-layout plan (D-014, P1): a patch string aims at the module whose code performs
+layout plan (P1): a patch string aims at the module whose code performs
 the lookup, never at a package `__init__` that imports the name.
-
-The scanner reads the tests as text and the package as files, imports nothing:
-
-- a patch string is the first string argument of `patch(...)`, `mock.patch(...)`,
-  `patch.multiple(...)`, `patch.dict(...)`, or the first argument of
-  `<x>.setattr(...)` / `<x>.delattr(...)` when it is a dotted string (the
-  `monkeypatch.setattr("a.b.c", value)` and `monkeypatch.delattr("a.b.c")` forms;
-  the `(obj, "name", value)` form has an object first and is not a string target);
-- the target `a.b.c.d` is cut at its longest prefix that names a module of the
-  package (`modules`, as `{dotted: path}` like `support.source_modules`); the
-  next segment is the attribute;
-- a problem is reported when that module is a package `__init__.py` and the
-  attribute is bound there by an `import` or `from ... import` statement and
-  not defined there (no `def`, `class`, or assignment of that name) and not
-  used by code the `__init__` itself holds (a name loaded inside one of its
-  functions or classes). The last clause was the transitional case of step 72 of
-  the layout plan: `fsm_llm.llm` and `fsm_llm.context` became packages while their
-  `__init__` was still the whole old module, so `patch("fsm_llm.llm.completion")`
-  patched the global that `LiteLLMInterface` really looked up. Step 73 moved that
-  code out of `llm/__init__.py` (the lookups are in `llm/providers/litellm.py`
-  and `llm/providers/embedder.py`), so on the real tree the clause no longer
-  applies and every patch of `fsm_llm.llm.<name>` is flagged; a package that only
-  re-exports (a facade) has no such code and stays flagged.
-
-f-string and computed targets are not read (none exist today; a new form would
-need its own rule). A name an `__init__` defines itself is a legitimate target.
-
-`scan_patch_targets(root, modules)` is a pure function over a directory of test
-files, so the unit tests below drive it with scratch trees.
 """
 
 from __future__ import annotations
@@ -263,7 +234,8 @@ class TestScanPatchTargets:
         self, tmp_path: Path
     ) -> None:
         """A transitional `__init__` that still holds code (`fsm_llm.llm` until step 73) looks
-        the name up in its own globals, so a patch on it works."""
+        the name up in its own globals, so a patch on it works.
+        """
         source = (
             'from unittest.mock import patch\n\nwith patch("pkg.code.X"):\n    pass\n'
         )

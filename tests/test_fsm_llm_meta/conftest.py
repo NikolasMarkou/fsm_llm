@@ -92,7 +92,8 @@ def _offline_completion(*args, **kwargs):
 def _single_build_call(monkeypatch: pytest.MonkeyPatch) -> None:
     """Rows written for one build call keep their single call: a config that does not set
     ``max_repair_rounds`` has none here (the product default is 2). The rows of the repair
-    loop set it explicitly (plan 276ef57a, step 3)."""
+    loop set it explicitly.
+    """
     monkeypatch.setattr(MetaDefaults, "MAX_REPAIR_ROUNDS", 0)
 
 

@@ -1,4 +1,4 @@
-"""The reasoning FSMs as package data (plan baa37f40 step 1, D-009, roadmap E3.3 job A).
+"""The reasoning FSMs as package data (roadmap E3.3 job A).
 
 The nine strategies, the classifier and the orchestrator are ``fsm-llm/executable`` envelopes in
 ``src/fsm_llm/reasoning/strategies/*.json``. The move is behaviour neutral: ``body.fsm`` of each

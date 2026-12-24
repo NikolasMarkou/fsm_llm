@@ -1,21 +1,8 @@
-"""Tests for ``DesignSession.load``, ``library_entries`` and ``adopt_document`` (plan 030aea07, step 11).
+"""Tests for ``DesignSession.load``, ``library_entries`` and ``adopt_document``.
 
 A saved FSM, workflow or agent opens as version 1 of a session; the builder edits it only when the
 spec read back from it compiles to the document again (``decompile``), else the session is READ-ONLY.
 A document from a file is untrusted text. The model is a scripted double (no network). The rows hold:
-
-(a) loading each of the five corpus fixtures: version 1, source ``load``, editable, zero model calls;
-(b) an edit after a load starts from the decompiled spec, in a fence, with code's requirement line;
-(c) read-only documents (a hand-written example, two hand-edited workflows, an oversize
-    document): free-text edits are refused with the reason and NO model call, while show, check,
-    versions, try and save-as-new still work;
-(d) every library failure (``bad_name``, ``not_found``, ``invalid``, ``unsafe_path``, ``io``), the kind
-    rules and a missing library, in plain words;
-(e) HOSTILE DOCUMENTS: a fence spelled inside a description, an instruction in a state text, a control
-    character in a name: the model sees them only as JSON data inside exactly one fence pair;
-(f) ``library_entries``: the picker rows, skips, the cap;
-(g) ``adopt_document``: a hand edit is a version, the next change starts from it;
-(h) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
 """
 
 from __future__ import annotations

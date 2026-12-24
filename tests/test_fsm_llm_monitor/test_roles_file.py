@@ -1,14 +1,4 @@
-"""Plan 32019baf step 23: ``build_role_catalog`` turns a data-only role file into the monitor's catalog.
-
-What is pinned: the connections are LAZY (building the catalog constructs no interface and reads no
-environment variable; the key is read, by the NAME the file gives, at the first use of its connection),
-a missing variable is a clear failure that names the NAME and never a value, the key value is in no
-``repr``, no ``facts()`` and no body the monitor serves, the tools are inert stubs that carry the
-declared flags, and an approval the monitor cannot serve (it has no approver) is refused when the file
-is read. The format itself (inline credentials, unknown fields, duplicate keys) is
-``core.verify.role_file``'s own and tested in ``tests/test_fsm_llm/test_role_facts.py``; here only that
-the monitor does not loosen it. No network: ``LiteLLMInterface`` is constructed but never called.
-"""
+"""Plan 32019baf step 23: ``build_role_catalog`` turns a data-only role file into the monitor's catalog."""
 
 from __future__ import annotations
 

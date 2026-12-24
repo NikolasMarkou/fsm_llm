@@ -1,33 +1,4 @@
-"""The byte differential of the meta-builder with roles OFF (plan 32019baf, steps 29 and 31, D-018).
-
-The operator gate of roles is a constructor argument: with ``roles=None`` (the default) every
-prompt, JSON schema, response format and output of a build must be BYTE-IDENTICAL to what the
-parent commit produced, and a reply's ``roles`` and ``state.role`` keys must be ignored like any
-unknown key. This module records, as sha256 digests, what the builder surfaces produce for a
-fixed corpus, and ``test_builder_prompt_bytes.py`` recomputes the record on the working tree and
-compares it with the golden ``fixtures/builder_prompt_bytes.json``, which was written from the
-PARENT commit (a ``git archive`` of the commit before step 29, and again of the commit before
-step 31 for the design cases and every older case), so the golden is proven to come from code that
-had no role seam in that surface.
-
-Interface contract (callers: ``test_builder_prompt_bytes.py`` and the regenerate command below):
-
-- ``build_record() -> dict[str, str]``: ``{case name: sha256 hex}``. A digest is taken over the
-  ORDER-SENSITIVE ``json.dumps`` of the thing (a dict reordered is a changed request), over the
-  exact text of a string, or the text ``error:<exception class>`` when the call raised (the test refuses a golden that holds one). Never
-  raises. Cases: ``schema/<type>``, ``format/<type>/<allow-list>``, ``prompt/<type>/<variant>``,
-  ``repair/<n>``, ``request/<type>`` (the transcript of ``meta_build_request`` and the response
-  format the driver writes with the build flag), ``assemble/<reply>`` and
-  ``judge/<reply>/<repair_open>`` (the outputs of ``meta_build_judge``: outcome, artifact,
-  errors, progress, summary, presentation), ``decompiled/<fixture>`` (every FSM
-  document of the recorded builds and design fixtures, decompiled and assembled again) and
-  ``run/<n>`` (a scripted ``MetaBuilderAgent.run`` on ``ScriptedMetaLLM``: the build request
-  and the artifact) and, from step 31, the design session surfaces: ``design/ops``,
-  ``design/response-format``, ``design/arg-schemas``, ``design/arg-table``, ``design/prompt/<fixture>``
-  (the edit prompt, with and without a requirement), ``design/errors/<fixture>`` (the op refusal
-  lines), ``design/lane/<fixture>`` (the request a scripted op lane sends and what it returns),
-  ``design/show/<fixture>`` and ``design/diff/<a>-<b>`` of the three design fixtures.
-- ``read_golden(path=GOLDEN_PATH) -> dict``: ``{"parent": <commit>, "cases": {...}}``.
+"""The byte differential of the meta-builder with roles OFF.
 
 Only the public calls of the surfaces are used, with the arguments the parent accepts, so the
 SAME file runs on the parent archive and on the working tree.
@@ -38,13 +9,6 @@ copy this file into ``DIR/tests/test_fsm_llm_meta/``, and from ``DIR`` run
 --write --parent <full hash> --out <repo>/tests/fixtures/builder_prompt_bytes.json``. The run
 refuses to write when ``fsm_llm`` does not import from ``DIR/src`` (it prints the path). The file
 is written with ``\\n`` line ends, UTF-8, sorted keys, no timestamp and no path.
-
-The default definition version is written into every assembled document
-(``MetaFSMBuilder.to_dict``), so a bump of ``SCHEMA_VERSION_DEFAULT`` moves the digest of each
-case that assembles an FSM. Plan 31d45e86 step 3 (default 5.0) moved 38 digests that way and
-nothing else: with ``FSMDefinition.model_fields["version"].default`` set back to "4.4" the
-working tree equals the parent's golden for every case. The golden was then rewritten from the
-working tree, keeping the ``parent`` field.
 """
 
 from __future__ import annotations
@@ -375,10 +339,11 @@ def _run_cases(record: dict[str, str]) -> None:
 
 
 def _design_cases(record: dict[str, str]) -> None:
-    """The design-session surfaces with roles off (plan 32019baf, step 31): the op constants, the
+    """The design-session surfaces with roles off: the op constants, the
     edit prompt and the op refusals, the scripted op lane (the request it sends and what it
     returns) and ``show`` and ``diff`` of the three design fixtures. Only calls the PARENT of step
-    31 accepts, so the golden is written from it."""
+    31 accepts, so the golden is written from it.
+    """
     from fsm_llm.testing import ScriptedLLM
     from fsm_llm_design import (
         EditLane,

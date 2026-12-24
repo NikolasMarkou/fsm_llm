@@ -1,7 +1,7 @@
 """Golden hashes of the reasoning FSM definitions and strategy tables.
 
 Captured from the code before the prompt sentences, the per-state ``id`` and the
-strategy tables were generated from one place (plan 5980fbb7 step 18). A hash
+strategy tables were generated from one place. A hash
 that moves means a prompt, an alias, a description, a merged key or the solution
 order changed: update it only on purpose.
 """

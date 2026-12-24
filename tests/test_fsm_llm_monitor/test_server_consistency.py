@@ -1,5 +1,4 @@
-"""
-Server consistency fixes of plan 5980fbb7 step 17: visualize routes without a
+"""Server consistency fixes of plan 5980fbb7 step 17: visualize routes without a
 prior ``get_manager()``, security headers on guard refusals, failures logged on the monitoring routes, a lean ``/ws``
 tick, the ``fsm-llm-monitor`` Ctrl-C code, and the two SPA pins that have no
 JS harness (4403 close, ``highlightText`` inside entities).

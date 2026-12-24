@@ -1,11 +1,4 @@
-"""Plan 659c07c3 step 6: the page holds no list of agent types.
-
-The two agent selects are empty in the template and filled by ``loadAgentTypes`` from
-``GET /api/agent/types`` (the node probes of ``test_static_js.py`` run the fill); these rows
-read the shipped files and the real app: no class name or option survives in the page, every id
-the visualizer select offers draws through the real route, and every id the Builder can emit is
-a registry id.
-"""
+"""Plan 659c07c3 step 6: the page holds no list of agent types."""
 
 from __future__ import annotations
 
@@ -122,8 +115,9 @@ class TestEveryOfferedIdAnswers:
 
 class TestTheBuilderEmitsRegistryIds:
     def test_every_base_the_builder_offers_is_a_registry_id_that_launches(self):
-        """The base patterns of an agent build (plan 276ef57a step 14) are registry ids the
-        monitor can launch: a preset over one needs no tool the monitor lacks."""
+        """The base patterns of an agent build are registry ids the
+        monitor can launch: a preset over one needs no tool the monitor lacks.
+        """
         configure(manager=_manager())
         rows = TestClient(app).get("/api/agent/types").json()["agent_types"]
         ids = {r["id"] for r in rows}

@@ -1,4 +1,4 @@
-"""Source rules of the Builder design workspace (plan 030aea07 steps 15 and 16, D-016).
+"""Source rules of the Builder design workspace.
 
 The behaviour is proved by the node probes of `test_static_js.py` and by a real browser run recorded in
 the plan; these rows pin what a probe on a stub DOM cannot see: the markup contract between the template,

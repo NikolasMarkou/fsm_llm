@@ -1,4 +1,4 @@
-"""Live check of the design chat against a real local model (plan 030aea07, step 13).
+"""Live check of the design chat against a real local model.
 
 One FSM session on the 27b, the same path the command line chat takes: build a pizza bot from a
 request, change it (a new state after the size question), take the change back with undo, run the
@@ -6,16 +6,6 @@ draft on a short script, save it, and open the saved entry again as a second ses
 PASSES when the reply has the kind the step expects and the draft has the structure the sentence
 asks for (read from the document, never from the model's note). A call that fails (a model still
 loading, a shared server) is an outage and makes the run UNVERIFIED, never a failure.
-
-Skipped by default (``real_llm``, and no network call at all unless ``FSM_LLM_LIVE_DESIGN_MODEL``
-names a model). Also a script that prints one line per turn with the seconds::
-
-    FSM_LLM_LIVE_DESIGN_MODEL=ollama_chat/frob/ternary-bonsai-2.5 python tests/test_fsm_llm_meta/test_live_design.py
-
-What the first live reading of this plan found, and the unit rows that pin it (D-021 and D-022 of
-plan 030aea07): an edit that adds a state after one that has a retry self-loop was refused in all
-three rounds because the new edge landed behind the loop; and an agent's base-pattern warnings were
-offered as suggestions. Runs are strictly sequential: one ollama server, one call at a time.
 """
 
 from __future__ import annotations

@@ -231,7 +231,8 @@ class TestRepair:
         between the two states, so a list that adds the gated edge first and then removes the
         pair used to apply cleanly and leave `ask_day` with no way out (accepted after two
         repair rounds spent on a warning). It is refused, the round names the order, and the
-        corrected list is applied."""
+        corrected list is applied.
+        """
         spec = _spec()
         del spec["transitions"][1]["when"]  # ask_day -> done is open
         spec["transitions"].insert(

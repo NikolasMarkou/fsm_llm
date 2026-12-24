@@ -1,20 +1,4 @@
-"""Tests for ``fsm_llm_design.progress`` and the stages it carries (plan 030aea07, step 21).
-
-The progress channel is the stage of the call a design session makes, readable by another thread
-while the call runs. The model is a scripted double that records the stage it was asked under (no
-network). The rows hold the channel from these sides:
-
-(a) the holder: empty with no call, set by a call, moved by a stage, cleared by any exit, joined by a
-    nested call, a late stage of a finished call changes nothing, listeners hear each change once;
-(b) the text rule (D-030): a stage is a word of the vocabulary and a detail of two whole numbers,
-    never a message of a model or a finding;
-(c) the stage of each long call of a session, as the model sees it: collect, build, repair round k of
-    n, edit, judge, run;
-(d) a command that calls no model hears no stage, and a failed call leaves none behind;
-(e) the CLI chat prints a line per stage change only when asked to (stdin a terminal) and a scripted
-    transcript is byte for byte what it was;
-(f) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
-"""
+"""Tests for ``fsm_llm_design.progress`` and the stages it carries."""
 
 from __future__ import annotations
 

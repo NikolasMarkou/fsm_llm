@@ -1,21 +1,4 @@
-"""Tests for durable design sessions: ``save_session``, ``resume`` and the automatic write (plan 030aea07, step 22).
-
-A session is kept in ``<library>/design/NAME.json`` once the user asks (D-034), the file is written again
-inside the reply of every change, and ``resume`` reopens it with the cursor, the names and every document
-checked again (D-036). The model is a scripted double (no network). The rows hold:
-
-(a) NOTHING is written before ``save_session``: load, edit, undo, save and show leave the folder alone;
-(b) ``save_session``: the name rules, the refusals in plain words, the exclusive create, the owner rule,
-    what the file holds and what it never holds;
-(c) the automatic write after an accepted version, an undo, a redo, a goto, a load and a ``save``, and
-    none after a refused change or a read; a failed write is one plain line and never a failed turn;
-(d) ``resume``: versions, cursor, requirements, names and kind come back, undo works across the restart,
-    the next change starts from the current version and numbers on, no model call;
-(e) the library entry a session owned: owned again when unchanged, not when changed, kept when missing;
-(f) HOSTILE FILES: every document is judged again, a stored verdict is not read, request lines are
-    defanged, a refused resume changes nothing and never raises;
-(g) the three kinds (fsm, workflow, agent), a read-only document and the ``design`` object.
-"""
+"""Tests for durable design sessions: ``save_session``, ``resume`` and the automatic write."""
 
 from __future__ import annotations
 

@@ -1,19 +1,4 @@
-"""Tests for ``fsm_llm_design.ops``: the closed op list and its applier (no model call).
-
-The op lane is how an FSM is edited (D-017 of plan 030aea07): the model writes operations against
-the decompiled spec and code applies them. These rows hold, from six sides:
-
-(a) every op, applied to specs read back from the probe corpus (``tests/fixtures/design``), with the
-    exact spec that must come out;
-(b) the parts an op list does not name stay byte for byte as they were (a hash of each untouched
-    state and edge before and after), and the input is never changed;
-(c) one refusal per class with the exact words, every refusal listed (none dropped), and a refused
-    list leaves the spec as it was (no half-applied edit);
-(d) the caps, read from the module constants and not from literals;
-(e) the structured schema (``description`` required on ``add_transition``, built from the op table)
-    and the prompt (hostile change, requirement and spec text stay data between the markers);
-(f) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
-"""
+"""Tests for ``fsm_llm_design.ops``: the closed op list and its applier (no model call)."""
 
 from __future__ import annotations
 

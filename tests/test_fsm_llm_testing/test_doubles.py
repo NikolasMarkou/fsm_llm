@@ -1,13 +1,4 @@
-"""Contract of the promoted doubles `MockLLM2Interface` and `PromptGroundedLLM`.
-
-Step 22 of plan d454fd62 moved both classes out of `tests/conftest.py` into
-`fsm_llm.testing` (step 26 then moved every importer to the public module). The move is byte-equivalent apart from one dead parameter
-(`MockLLM2Interface(transition_target=)`, stored and never read), so these tests
-pin what the repo's own tests rely on: mutable attributes, subclassing,
-`call_history.clear()`, the cut-off flags, evidence grounding, bulk quoting and
-`complete` raising. `TestPromptGroundedLLM` in
-`tests/test_fsm_llm_agents/test_grounded_patterns.py` stays the second oracle.
-"""
+"""Contract of the promoted doubles `MockLLM2Interface` and `PromptGroundedLLM`."""
 
 from __future__ import annotations
 
@@ -500,7 +491,7 @@ class TestNoNetworkNoPytest:
         assert result.stdout.strip() == "ok"
 
 
-# --- the async twins (plan 51fde95b, step 5) --------------------------------------
+# --- the async twins --------------------------------------
 
 _TWINS = {  # sync name -> a request that every double below can take
     "complete": lambda: CompletionRequest(messages=[{"role": "user", "content": "hi"}]),
@@ -903,7 +894,8 @@ def _roles_fsm() -> dict:
 class TestARoleCatalogOfScriptedConnectionsIsThePerRoleDouble:
     """Plan 32019baf D-011: no new double. A real ``RoleCatalog`` whose connections are
     ``ScriptedLLM`` objects gives each role its own script, call records and meter; the recipe is
-    ``docs/testing.md`` ("Testing roles")."""
+    ``docs/testing.md`` ("Testing roles").
+    """
 
     def _run(self, async_mode: bool = False):
         from fsm_llm import RoleCatalog

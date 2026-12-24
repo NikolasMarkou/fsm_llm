@@ -1,4 +1,4 @@
-"""``fsm-llm-meta --allow-roles`` and ``--role-catalog FILE`` (plan 32019baf, step 30, D-018, D-019).
+"""``fsm-llm-meta --allow-roles`` and ``--role-catalog FILE``.
 
 The operator turns role authoring on with a flag; a reply or a request can never do it. The rows:
 the flags parse and a role file is read once (names only); a bad file is ONE stderr line, exit 1,

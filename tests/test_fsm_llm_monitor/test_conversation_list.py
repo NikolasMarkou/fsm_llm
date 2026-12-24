@@ -1,16 +1,4 @@
-"""The conversation list is one pass over the managed APIs (plan 9283c1fd step 3, audit claim O2).
-
-``get_all_conversation_snapshots`` asked every API for its ids while holding ``_lock`` and then
-probed EVERY managed API in turn for each id (``M x N(N+1)/2`` reads for ``N`` FSMs of ``M``
-conversations). The rows pin the cost shape (each id is read once, each running API is listed once,
-no API call under ``_lock``) and the list itself: ``tests/fixtures/conversation_list_golden.json``
-was written from the BASE ``c8c96d5b`` by ``conversation_list_corpus``, so the list and its order
-(attached API, active ids in dict order, ids of ``conversation_ids`` not yet seen, the ended cache)
-are the old method's.
-
-The comparer is list equality, so a reordered list fails it; that was proven by planted mutants (the
-ended cache read before the owner probe, the two id loops swapped).
-"""
+"""The conversation list is one pass over the managed APIs (audit claim O2)."""
 
 from __future__ import annotations
 

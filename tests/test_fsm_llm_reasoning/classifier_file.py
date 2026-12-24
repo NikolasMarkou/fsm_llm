@@ -1,25 +1,4 @@
-"""The closed intents of the classifier envelope and the writer that puts them there.
-
-Plan baa37f40 step 5b (decision D-019, owner order D-017, roadmap E3.4 slice b): the
-``recommend_strategy`` state of ``reasoning/strategies/classifier.json`` classifies through core
-``classification_extractions`` with the nine strategies as closed intents, one structured
-``complete`` call in place of the free-text per-field call. The file is generated here, never
-typed: ``python -m tests.test_fsm_llm_reasoning.classifier_file --write`` rewrites only
-``body.fsm.states.recommend_strategy`` of the envelope as canonical text (``json.dumps(indent=2,
-ensure_ascii=True)``, one final newline, LF), and the rows of ``test_classifier_intents.py`` pin
-file equals derivation. Since step 17b (D-034) the intents come from ``reasoning/selection.py``
-(``classification_intents`` over the choices of the built-in registry), the same function the
-engine uses over its own registry, so the file and the engine cannot disagree.
-
-Interface contract:
-
-- ``intents()``: the nine ``{name, description}`` dicts in ``STRATEGY_ORDER``, from
-  ``selection.classification_intents(selection.builtin_choices())``.
-- ``entry()``: the one ``classification_extractions`` entry (a fresh dict).
-- ``derive(document)``: a deep copy of an envelope with ``recommend_strategy`` rewritten;
-  idempotent. ``KeyError`` when the state is missing.
-- ``write(path=CLASSIFIER_PATH)``: rewrites the file; returns ``None``.
-"""
+"""The closed intents of the classifier envelope and the writer that puts them there."""
 
 from __future__ import annotations
 

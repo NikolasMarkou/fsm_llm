@@ -56,7 +56,8 @@ class TestMetaAgentInit:
 
     def test_removed_output_path_is_rejected(self):
         """output_path was removed; since D-012 of plan 06a5ec0a the configs are
-        extra="forbid", so an old caller gets an error naming the key."""
+        extra="forbid", so an old caller gets an error naming the key.
+        """
         from pydantic import ValidationError
 
         assert "output_path" not in MetaBuilderConfig.model_fields
@@ -139,7 +140,8 @@ class TestLlmCallProviderFailure:
     @pytest.mark.usefixtures("offline_llm")
     def test_collect_response_fallback_survives_the_raise(self):
         """A-5 census pin (decisions.md D-007 of 876e7164). A provider failure of
-        the collect reply keeps the session open with the canned reply."""
+        the collect reply keeps the session open with the canned reply.
+        """
         agent = MetaBuilderAgent()
         reply = agent.start("I want a support bot")
 
@@ -164,11 +166,12 @@ _FSM_SPEC = json.dumps(
 
 
 class TestRunsThroughCore:
-    """Plan 944e2692 step 11 (D-011): ``MetaBuilderAgent`` drives the meta FSM
+    """Plan 944e2692 step 11: ``MetaBuilderAgent`` drives the meta FSM
     on a core ``API``. Every model call goes through the conversation's LLM
     interface (an injected one included); the agent makes no call of its own.
     On the parent commit an injected ``llm_interface`` was ignored and every
-    call went to ``litellm.completion``."""
+    call went to ``litellm.completion``.
+    """
 
     @pytest.fixture
     def provider_calls(self, monkeypatch) -> list[dict]:
@@ -196,9 +199,10 @@ class TestRunsThroughCore:
 
 
 class TestMetaBuilderConstruction:
-    """``MetaBuilderAgent(config=)`` takes a ``MetaBuilderConfig`` (plan f2de25c6 D-016: a plain
+    """``MetaBuilderAgent(config=)`` takes a ``MetaBuilderConfig`` (a plain
     ``AgentSettings`` is refused, see ``test_standalone_models.py``). It is no agent pattern:
-    ``create_agent`` does not build it (plan b437dce8 D-017)."""
+    ``create_agent`` does not build it.
+    """
 
     def test_start_and_send_do_not_raise_attribute_error(self):
         agent = MetaBuilderAgent(config=MetaBuilderConfig(model="m"))

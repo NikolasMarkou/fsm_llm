@@ -1,14 +1,8 @@
-"""Tests for ``GET /api/builder/progress/{session_id}`` (plan 030aea07, step 21).
+"""Tests for ``GET /api/builder/progress/{session_id}``.
 
 The route reads the stage holder of a design session while a send or a command runs under the busy
 slot, and answers ``null`` when no call runs. It must never wait for the call it describes. The rows
 hold it from these sides:
-
-(a) idle, unknown and not-a-design sessions;
-(b) a running try, a running edit and a running build each show their stage, the route answers 200
-    while the same session answers 409 to a command, and it is ``null`` again when the call ends;
-(c) the shape: the vocabulary, no model text, the seconds a number;
-(d) planted mutants are run by the step's script against the rows above (findings/live-step21.md).
 """
 
 from __future__ import annotations

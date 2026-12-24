@@ -1,4 +1,4 @@
-"""Plan 32019baf step 26: the monitor routes carry roles (D-022: no new route).
+"""Plan 32019baf step 26: the monitor routes carry roles (no new route).
 
 ``POST /api/fsm/visualize`` draws a ``role`` on a node that wears one and the table of roles inside
 ``fsm`` (never at the top of the body); a definition with no role has the body it always had.
@@ -73,7 +73,8 @@ class TestLibrarySave:
 
 class TestLibraryOpen:
     """Step 39.8 (C-01): the library list and open routes judge a role with the facts of the
-    attached catalog, as the validate route and a Builder session do."""
+    attached catalog, as the validate route and a Builder session do.
+    """
 
     @staticmethod
     def _built():

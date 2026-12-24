@@ -1,8 +1,4 @@
-"""The closed ``when`` grammar and the collected assembly errors of an FSM build reply (plan 276ef57a step 1).
-
-Every row here fails on the parent commit: there is no ``conditions`` module, no ``when`` in the reply
-shape, and ``_assemble_*`` logged a WARNING and dropped the item it could not add.
-"""
+"""The closed ``when`` grammar and the collected assembly errors of an FSM build reply."""
 
 from __future__ import annotations
 

@@ -1,10 +1,4 @@
-"""The meta-builder as a built-in executable (plan ace7a8c8 step 23.1, roadmap E2.4, D-061).
-
-``meta_builder`` is a code-backed, single-shot, ``conversational`` executable: ``run(task)`` is one
-type classification and one build call. A valid artifact is ``ok`` with the artifact in
-``outputs``; an invalid one (``MetaBuilderResult.is_valid`` false) is ``failed`` with the
-validation errors in ``detail``. The scripted double is the one of this suite's conftest.
-"""
+"""The meta-builder as a built-in executable."""
 
 from __future__ import annotations
 

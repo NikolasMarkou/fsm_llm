@@ -1,27 +1,4 @@
-"""Tests for the design routes of the monitor server (plan 030aea07, step 14).
-
-The builder routes hold one object per session. When the agent a start builds is a real
-``MetaBuilderAgent`` the object is a ``DesignSession`` (D-023) and every reply carries its ``design``
-object (``findings/design-contract.md`` of the plan); a double is stored as it is and keeps the older
-replies (the older builder test files pin that, unchanged). The model is a scripted double: no
-network, no real model. The rows hold, per route:
-
-(a) ``POST /api/builder/start`` with ``library_name`` and ``kind``: a saved FSM, workflow and agent
-    open as version 1 with no model call; every refusal is a status and a plain detail, a hostile
-    name reaches no path;
-(b) ``POST /api/builder/send`` of a design session: collect, build, then one change per message, the
-    reply carrying ``design``, ``reply`` and the result fields of the CURRENT version;
-(c) ``POST /api/builder/command``: show, diff, check, undo, redo, goto, fix, try and adopt, each with
-    its success, its refusals (a 200 whose ``reply_kind`` is ``refused``), and a 400 for every bad
-    command or argument; ``show``, ``diff``, ``check``, ``undo``, ``redo``, ``goto`` and ``adopt``
-    make NO model call (a counting double);
-(d) the busy slot: a command during a send (and the reverse) is a 409, a timed-out command keeps the
-    slot until its worker ends, a wrong session is a 404, an older-style session a 400;
-(e) ``GET /api/builder/result/{id}`` and ``GET /api/builder/progress/{id}``;
-(f) ``GET /api/library/{name}``: the document and its verdict, 400, 404, no model call;
-(g) the API key gates every new route, and text from a document reaches a reply defanged;
-(h) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
-"""
+"""Tests for the design routes of the monitor server."""
 
 from __future__ import annotations
 

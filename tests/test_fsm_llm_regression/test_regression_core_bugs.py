@@ -454,11 +454,7 @@ class TestVB14dStateIdMismatch:
 
 
 class TestVB14eConfidenceSaturation:
-    """VB14e: Two passing transitions with different priorities are DETERMINISTIC.
-
-    The confidence score is gone (plan 8b258a25 D-013); the unique lowest
-    priority value wins (8a03483a D-003).
-    """
+    """VB14e: Two passing transitions with different priorities are DETERMINISTIC."""
 
     def test_wide_priority_gap_is_deterministic(self):
         from fsm_llm.core.transition_evaluator import (

@@ -484,9 +484,10 @@ class TestAdvanceUntilTerminal:
         assert api.list_active_conversations() == []
 
     def test_a_stuck_fsm_with_budget_to_spare_returns_with_ended_false(self) -> None:
-        """Plan 9ee64bbc step 5 (D-013): the run loop's dwell rule stops a run that stands still
+        """Plan 9ee64bbc step 5: the run loop's dwell rule stops a run that stands still
         after three steps, so the record comes back with ``ended`` False where the budget used
-        to raise. Red on the parent. Kills: ``ended`` read as True for a returned run."""
+        to raise. Red on the parent. Kills: ``ended`` read as True for a returned run.
+        """
         api, _ = _api(_stuck())
 
         run = advance_until_terminal(api, max_steps=10, close=True)

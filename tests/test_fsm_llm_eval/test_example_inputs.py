@@ -1,13 +1,11 @@
 """The stdin scripts of ``EXAMPLE_INPUTS`` against the examples' ``input()`` calls
-(plan 0068b055 step 12.22, live finding D6).
+(live finding D6).
 
 The harness pipes one script per interactive example. A script that does not
 match what the example asks for fails quietly: ``react_hitl_combined`` was sent
 ``"Search for weather in Paris\\ny\\n..."``; the task never called a gated tool, no
 approval was asked, and the ``y`` ran as a second task. The scan is static
 (AST over the example source, read only).
-
-Shapes the scan understands:
 
 - task loop: ``input("Task: ")`` in a ``while True`` that stops on ``quit``;
 - chat loop: ``input("You: ")`` in a loop that stops on ``quit``/``exit`` or when the

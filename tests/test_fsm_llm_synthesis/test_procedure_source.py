@@ -1,5 +1,4 @@
-"""
-The registry source of the procedure library (plan b437dce8 step 25): stored procedures that may
+"""The registry source of the procedure library: stored procedures that may
 run are executables of an ``ExecutableRegistry``, and nothing else in the library is.
 """
 

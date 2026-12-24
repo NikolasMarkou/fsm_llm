@@ -1,4 +1,4 @@
-"""The orchestrator is the graph of a solve (plan baa37f40 step 15, D-031; plan e2f26d0e D-017).
+"""The orchestrator is the graph of a solve.
 
 ``classify`` pushes the classifier, ``select`` and ``validate`` apply private primitives and
 ``execute_reasoning`` pushes the chosen strategy, all through ``call`` states. Rows hold: the
@@ -149,7 +149,7 @@ class TestTheOrchestratorFile:
 
 
 class TestTheDeletedNamesStayDeleted:
-    """The push machinery and the engine class went with their code (D-031, D-017)."""
+    """The push machinery and the engine class went with their code."""
 
     def test_the_solve_pushes_and_pops_nothing_by_hand(self) -> None:
         for name in ("ReasoningEngine", "SolveStream", "SolveExecutable"):
@@ -363,9 +363,10 @@ class TestTheChoice:
         assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
 
     def test_a_model_reply_cannot_choose_the_strategy(self) -> None:
-        """D-054: the choice key is handler-only, so a bulk reply that claims it (and the
+        """The choice key is handler-only, so a bulk reply that claims it (and the
         model's own `reasoning_strategy`) never picks the strategy. Kills: the key taken out
-        of the orchestrator's `handler_only_keys`."""
+        of the orchestrator's `handler_only_keys`.
+        """
         claims = {
             ContextKeys.CLASSIFIED_PROBLEM_TYPE: "reasoning.creative",
             ContextKeys.REASONING_STRATEGY: "creative",
@@ -382,7 +383,8 @@ class TestTheChoice:
     def test_a_model_reply_cannot_claim_the_preferred_type(self) -> None:
         """D-054 (review iter1, concern 2): `preferred_reasoning_type` wins over the classifier
         in `_strategy_for`, so a bulk reply that claims it must be dropped like the choice key.
-        Kills: the key taken out of the orchestrator's `handler_only_keys`."""
+        Kills: the key taken out of the orchestrator's `handler_only_keys`.
+        """
         llm = _ClaimingLLM(
             _VALID_SCRIPT, claims={ContextKeys.PREFERRED_REASONING_TYPE: "creative"}
         )

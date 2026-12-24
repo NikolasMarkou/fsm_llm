@@ -1,14 +1,4 @@
-"""Every state of the eight chat strategies declares what it reads (plan 276ef57a step 22, D-048).
-
-A 27b run of ``reasoning.hybrid`` ended on "the system prompt is 34605 characters but a request
-carries at most 30000": no state had a ``context_scope``, so every prompt of a seven state run
-carried every earlier key, and the keys a turn extracted were shown twice (``<extracted_data>`` and
-``<current_context>``). The rule of the files: ``read_keys`` is the four problem keys the
-orchestrator passes plus the declared keys of the two states before the state, never its own.
-``hybrid`` has its own windows. Two kinds of rows: the structure of the files (a typo in a key,
-a missing scope, an own key read) and a verbose scripted model (every field a 2300 character
-text) that must finish every strategy under the cap.
-"""
+"""Every state of the eight chat strategies declares what it reads."""
 
 from __future__ import annotations
 

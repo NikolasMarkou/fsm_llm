@@ -1,12 +1,4 @@
-"""The reasoning strategies and ``reasoning.solve`` as executables (plan ace7a8c8 step 23.2, D-061).
-
-``fsm_llm.reasoning`` registers one lazy source named ``reasoning`` in the ``executable_sources``
-namespace. Nine ``strategy`` documents run on the engine's ``GraphExecutable`` (the real core,
-a scripted model, no network); ``reasoning.solve`` is the whole engine behind one code-backed
-executable. Rows hold: both identities set and independent of the problem (Principle 14), the
-handler seam for the two strategies that need it, a bounded hybrid loop, the error mapping of a
-failed solve, one engine per run closed in a ``finally``.
-"""
+"""The reasoning strategies and ``reasoning.solve`` as executables."""
 
 from __future__ import annotations
 

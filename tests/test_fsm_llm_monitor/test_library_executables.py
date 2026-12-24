@@ -1,4 +1,4 @@
-"""Plan 276ef57a iteration 2, step 16.1 (D-058): the monitor serves the library's executables.
+"""Plan 276ef57a iteration 2, step 16.1: the monitor serves the library's executables.
 
 ``fsm-llm-monitor --library DIR`` also serves ``DIR/executables`` (the workflows and agent presets
 that ``fsm-llm-meta --library`` and ``fsm-llm-run --library`` use): ONE registry (built-ins, then
@@ -7,10 +7,6 @@ library rows in ``GET /api/library`` and ``GET /api/agent/types``, a save and a 
 model-origin rules against the SERVER's allow-list, a launch by id that renders the document's
 ``contract.input_templates`` and never gives a library agent a stub tool. A workflow is a graph of
 ``call`` states (label ``fsm``): it is saved and checked here, not launched.
-
-Interface contract of the doubles: ``_Recorder`` stands in for the agent ``create_agent`` builds (it
-keeps the task it was run with); the library registry is built as ``__main__`` builds it. No model,
-no network.
 """
 
 from __future__ import annotations

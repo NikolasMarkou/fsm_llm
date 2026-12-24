@@ -90,7 +90,8 @@ class TestBuilderErrorHierarchy:
 
 class TestFSMBuilderReportsAnOrphanOnce:
     """F-XD-12: the builder's own reachability walk no longer repeats the fact
-    FSMDefinition already reported (plan 5980fbb7, step 6)."""
+    FSMDefinition already reported.
+    """
 
     def test_one_orphan_is_one_error(self):
         b = _FsmDocument()
@@ -119,7 +120,7 @@ class TestFSMBuilderReportsAnOrphanOnce:
 
 
 # ===================================================================
-# Package layout (plan d454fd62, step 89)
+# Package layout
 # ===================================================================
 
 

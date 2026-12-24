@@ -1,28 +1,9 @@
 """Text added to the repository carries no em dash (U+2014): a per-file ratchet.
 
-The project rule is plain direct language with no em dashes in new text. Inherited text
-has thousands of them (the sweep of step 121.2 counted 334 in `src/` alone at the base
-commit), and rewriting history to satisfy a rule is not the point, so this is a RATCHET and
-not a ban: `tests/fixtures/em_dash_allowlist.json` maps every tracked text file that has an
-em dash to its exact count, and the test fails when
-
 * a file has MORE em dashes than its entry (or has some and no entry): new text must be
   clean, and
 * a file has FEWER than its entry, or an entry names a file that is gone or has none: the
   allowlist only tightens, so removed dashes cannot be put back unseen.
-
-Read: every file `git ls-files` lists (the index only: a foreign untracked file, a scratch
-file or a build product never turns the ratchet red, so the live working tree can be gated;
-a new file is judged from `git add` on), decodable as UTF-8 with no NUL byte. Never read: `plans/` (the plan record),
-`docs/2026_roadmap.md` (never edited) and `EVALUATE.md` (an
-append-only run log). Not run when `git` is missing or the checkout is not a git repository.
-
-Regenerate after removing dashes, after deleting or moving a file that held some (step 123
-deletes most of `docs/`), or on purpose when a new file needs one as data:
-
-    python -m tests.test_fsm_llm_regression.test_em_dash_ratchet --write
-
-Fixtures here build the character with `chr(0x2014)`, so this file has none.
 """
 
 from __future__ import annotations

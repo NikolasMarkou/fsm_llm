@@ -1,5 +1,4 @@
-"""``meta_build``: the meta-builder as a primitive a ``call`` state applies in place (plan b437dce8
-step 27, D-006, D-011).
+"""``meta_build``: the meta-builder as a primitive a ``call`` state applies in place.
 
 A parent graph calls the tool by name and reads the artifact from ``returns``; the model of the build
 is the host's, given when the tool is built, never a call input. Offline: the scripted double of this

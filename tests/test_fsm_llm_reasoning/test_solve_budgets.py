@@ -1,4 +1,4 @@
-"""The budgets of a solve (plan baa37f40, step 16, D-032, roadmap E3.3).
+"""The budgets of a solve.
 
 ``solve(problem, ..., max_steps=None, max_seconds=None)``: the default step budget is derived
 from the ``call.max_steps`` of the orchestrator file (no second copy of the 30), an explicit
@@ -63,8 +63,8 @@ class _TickingClock:
 
 def _endless(**options: Any) -> _Solver:
     """A solve that never finishes and MOVES at every step (``_MovingLLM``), so only a budget stops
-    it: a solve that stands still is stopped earlier by the run loop's dwell rule (plan 9ee64bbc
-    D-021; ``TestAStalledSolve`` of ``test_engine_scripted.py``)."""
+    it: a solve that stands still is stopped earlier by the run loop's dwell rule (``TestAStalledSolve`` of ``test_engine_scripted.py``).
+    """
     return _engine(_MovingLLM(_NEVER_ENDING_SCRIPT), **options)
 
 
@@ -160,7 +160,8 @@ class TestExplicitBudgets:
 
 class TestLimitsUnderAContext:
     """The limits of a ``RunContext`` narrow the defaults of a solve and never widen them
-    (plan 7efd5cb4 D-009, the ``derive`` rule); a limit of the context is not a ledger."""
+    (the ``derive`` rule); a limit of the context is not a ledger.
+    """
 
     def test_the_context_steps_bound_a_solve_with_no_limit_of_its_own(self) -> None:
         """Kills: the context limits ignored."""

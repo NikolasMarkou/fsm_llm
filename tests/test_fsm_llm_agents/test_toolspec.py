@@ -1,4 +1,4 @@
-"""ToolSpec layer (ported from 675b3cf, plan 944e2692 step 14, D-008).
+"""ToolSpec layer (ported from 675b3cf).
 
 ``ToolAnnotations``, ``ToolDefinition.timeout_seconds``/``args_model``, the exact
 argument schema that ``get_json_schemas`` emits (TOOL-04), the annotation
@@ -376,12 +376,14 @@ class TestRefParametersKeepTheirType:
 
 class TestAgentsThatNeverPassGatedRunOldRegistries:
     """D-033 says REWOO and native_fc call ``execute(call)`` and so accept an override written
-    against the old signature (ParallelReact's tools run in the engine, which passes ``gated=``)."""
+    against the old signature (ParallelReact's tools run in the engine, which passes ``gated=``).
+    """
 
     def test_parallel_react_refuses_the_old_registry_at_the_start_of_a_run(self):
-        """Its tools are run by the engine, which passes ``gated=`` (plan e2f26d0e step 10.2), so an
+        """Its tools are run by the engine, which passes ``gated=``, so an
         override written against the old signature is refused before any model call, as for the
-        graph react."""
+        graph react.
+        """
         llm = PromptGroundedLLM(
             facts={
                 "tool_calls": (

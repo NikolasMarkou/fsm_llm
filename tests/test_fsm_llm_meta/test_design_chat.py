@@ -1,20 +1,4 @@
-"""Tests for ``fsm_llm_design.chat``: the slash-command loop (plan 030aea07, step 12).
-
-``run_chat`` is a loop over a ``DesignSession`` with injected ``read``, ``write`` and ``notice``
-callables, so it runs here with no terminal. The model is a scripted double (no network). The rows
-hold the loop from these sides:
-
-(a) every command reaches the one session method it names, and the text is the reply's text;
-(b) the line rules: a blank line is ignored, an unknown command is an error and the loop goes on,
-    a usage error calls no session method, a message before the first build is the collect chat;
-(c) leaving: ``/quit``, the end of the input, ``KeyboardInterrupt`` (exit 130), and what is
-    printed on the way out (the unsaved-draft notice);
-(d) an error a command raises is one defanged line and the loop continues;
-(e) output is plain: control characters of a reply or an error never reach the terminal;
-(f) the chat writes no file but through ``/save`` (the library directory is compared);
-(g) one full transcript with the exact expected output;
-(h) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
-"""
+"""Tests for ``fsm_llm_design.chat``: the slash-command loop."""
 
 from __future__ import annotations
 

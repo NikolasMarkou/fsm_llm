@@ -1,11 +1,6 @@
 """The harness timeout table against the examples' own agent budgets (plan
 0068b055 step 12.21, live finding D5).
 
-An example whose agent runs on the default agent ``timeout_seconds``
-(300 s) used to share its 300 s harness timeout: the agent's own timeout and the
-harness kill fired together, scored 4 (clean exit with an ``Error:`` line) or 1
-by chance. The table now gives such an example budget + 60 s.
-
 The scan is static (AST over ``examples/**/run*.py``, read only): every call to
 ``Agent(...)`` is one budget, the literal
 ``timeout_seconds=`` keyword when there is one, else the default of an agent. A call whose ``timeout_seconds``
@@ -118,7 +113,7 @@ class TestHarnessOutlastsTheAgentBudget:
 
 
 class TestStoryTimeHasRoomForItsClassifierCalls:
-    """Plan fbd481b2 steps 6.1 and 7.1 (review R6 and pass 2 concern 6, D-009):
+    """Plan fbd481b2 steps 6.1 and 7.1 (review R6 and pass 2 concern 6):
     ``basic/story_time`` classifies every message, so its scripted run is longer than the
     120 s default allowed.
 

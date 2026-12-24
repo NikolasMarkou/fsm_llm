@@ -1329,7 +1329,8 @@ class TestTheEndRouteAnswers409ForTheLoser:
 
 class TestTheConfigSinkSwapNeverLeavesAGap:
     """D-006 of plan 9283c1fd: the new sink is registered before the old one goes, and the
-    config is assigned last."""
+    config is assigned last.
+    """
 
     @pytest.fixture
     def mgr(self):

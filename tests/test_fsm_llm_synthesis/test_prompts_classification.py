@@ -1,6 +1,4 @@
-"""
-Tests for the classification rule of the compile prompt (plan 51fde95b D-027,
-part 4a, D-030): ``policy.allow_classification`` decides whether the prompt
+"""Tests for the classification rule of the compile prompt (part 4a): ``policy.allow_classification`` decides whether the prompt
 names ``classification_extractions``; G5 reads nothing of it.
 """
 

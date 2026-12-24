@@ -1,10 +1,4 @@
-"""The six graph and library primitives (plan b437dce8 step 22, D-011, D-029).
-
-``graph_check``, ``graph_patch``, ``graph_simulate``, ``library_search``, ``library_get`` and
-``library_put`` are tools a ``call`` state applies in place: thin shells over ``run_gates``,
-``check_fsm``, ``apply_json_patch``, ``run_g6b`` and ``FSMLibrary``. Offline: the scripted doubles
-of this suite and a bare ``API``.
-"""
+"""The six graph and library primitives."""
 
 from __future__ import annotations
 

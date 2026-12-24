@@ -1,14 +1,4 @@
-"""Robustness tests for SemanticMemoryStore (Step 4 of plan_2026-05-31_f08da86d).
-
-Covers:
-- 4a: in-process thread safety (a ``threading.Lock`` guards add/forget/clear/save;
-  N concurrent ``add()`` calls yield N entries with distinct ids).
-- 4b: ``from_dict`` warns (loguru) when the stored embedding model differs from
-  the active one.
-- 4c: optional ``max_entries`` FIFO cap evicts oldest; default is unbounded.
-
-Embeddings are injected via ``embed_fn`` so tests are deterministic and need no LLM.
-"""
+"""Robustness tests for SemanticMemoryStore (Step 4 of plan_2026-05-31_f08da86d)."""
 
 from __future__ import annotations
 
@@ -111,11 +101,7 @@ class TestCrossInstanceAtomicSave:
         return errors, residue
 
     def test_save_leaves_no_temp_file_when_serialization_fails(self, tmp_path):
-        """The ``finally``-unlink runs on non-OSError failures too.
-
-        Pins the reason ``session.py``'s D-011 rejected ``except OSError``: a
-        ``TypeError`` out of ``json.dump`` must not leak the temp file either.
-        """
+        """The ``finally``-unlink runs on non-OSError failures too."""
         target = str(tmp_path / "mem.json")
         store = SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed)
         store.add("a fact")

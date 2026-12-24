@@ -1,22 +1,4 @@
-"""Tests for ``fsm_llm_design.session``: the design session core (plan 030aea07, step 10).
-
-A ``DesignSession`` wraps one ``MetaBuilderAgent``: collect before the first accepted build, one
-change per message after it (an FSM, a workflow or an agent through the op lane),
-versions with undo, redo and goto, and the commands that make no model call. The model is a
-``ScriptedMetaLLM`` (no network). The rows hold the session from these sides:
-
-(a) collect and the first build become version 1;
-(b) FSM edits: build, edit, undo, redo, edit again with exact versions, artifacts and replies;
-(c) workflow and agent edits through the op lane, on the current version;
-(d) zero model calls for show, diff, check, undo, redo, goto, versions and snapshot (a counting
-    double);
-(e) the no-change rule, and a refused, invalid or failed change leaving the draft as it was;
-(f) the caps: history 20, requirements first plus the last 7, and the longest prompt of a scripted
-    30-turn session (STOP IF it reaches 24000 characters);
-(g) hostile text of a change, a note, an outage and a document stays defanged data;
-(h) the ``design`` object has exactly the keys and types of the monitor contract;
-(i) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
-"""
+"""Tests for ``fsm_llm_design.session``: the design session core."""
 
 from __future__ import annotations
 
@@ -366,7 +348,8 @@ class TestNoChangeAndNotApplied:
 class TestRefusedChangeIsCarried:
     """Plan fbd481b2 D-003: the changes the user typed and the lane refused stay in view of the NEXT
     change of the same version, once, as the user's own words (D-018 of plan 030aea07: never a
-    refusal line, a check finding or the model's note), and never become a standing requirement."""
+    refusal line, a check finding or the model's note), and never become a standing requirement.
+    """
 
     ASKED = "add a discuss step after intro"
 
@@ -516,7 +499,8 @@ class TestRefusedChangeIsCarried:
 
 class TestStillMovesOn:
     """Plan fbd481b2 step 8.1 (pass 3, concern 5): an accepted edit that leaves a state moving on
-    at every message says so in plain words, in the ``Still open`` style of ``/fix``."""
+    at every message says so in plain words, in the ``Still open`` style of ``/fix``.
+    """
 
     def test_a_gated_retry_loop_beside_an_open_one_does_not_say_the_state_moves_on(
         self,

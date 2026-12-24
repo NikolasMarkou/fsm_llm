@@ -1,12 +1,4 @@
-"""Plan 32019baf steps 23 and 24: the monitor serves a role catalog (``--roles FILE``, ``attach_roles``).
-
-Step 23: the flag (a bad file is one stderr line and exit 1, before the server starts), the attach and
-its read-only property, the restart copy of the lifespan (D-055), the ``roles`` key of
-``/api/capabilities`` (names only, present only when a catalog is attached, so the capabilities of a
-monitor with no catalog are byte for byte what they were) and the new fields of the snapshot models.
-Step 24 (the launch) is the second half of this file. No model, no network: the catalog's
-connections are ``ScriptedLLM`` doubles and the file's interfaces are never built.
-"""
+"""Plan 32019baf steps 23 and 24: the monitor serves a role catalog (``--roles FILE``, ``attach_roles``)."""
 
 from __future__ import annotations
 

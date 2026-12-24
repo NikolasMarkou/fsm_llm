@@ -1,20 +1,4 @@
-"""Tests for the design session file: ``core.design_library`` and ``meta.design.store`` (plan 030aea07, step 22).
-
-The file is DATA FROM DISK, as a library document is. The rows hold, no model and no network:
-
-(a) ``core.design_library``: the confined path, the exclusive create, the atomic replace, the size caps, a
-    symlink anywhere on the path, a path-like or NUL name, a deep nest, listing;
-(b) ``store.encode_design`` and ``decode_design``: the round trip, what is never stored, and the strict
-    refusal of every wrong tag, version, type, count, number and source in one plain sentence;
-(c) HOSTILE FILES: a prompt marker in a request line, a spec that is not JSON or that spells a marker, a
-    path-like name, a forged digest, NaN and huge times, an oversized file, a huge version list;
-(d) ``find_design`` and ``list_saved_sessions``;
-(e) ``DraftHistory.revision`` and ``restore``;
-(f) ``core.fsm_library`` reads a file nested too deep as ``invalid`` (it raised ``RecursionError``);
-(g) the planted mutants of this step are run by a script against the rows of this file and of
-    ``test_design_resume.py``, ``test_design_resume_cli.py`` and the monitor and page rows (see
-    ``findings/live-step22.md`` of the plan).
-"""
+"""Tests for the design session file: ``core.design_library`` and ``meta.design.store``."""
 
 from __future__ import annotations
 

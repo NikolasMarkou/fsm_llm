@@ -183,11 +183,7 @@ class TestGreaterThanChaining:
 
 
 class TestHandlerMetadataLeak:
-    """B9: handler metadata under internal-prefix keys is filtered by get_user_visible_data.
-
-    D-003 (plan 0068b055): the bare key ``system`` is no longer special-cased;
-    it is an ordinary key. Metadata belongs under ``_``/``system_``/``internal_``.
-    """
+    """B9: handler metadata under internal-prefix keys is filtered by get_user_visible_data."""
 
     def test_system_key_filtered_from_visible_data(self):
         from fsm_llm.core.definitions import FSMContext
