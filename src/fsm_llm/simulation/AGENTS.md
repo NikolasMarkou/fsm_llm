@@ -23,7 +23,7 @@ Purpose: The generic simulator for FSM definitions: a scripted turn loop, budget
 
 ## Rules
 
-- It imports no consumer: only core, `llm`, `runtime`, `engine` and the kernel. Never `eval`, `synthesis`, `agents`, `meta`, `workflows`, `reasoning`, `monitor`, `testing` or an entry module (`.importlinter`, contract `simulation-imports-no-consumer` and the layers contract; `tests/test_fsm_llm/test_simulation_layering.py`).
+- It imports no consumer: only core, `llm`, `runtime`, `engine` and the kernel. Never `eval`, `synthesis`, `agents`, `meta`, `workflows`, `reasoning`, `monitor`, `testing` or an entry module (`.importlinter`, the layers, testing and entry contracts; `tests/test_fsm_llm/test_simulation_layering.py`).
 - The executor is the interface the caller gave: one object, metered through its `usage()`, never closed, never replaced and never rebuilt from a model name.
 - A `Trial` is data and carries no verdict. Do not add an expectation or a pass or fail field to it; the consumer judges.
 - The `Simulator` is handed turns only and never reads a model-written field of a scenario.

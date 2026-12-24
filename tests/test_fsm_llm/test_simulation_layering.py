@@ -1,7 +1,7 @@
 """`fsm_llm.simulation` is a layer package that imports no consumer (plan c720601d, step 2, R1).
 
-Rows: the new contract has the pinned shape, the kernel and core contracts name the package, and
-a consumer import planted in a copy of the tree turns the contract BROKEN (never vacuous).
+Rows: the layers contract places it below its consumers, the kernel contract names it, and a
+consumer import planted in a copy of the tree turns a contract BROKEN (never vacuous).
 `import fsm_llm` and `import fsm_llm.simulation` load no consumer: see `test_import_laziness.py`.
 """
 
@@ -15,23 +15,10 @@ from tests.test_fsm_llm_regression.test_import_contract import (
     CONFIG,
     SRC,
     _contracts,
+    _is_reported_broken,
     _run,
     needs_linter,
 )
-
-CONTRACT = "simulation-imports-no-consumer"
-CONSUMERS = {
-    "__main__",
-    "agents",
-    "eval",
-    "meta",
-    "reasoning",
-    "run_cli",
-    "runner",
-    "synthesis",
-    "testing",
-    "workflows",
-}
 
 
 def _names(section: dict, field: str) -> set[str]:
@@ -39,15 +26,6 @@ def _names(section: dict, field: str) -> set[str]:
 
 
 class TestTheContractShape:
-    def test_the_contract_forbids_every_consumer_from_the_package(self) -> None:
-        section = _contracts()[CONTRACT]
-
-        assert section["type"] == "forbidden"
-        assert _names(section, "source_modules") == {"simulation"}
-        assert _names(section, "forbidden_modules") == CONSUMERS
-        assert "ignore_imports" not in section["fields"]
-        assert "allow_indirect_imports" not in section["fields"]
-
     def test_the_dashboard_is_kept_off_by_the_kernel_wheel_contract(self) -> None:
         # a distribution of `packages/`: no module of `fsm_llm` imports it, with no
         # exception, so it needs no line in the contract of this package
@@ -56,10 +34,9 @@ class TestTheContractShape:
         assert "fsm_llm_monitor" in section["fields"]["forbidden_modules"]
         assert "ignore_imports" not in section["fields"]
 
-    def test_the_kernel_and_core_contracts_name_the_package(self) -> None:
-        for name in ("kernel-imports-no-layer", "core-imports-no-higher-layer"):
-            forbidden = _names(_contracts()[name], "forbidden_modules")
-            assert "simulation" in forbidden, name
+    def test_the_kernel_contract_names_the_package(self) -> None:
+        section = _contracts()["kernel-imports-no-layer"]
+        assert "simulation" in _names(section, "forbidden_modules")
 
     def test_the_layers_contract_places_it_below_the_consumers(self) -> None:
         rows = [
@@ -87,7 +64,13 @@ class TestAPlantedConsumerImportIsRefused:
         shutil.copy(CONFIG, tree / ".importlinter")
         path = tree / "fsm_llm" / "simulation" / "__init__.py"
         original = path.read_text(encoding="utf-8")
-        for target in ("eval", "synthesis", "agents", "testing"):
+        layers = "Section 5.2 layers"
+        for target, contract in (
+            ("eval", layers),
+            ("synthesis", layers),
+            ("agents", layers),
+            ("testing", "no library module imports fsm_llm.testing"),
+        ):
             path.write_text(
                 original + f"import fsm_llm.{target}  # planted\n", encoding="utf-8"
             )
@@ -96,5 +79,5 @@ class TestAPlantedConsumerImportIsRefused:
             finally:
                 path.write_text(original, encoding="utf-8")
             assert result.returncode == 1, (target, result.stdout[-1500:])
-            assert "fsm_llm.simulation imports no eval" in result.stdout, target
+            assert _is_reported_broken(contract, result.stdout), target
             assert re.search(r"Contracts: \d+ kept, [1-9]\d* broken", result.stdout)

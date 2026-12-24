@@ -7,7 +7,7 @@ Purpose: The FSM language: what a definition or an executable document is, wheth
 
 - In: the pydantic models and load rules, the state-kind registry, JsonLogic evaluation, transition ranking, the static checks and the model-origin gates, diagrams, the plain-file libraries, and the vocabularies and seams the upper layers share (`codes.py`, `results.py`, `names.py`, `tool_observer.py`, `redaction.py`).
 - Out: running a turn or a state (`engine/`), any model call (`llm/`), running a tool (`tools/`), approvals (`policy/`), writing the event log (`runtime/`), the synthesis gates (`synthesis/`, whose gate G5 imports its predicates from here).
-- Bottom layer: `core` imports the kernel (`constants`, `logging`, `text`, `fileio`, `security`, and `cli_support` only inside a function), `pydantic` and itself. The contract `core-imports-no-higher-layer` in `.importlinter` forbids every layer and subpackage above it.
+- Bottom layer: `core` imports the kernel (`constants`, `logging`, `text`, `fileio`, `security`, and `cli_support` only inside a function), `pydantic` and itself. The layers contract in `.importlinter` forbids every layer and subpackage above it.
 - `core/__init__.py` is empty: import from a module or a nested package by name. The console scripts `fsm-llm-validate` (`verify/cli.py`) and `fsm-llm-visualize` (`visualize/cli.py`) live here.
 
 ## Layout
