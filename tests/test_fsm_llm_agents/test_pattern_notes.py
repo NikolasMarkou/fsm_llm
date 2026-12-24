@@ -3,8 +3,7 @@
 (a) a file that requires tools built with none is an ``AgentError``, not a ``TypeError``; (b) a run of
 a file that takes a verifier never ships an unverified answer; (c) the writer an ``on_iteration`` hook gets refuses a secret-looking entry as well
 as an internal-prefixed key; (e) an option named like an ``AgentSettings`` field a file may not set
-(``instructions``, ``force_final_tool``, ...) is refused, so no option puts text into the prompt;
-(f) the ``--info`` text of ``python -m fsm_llm.agents`` states no count.
+(``instructions``, ``force_final_tool``, ...) is refused, so no option puts text into the prompt.
 """
 
 from __future__ import annotations

@@ -8,7 +8,7 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 - Here: the pattern and team documents, the `Agent` facade and `create_agent`, the private primitives a `call` or `parallel` state of a pattern applies, tool and memory adapters (MCP, A2A over HTTP, semantic and working memory, a Python tool loader), and the patterns served as executables of kind `pattern`.
 - Not here: the engine and its run loop (`fsm_llm.engine`), `ToolRegistry` and `@tool` (`fsm_llm.tools`), `HumanInTheLoop` and the approval vocabulary (`fsm_llm.policy`), the approval gate and the grant (`engine/api/primitive_approval.py`), the OKF and Agent Skills formats and their agent tools (the distributions `llm-fsm-okf` and `llm-fsm-skills`, which import this package), the meta-builder (`fsm_llm.meta`).
 - Imported by name (`from fsm_llm.agents import create_agent`); `import fsm_llm` never loads it. It adds no dependency of its own: `mcp.py` needs the extra `mcp`, `RemoteAgentTool` needs `a2a` (httpx), `AgentServer` needs fastapi and uvicorn.
-- No console script. `python -m fsm_llm.agents` only prints information (`--info`, `--version`).
+- No console script.
 
 ## Layout
 
