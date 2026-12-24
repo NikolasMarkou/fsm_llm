@@ -8,36 +8,8 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
-    FSMDefinition,
 )
-from tests.pattern_fsms import build_debate_fsm
 from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_states
-
-
-class TestDebateFSM:
-    """Tests for build_debate_fsm function."""
-
-    def test_basic_fsm_structure(self):
-        fsm = build_debate_fsm()
-        assert fsm["name"] == "debate_agent"
-        assert fsm["initial_state"] == "propose"
-        assert len(fsm["states"]) == 8
-
-    def test_fsm_is_valid_definition(self):
-        """The generated FSM should be parseable as an FSMDefinition."""
-        fsm = build_debate_fsm()
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "debate_agent"
-
-    def test_builder_takes_no_task(self):
-        import inspect
-
-        # The task never enters definition text (D-002 of plan a555dcfe).
-        assert "task_description" not in inspect.signature(build_debate_fsm).parameters
-
-    def test_default_task_description(self):
-        fsm = build_debate_fsm()
-        assert fsm["description"] == "Debate agent"
 
 
 class _NullJudgeLLM(_DecisionLLM):

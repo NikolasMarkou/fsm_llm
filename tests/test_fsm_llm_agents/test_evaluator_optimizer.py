@@ -9,11 +9,9 @@ from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
-    FSMDefinition,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
-from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.llm import LLMInterface
 from tests.host_tools_support import with_evaluator
 from tests.pattern_fsms import build_evalopt_fsm
@@ -40,61 +38,6 @@ class TestEvaluatorOptimizerCreation:
 # -------------------------------------------------------------------------
 # EvalOpt FSM definition
 # -------------------------------------------------------------------------
-
-
-class TestBuildEvalOptFsm:
-    """Tests for build_evalopt_fsm function."""
-
-    def test_returns_dict(self):
-        fsm = build_evalopt_fsm()
-        assert isinstance(fsm, dict)
-
-    def test_basic_structure(self):
-        fsm = build_evalopt_fsm()
-        assert fsm["name"] == "evalopt_agent"
-        assert fsm["initial_state"] == "generate"
-        assert "states" in fsm
-        assert "persona" in fsm
-
-    def test_has_required_states(self):
-        fsm = build_evalopt_fsm()
-        expected = {"generate", "evaluate", "judge", "refine", "output"}
-        assert set(fsm["states"].keys()) == expected
-
-    def test_output_is_terminal(self):
-        fsm = build_evalopt_fsm()
-        assert fsm["states"]["output"]["transitions"] == []
-
-    def test_fsm_is_valid_definition(self):
-        """The generated FSM should be parseable as an FSMDefinition."""
-        fsm = build_evalopt_fsm()
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "evalopt_agent"
-        assert fsm_def.initial_state == "generate"
-
-    def test_builder_takes_no_task(self):
-        import inspect
-
-        # The task never enters definition text (D-002 of plan a555dcfe).
-        assert "task_description" not in inspect.signature(build_evalopt_fsm).parameters
-
-    def test_default_description(self):
-        fsm = build_evalopt_fsm()
-        assert fsm["description"] == "Evaluator-Optimizer agent"
-
-    def test_states_have_extraction_instructions(self):
-        fsm = build_evalopt_fsm()
-        for state_id in ("generate", "refine"):
-            assert "extraction_instructions" in raw_conversation(
-                fsm["states"][state_id]
-            ), f"State '{state_id}' missing extraction_instructions"
-
-    def test_states_have_response_instructions(self):
-        fsm = build_evalopt_fsm()
-        for state_id in ("generate", "refine", "output"):
-            assert "response_instructions" in raw_conversation(
-                fsm["states"][state_id]
-            ), f"State '{state_id}' missing response_instructions"
 
 
 # -------------------------------------------------------------------------

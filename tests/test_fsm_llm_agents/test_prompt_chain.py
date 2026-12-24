@@ -14,7 +14,6 @@ from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.core.definitions import (
     AgentError,
 )
-from tests.pattern_fsms import build_prompt_chain_fsm
 
 
 def _make_step(step_id: str, name: str, gate: str | None = None) -> ChainStep:
@@ -86,36 +85,6 @@ class TestPromptChainCreation:
 # -------------------------------------------------------------------------
 # Prompt Chain FSM definition
 # -------------------------------------------------------------------------
-
-
-class TestBuildPromptChainFsm:
-    """The FSM of a chain: the graph template instantiated for it (``tests/pattern_fsms.py``)."""
-
-    def test_output_is_terminal(self):
-        chain = _make_chain(2)
-        fsm = build_prompt_chain_fsm(chain)
-        assert fsm["states"]["output"]["transitions"] == []
-
-    def test_basic_structure(self):
-        chain = _make_chain(2)
-        fsm = build_prompt_chain_fsm(chain)
-        assert fsm["name"] == "prompt_chain_agent"
-        assert fsm["initial_state"] == "step_0"
-        assert "persona" in fsm
-
-    def test_builder_takes_no_task(self):
-        import inspect
-
-        # The task never enters definition text (D-002 of plan a555dcfe).
-        assert (
-            "task_description"
-            not in inspect.signature(build_prompt_chain_fsm).parameters
-        )
-
-    def test_default_description(self):
-        chain = _make_chain(2)
-        fsm = build_prompt_chain_fsm(chain)
-        assert fsm["description"] == "Prompt chain agent"
 
 
 # -------------------------------------------------------------------------

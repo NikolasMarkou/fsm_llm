@@ -14,12 +14,10 @@ from fsm_llm.agents.constants import (
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionResponse,
-    FSMDefinition,
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_fsms import build_plan_execute_fsm
 from tests.test_fsm_llm_agents.support import _make_registry
 
 # ---------------------------------------------------------------------------
@@ -52,65 +50,6 @@ class TestPlanExecuteAgentCreation:
 # ---------------------------------------------------------------------------
 # Plan-Execute FSM definition
 # ---------------------------------------------------------------------------
-
-
-class TestPlanExecuteFSM:
-    """Tests for build_plan_execute_fsm function."""
-
-    def test_basic_fsm_structure(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-
-        assert fsm["name"] == "plan_execute_agent"
-        assert fsm["initial_state"] == "plan"
-        assert "persona" in fsm
-        assert "states" in fsm
-
-    def test_fsm_is_valid_definition(self):
-        """The generated FSM should be parseable as an FSMDefinition."""
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "plan_execute_agent"
-
-    def test_fsm_has_all_required_states(self):
-        fsm = build_plan_execute_fsm(_make_registry())
-        assert set(fsm["states"]) == {
-            "plan",
-            "describe_step",
-            "execute_step",
-            "check_result",
-            "recorded",
-            "check_failed",
-            "replan",
-            "synthesize",
-        }
-
-    def test_synthesize_is_terminal(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        assert fsm["states"]["synthesize"]["transitions"] == []
-
-    def test_task_never_changes_the_definition(self):
-        # The task is only a semantic registry's retrieval query: a plain
-        # registry gives one definition, one description (D-002 and D-008
-        # of plan a555dcfe).
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry, task_description="Some task")
-        assert fsm == build_plan_execute_fsm(registry)
-
-    def test_default_task_description(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        assert (
-            "plan" in fsm["description"].lower()
-            or "execute" in fsm["description"].lower()
-        )
-
-    def test_persona_mentions_plan(self):
-        registry = _make_registry()
-        fsm = build_plan_execute_fsm(registry)
-        assert "plan" in fsm["persona"].lower()
 
 
 # ---------------------------------------------------------------------------

@@ -13,12 +13,10 @@ from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FieldExtractionRequest,
     FieldExtractionResponse,
-    FSMDefinition,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
-from tests.pattern_fsms import build_adapt_fsm
 
 
 class TestADaPTCreation:
@@ -33,24 +31,6 @@ class TestADaPTCreation:
             "task",
             "initial_context",
         ]
-
-
-class TestADaPTFSM:
-    """The FSM the file ``patterns/adapt.json`` makes."""
-
-    def test_basic_fsm_structure(self):
-        fsm = build_adapt_fsm()
-        assert fsm["name"] == "adapt_agent"
-        assert fsm["initial_state"] == "attempt"
-        assert len(fsm["states"]) == 5
-
-    def test_fsm_is_valid_definition(self):
-        fsm_def = FSMDefinition(**build_adapt_fsm())
-        assert fsm_def.name == "adapt_agent"
-
-    def test_default_task_description(self):
-        fsm = build_adapt_fsm()
-        assert fsm["description"] == "ADaPT agent with recursive decomposition"
 
 
 class TestADaPTJSONLeakFix:

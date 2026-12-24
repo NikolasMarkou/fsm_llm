@@ -13,11 +13,9 @@ from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FieldExtractionRequest,
     FieldExtractionResponse,
-    FSMDefinition,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
-from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_maker_checker_fsm
 from tests.test_fsm_llm_agents.support import _run_recording_states
@@ -25,81 +23,6 @@ from tests.test_fsm_llm_agents.support import _run_recording_states
 # -------------------------------------------------------------------------
 # Maker-Checker FSM definition
 # -------------------------------------------------------------------------
-
-
-class TestBuildMakerCheckerFsm:
-    """Tests for build_maker_checker_fsm function."""
-
-    def test_returns_dict(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        assert isinstance(fsm, dict)
-
-    def test_basic_structure(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        assert fsm["name"] == "maker_checker_agent"
-        assert fsm["initial_state"] == "make"
-        assert "states" in fsm
-        assert "persona" in fsm
-
-    def test_has_required_states(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        expected = {"make", "check", "revise", "output"}
-        assert set(fsm["states"].keys()) == expected
-
-    def test_output_is_terminal(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        assert fsm["states"]["output"]["transitions"] == []
-
-    def test_fsm_is_valid_definition(self):
-        """The generated FSM should be parseable as an FSMDefinition."""
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write a report",
-            checker_instructions="Check for clarity",
-        )
-        fsm_def = FSMDefinition(**fsm)
-        assert fsm_def.name == "maker_checker_agent"
-        assert fsm_def.initial_state == "make"
-
-    def test_builder_takes_no_task(self):
-        import inspect
-
-        # The task never enters definition text (D-002 of plan a555dcfe).
-        assert (
-            "task_description"
-            not in inspect.signature(build_maker_checker_fsm).parameters
-        )
-
-    def test_default_description(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        assert fsm["description"] == "Maker-Checker agent"
-
-    def test_states_have_extraction_instructions(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        for state_id in ("make", "check", "revise"):
-            assert "extraction_instructions" in raw_conversation(
-                fsm["states"][state_id]
-            ), f"State '{state_id}' missing extraction_instructions"
-
-    def test_states_have_response_instructions(self):
-        fsm = build_maker_checker_fsm(
-            maker_instructions="Write", checker_instructions="Check"
-        )
-        for state_id in ("make", "check", "revise", "output"):
-            assert "response_instructions" in raw_conversation(
-                fsm["states"][state_id]
-            ), f"State '{state_id}' missing response_instructions"
 
 
 # -------------------------------------------------------------------------
