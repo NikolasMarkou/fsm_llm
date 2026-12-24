@@ -16,40 +16,30 @@ from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 from fsm_llm_monitor.instance_manager.roles import (
     role_error_text,
 )
-from fsm_llm_monitor.server import app, configure
-from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
+from fsm_llm_monitor.server import app, configure, get_manager
+from tests.test_fsm_llm_monitor.support import (
+    QuickAgent,
+    _manager,
+    run_main_cli,
+)
 from tests.test_fsm_llm_monitor.test_agent_types import _doc, _user_registry, _write
 
 pytestmark = pytest.mark.usefixtures("reset_app")
-
-KEY_ENV = "ROLE_WIRING_KEY"
 
 
 def _catalog() -> RoleCatalog:
     return RoleCatalog({"strong": ScriptedLLM(["x"]), "fast": ScriptedLLM(["y"])})
 
 
-def _file(tmp_path, doc=None):
+def test_the_roles_flag_attaches_the_catalog_and_reads_no_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("ROLE_WIRING_KEY", raising=False)
+    fast = {"model": "ollama_chat/m", "api_key_env": "ROLE_WIRING_KEY"}
     path = tmp_path / "roles.json"
-    path.write_text(
-        json.dumps(
-            doc
-            or {
-                "connections": {
-                    "fast": {"model": "ollama_chat/m", "api_key_env": KEY_ENV},
-                    "strong": {"model": "anthropic/claude-sonnet-4-20250514"},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    return path
-
-
-def _bad(tmp, text):
-    path = tmp / "bad.json"
-    path.write_text(text, encoding="utf-8")
-    return path
+    path.write_text(json.dumps({"connections": {"fast": fast}}), encoding="utf-8")
+    run_main_cli(monkeypatch, "--roles", str(path))
+    catalog = get_manager().roles
+    assert catalog.facts()["connections"] == ["fast"]
+    assert catalog.built_interfaces() == ()  # a key is read at the first use
 
 
 # ---------------------------------------------------------------------------------------------
@@ -115,6 +105,48 @@ def _serve(catalog=None):
         manager.attach_roles(catalog)
     configure(manager=manager)
     return TestClient(app), manager
+
+
+class TestAnFsmWhoseStateWearsARole:
+    def test_a_persona_only_role_needs_no_catalog(self, base):
+        calm = copy.deepcopy(_PIPELINE)
+        calm["roles"] = {"writer": {"persona": "Calm"}}
+        client, manager = _serve()
+        assert _launch(client, calm).status_code == 200
+        (managed,) = manager._instances.values()
+        conversation_id, _ = manager.start_conversation(managed.instance_id)
+        assert (
+            client.get(f"/api/conversations/{conversation_id}").json().get("role")
+            is None
+        )
+        manager.send_message(managed.instance_id, conversation_id, "go")
+        body = client.get(f"/api/conversations/{conversation_id}").json()
+        assert (body["current_state"], body["role"]) == ("draft", "writer")
+
+    @pytest.mark.parametrize(
+        ("catalog", "text"),
+        [
+            (None, "start the monitor with --roles FILE"),
+            ({"other": ScriptedLLM()}, "that the --roles file does not define"),
+        ],
+        ids=["no-catalog", "no-connection"],
+    )
+    def test_a_connection_nobody_defines_refuses_the_launch(self, base, catalog, text):
+        client, manager = _serve(catalog and RoleCatalog(catalog))
+        resp = _launch(client, _PIPELINE)
+        assert resp.status_code == 400
+        assert "'writer'" in resp.json()["detail"] and text in resp.json()["detail"]
+        assert manager.list_instances(None) == []
+
+    def test_the_role_state_is_answered_by_its_own_connection(self, base):
+        writer = ScriptedLLM(responses={"draft": "A draft."})
+        client, manager = _serve(RoleCatalog({"writer": writer}))
+        assert _launch(client, _PIPELINE).status_code == 200
+        (managed,) = manager._instances.values()
+        conversation_id, _ = manager.start_conversation(managed.instance_id)
+        reply = manager.send_message(managed.instance_id, conversation_id, "go")
+        assert reply["response"] == "A draft."
+        assert len(base.calls("generate_response")) == 1  # the greeting only
 
 
 class TestTheWordsOfARoleRefusal:

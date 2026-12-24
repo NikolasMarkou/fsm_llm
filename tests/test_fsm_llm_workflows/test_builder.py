@@ -13,21 +13,6 @@ from fsm_llm.workflows.builder import END, FAILED, Workflow
 from fsm_llm.workflows.exceptions import WorkflowDefinitionError
 
 
-def _total(order_id: str) -> dict[str, Any]:
-    return {"total": 1200 if order_id == "big" else 10}
-
-
-def _order() -> Workflow:
-    return (
-        Workflow("order")
-        .step("check", _total, takes=["order_id"], gives=["total"],
-              when=[({">": [{"var": "total"}, 100]}, "manual")], next="auto")
-        .step("manual", lambda total: {"lane": "manual"}, takes=["total"],
-              gives=["lane"], next=END)
-        .step("auto", lambda total: {"lane": "auto"}, takes=["total"], gives=["lane"])
-    )  # fmt: skip
-
-
 def test_a_failing_part_takes_the_failure_edge() -> None:
     def broken() -> dict[str, Any]:
         raise ValueError("no")
@@ -88,17 +73,6 @@ def test_a_parallel_part_has_a_time_limit_of_its_own() -> None:
         .run()
     )
     assert (result.status, result.reason) == (Status.FAILED, Reason.BRANCH_FAILED)
-
-
-class _Capture:
-    """Stands in for ``API`` to read what the builder hands it."""
-
-    kwargs: dict[str, Any]
-
-    @classmethod
-    def from_definition(cls, definition: Any, **kwargs: Any) -> str:
-        cls.kwargs = kwargs
-        return "api"
 
 
 def test_a_flow_that_asks_a_model_with_none_configured_is_refused(

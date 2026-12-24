@@ -714,16 +714,6 @@ def _cfg() -> dict[str, Any]:
     return {"model": "mock/model", "max_iterations": 6}
 
 
-def _maker_checker(llm: LLMInterface | None = None) -> Agent:
-    return Agent(
-        "maker_checker",
-        **_cfg(),
-        maker_instructions="m",
-        checker_instructions="c",
-        llm_interface=llm or _NullLLM(),
-    )
-
-
 def _maker_checker_agent(llm: LLMInterface | None = None) -> Agent:
     """A ``maker_checker`` ``Agent`` (its result is a ``RunResult``)."""
     return Agent(
@@ -733,10 +723,6 @@ def _maker_checker_agent(llm: LLMInterface | None = None) -> Agent:
         max_iterations=6,
         llm_interface=llm or _NullLLM(),
     )
-
-
-def _debate() -> Agent:
-    return Agent("debate", **_cfg(), llm_interface=_NullLLM(), max_rounds=1)
 
 
 _MC_FORGERY = {

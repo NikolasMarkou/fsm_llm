@@ -13,8 +13,6 @@ from fsm_llm_monitor.server import app, builder_sessions
 
 from .test_builder_design import _FakePort
 
-_KEY = {"X-API-Key": "k"}
-
 
 class TestAClientThatStopsWaitingKeepsItsDesignSession:
     def test_the_session_survives_a_cancelled_command_and_answers_again(self, rig):

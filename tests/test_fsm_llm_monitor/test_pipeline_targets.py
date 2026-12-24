@@ -20,6 +20,7 @@ from fsm_llm_monitor.pipeline import (
     TOOL_AGENTS,
     catalog,
     check_preset,
+    compile_pipeline,
     load_tools,
     pipeline_targets,
     preset_policy,
@@ -85,13 +86,6 @@ _THREE = (
     ("analyse", f"{_NAME}-analyse"),
     ("critique", "reasoning.analytical"),
 )
-
-
-def _context() -> dict[str, Any]:
-    return {
-        "request": "Which database?",
-        **{f"task_{step}": f"do {step}" for step, _ in _THREE},
-    }
 
 
 class TestToolPreset:
@@ -278,6 +272,32 @@ def _read(fsm, presets, registry=None):
     return read_pipeline(
         _NAME, fsm, presets.__getitem__, registry or default_registry()
     )
+
+
+class TestCompileAndRead:
+    """The cards compile to one FSM of ``call`` states and read back whole."""
+
+    _CARDS = (_card("a", "react", tools=["lookup"]), _card("b", "adapt"))
+
+    def _compile(self, *cards):
+        return compile_pipeline(_NAME, "a pipeline", list(cards), default_registry())
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            lambda fsm, presets: fsm.update(persona="p"),
+            lambda fsm, presets: fsm["states"]["a"]["call"].update(max_steps=3),
+            lambda fsm, presets: presets["pl-a"].update(extra=1),
+            lambda fsm, presets: presets["pl-a"]["requires"].update(callables=["x"]),
+            lambda fsm, presets: presets["pl-a"].update(body={"extends": "summarize"}),
+        ],
+        ids=["persona", "budget", "preset-field", "preset-callable", "preset-base"],
+    )
+    def test_a_hand_edited_document_is_refused(self, edit):
+        fsm, presets = self._compile(*self._CARDS)
+        edit(fsm, presets)
+        with pytest.raises(ValueError, match="not a Steps pipeline"):
+            _read(fsm, presets)
 
 
 class TestSaveAndOpen:

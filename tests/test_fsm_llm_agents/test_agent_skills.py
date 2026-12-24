@@ -31,7 +31,6 @@ from fsm_llm_skills.constants import (
 from tests.pattern_fsms import build_native_fc_fsm
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
-_TOOLS = ("skill_list", "skill_load", "skill_read")
 _MARKERS = ("namepwn-1", "DESCPWN-2", "BODYPWN-3", "FILEPWN-4", "TEXTPWN-5")
 _M_NAME, _M_DESC, _M_BODY, _M_FILE, _M_TEXT = _MARKERS
 _ESC, _BIDI, _NUL = chr(0x1B), chr(0x202E), chr(0)

@@ -3,24 +3,11 @@
 from __future__ import annotations
 
 import threading
-from typing import Annotated
 
 import pytest
 
-from fsm_llm.agents import CachingToolRegistry, RetryingToolRegistry, tool
+from fsm_llm.agents import CachingToolRegistry, RetryingToolRegistry
 from fsm_llm.tools import ToolCall, ToolRegistry
-
-
-@tool
-def search(query: Annotated[str, "the search query"]) -> str:
-    """Search the web."""
-    return f"results for {query}"
-
-
-@tool
-def add(a: int, b: int) -> str:
-    """Add two numbers."""
-    return str(a + b)
 
 
 class TestGetJsonSchemas:

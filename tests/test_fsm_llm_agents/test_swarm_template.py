@@ -16,7 +16,6 @@ from typing import Any
 
 from fsm_llm.agents import Agent
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.memory import BUFFER_METADATA, WorkingMemory
@@ -95,14 +94,6 @@ def _registry(*documents: dict[str, Any]) -> ExecutableRegistry:
     for document in documents:
         registry.add_document(document)
     return registry
-
-
-def _callables(**objects: Any) -> NameRegistry:
-    """The host objects of a ``RunContext``, by name."""
-    callables: NameRegistry[Any] = NameRegistry("callables")
-    for name, value in objects.items():
-        callables.register(name, value)
-    return callables
 
 
 def _members(*names: str) -> list[dict[str, Any]]:

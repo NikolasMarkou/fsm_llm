@@ -310,14 +310,6 @@ class TestAgentConcurrencyHardening:
         assert rr["error"] == "Agent has not completed yet"
 
 
-# should_terminate is grounded only by the tool observation, so the scripted
-# run is: think (pick the tool), act (run it), think (conclude), conclude.
-_REACT_FACTS: dict = {
-    "tool_name": ("lookup", "capital"),
-    "tool_input": ({"query": "capital of France"}, "capital"),
-    "should_terminate": (True, "is Paris"),
-}
-
 _CHAT_FSM: dict = {
     "name": "NameCapture",
     "description": "Ask for a name, then greet",
@@ -760,16 +752,6 @@ class TestSnapshotAndActivityEdges:
         shown = snapshot_from_api(api, "c1", show_internal_keys=True)
         assert shown is not None
         assert shown.context_data == {"city": "Oslo", "_internal": 1, "system_x": 2}
-
-
-def _chat_api(llm_text: str = "What is your name?"):
-    """A real ``API`` on a scripted interface, as a caller would attach."""
-    from fsm_llm import API
-    from fsm_llm.testing import MockLLM2Interface
-
-    return API.from_definition(
-        _CHAT_FSM, llm_interface=MockLLM2Interface(response_text=llm_text)
-    )
 
 
 class TestARefusedFsmLaunchClosesItsApi:

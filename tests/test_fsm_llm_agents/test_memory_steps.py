@@ -30,13 +30,12 @@ from fsm_llm.agents.auto_memory_steps import (
     recall_step,
     remember_step,
 )
+from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-
-_FACT = "My name is Ada. Remember it."
 
 
 class _Memory:
@@ -101,6 +100,14 @@ class TestTheBytes:
 
 
 class TestTheForms:
+    def test_the_private_tools_are_in_no_list_a_model_picks_from(self) -> None:
+        agent = _agent(_Memory())
+        held = {t.name for t in graph_api_kwargs(agent)["tools"].list_tools()}
+        assert {"search", RECALL_TOOL, REMEMBER_TOOL} <= held
+        call = str(_fsm("auto_memory")["states"]["run_tool"]["call"])
+        assert RECALL_TOOL not in call and REMEMBER_TOOL not in call
+        assert RECALL_TOOL not in agent.tools
+
     def test_a_host_tool_named_like_a_private_one_is_refused(self) -> None:
         tools = runs._tools()
         tools.register_function(

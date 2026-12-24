@@ -21,6 +21,7 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm_monitor.server import app, configure, get_manager
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import spawn_support as spawn
+from tests.test_fsm_llm import test_team_primitives as team_rows
 from tests.test_fsm_llm.test_executable_adapters import _doc
 from tests.test_fsm_llm.test_wait_engine import _definition
 from tests.test_fsm_llm_monitor.support import _manager
@@ -67,6 +68,53 @@ def recorded(tmp_path: Path) -> SimpleNamespace:
     return SimpleNamespace(
         root=tmp_path, waiting=waiting, done=done, parent=parent, child=child
     )
+
+
+class TestRunsView:
+    def test_each_run_shows_its_status_its_wait_its_notices_and_its_kin(
+        self, recorded: Any
+    ) -> None:
+        rows = _rows(_serve(recorded.root))
+        waiting, done = rows[recorded.waiting], rows[recorded.done]
+        assert (waiting["executable"], waiting["status"], waiting["waiting"]) == (
+            "pay",
+            "open",
+            "awaiting_notice",
+        )
+        assert (done["status"], done["waiting"]) == ("ok", None)
+        assert done["notices"] == [
+            {"notice": "paid", "source": "user", "sent": 1, "delivered": 1}
+        ]
+        parent, child = rows[recorded.parent], rows[recorded.child]
+        assert (parent["children"], parent["members"]) == ([recorded.child], ["scout"])
+        assert (child["parent"], child["status"]) == (recorded.parent, "ok")
+
+    def test_no_payload_value_or_reference_leaves(self, recorded: Any) -> None:
+        text = _serve(recorded.root).get("/api/runs").text
+        for hidden in ("hunter2", "child-done", "_ref", "sha256"):
+            assert hidden not in text
+
+    def test_a_team_shows_member_and_key_names_and_no_value_or_claim(
+        self, tmp_path: Path
+    ) -> None:
+        registry = spawn.registry(team_rows.crew(), spawn.worker(hold=True))
+        with EventLog(tmp_path) as log:
+            runner = team_rows.team_runner(registry, log)
+            root = runner.start("crew").handle
+            assert root is not None
+            spawn.wait_children(runner)
+            for entry in ("plan", "api_key"):
+                team_rows.use(
+                    runner, root, "team_remember", entry=entry, value="hunter2"
+                )
+            team_rows.use(runner, root, "team_claim", entry="job1")
+            runner.close()
+        client = _serve(tmp_path)
+        row = _rows(client)[root]
+        assert (row["members"], row["memory"]) == (["scout"], {"core": ["plan"]})
+        text = client.get("/api/runs").text
+        for hidden in ("hunter2", "job1", "api_key"):
+            assert hidden not in text
 
 
 # ---- a `call` state in an FSM launch -------------------------------------------------------------

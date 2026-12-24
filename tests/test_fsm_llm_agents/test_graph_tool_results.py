@@ -133,3 +133,19 @@ class TestWhatTheViewKeeps:
         assert registry.get("search") is definition
         raw = registry.execute(ToolCall(tool_name="search", parameters={"x": "1"}))
         assert raw.result == _SHAPES["dict_9000"]
+
+
+def test_a_result_with_no_text_runs_once_and_says_so():
+    ran: list[str] = []
+
+    def search(x: str) -> Any:
+        ran.append(x)
+        return _Broken()
+
+    agent = Agent(
+        "react", _registry(search), llm_interface=ScriptedModel(), **_config()
+    )
+    (entry,) = agent.run("do it").outputs["agent_trace"]
+    assert ran == ["1"]
+    assert entry["tool_status"] == "success"
+    assert "could not be shown" in entry["observation"]

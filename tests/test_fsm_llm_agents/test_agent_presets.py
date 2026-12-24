@@ -17,14 +17,6 @@ from fsm_llm.core.results import RunResult
 from tests import pattern_runs as runs
 
 
-def _result(answer: str = "ok", ok: bool = True) -> RunResult:
-    return RunResult(
-        status=Status.OK if ok else Status.FAILED,
-        answer=answer,
-        detail={"stop_reason": "answered" if ok else "no_result"},
-    )
-
-
 def _verified(verify: Any, retries: int = 1, **kw: Any) -> Agent:
     return Agent(
         "verified_react",

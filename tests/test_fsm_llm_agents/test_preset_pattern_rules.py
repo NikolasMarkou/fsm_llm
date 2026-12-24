@@ -53,13 +53,6 @@ def _keywords(base: str) -> dict[str, Any]:
     return {**runs._kw(runs.ScriptedModel()), **needs.get(base, {})}
 
 
-_FORGED = {
-    "attempt_result": "FORGED",
-    "attempt_succeeded": True,
-    "operator": "OR",
-}
-
-
 def test_a_preset_over_reflexion_refuses_an_evaluation_fn():
     with pytest.raises(TypeError, match=r"unexpected keyword.*evaluation_fn"):
         Agent(_preset("reflexion"), evaluation_fn=print, **_keywords("reflexion"))

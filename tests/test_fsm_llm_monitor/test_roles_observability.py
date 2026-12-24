@@ -8,56 +8,21 @@ produces the event dicts it always did. No model, no network: every interface is
 
 from __future__ import annotations
 
+from unittest import mock
+
 import pytest
 
-from fsm_llm import API
+from fsm_llm import API, RoleCatalog
+from fsm_llm.runtime.usage import LLMUsage
 from fsm_llm.testing import ScriptedLLM
-from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 from fsm_llm_monitor.instance_manager.managed import (
     ManagedFSM,
 )
 from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import calling, calling_api, push_child
+from tests.test_fsm_llm_monitor.support import _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")
-
-
-@pytest.fixture
-def base(monkeypatch):
-    """The launch's own interface is a double (and ``roles=`` still reaches ``API``)."""
-    llm = ScriptedLLM(
-        responses={"start": "Hello.", "draft": "from the base", "done": "Bye."}
-    )
-    real = API.from_definition
-
-    def from_definition(definition, **kwargs):
-        kwargs.pop("model", None)
-        kwargs.pop("temperature", None)
-        return real(definition, llm_interface=llm, **kwargs)
-
-    monkeypatch.setattr(fsm_mod.API, "from_definition", from_definition)
-    return llm
-
-
-def _run(manager, definition):
-    """Launch *definition*, greet, send one message; the events of that instance, oldest first."""
-    managed = manager.launch_fsm(fsm_json=definition, model="m")
-    conversation_id, _ = manager.start_conversation(managed.instance_id)
-    manager.send_message(managed.instance_id, conversation_id, "go")
-    collector = manager.get_instance_collector(managed.instance_id)
-    return managed, list(reversed(collector.get_events()))
-
-
-def _fsm(manager, instance_id, base, catalog=None):
-    from unittest import mock
-
-    api = mock.MagicMock()
-    api.get_llm_interface.return_value = base
-    api.list_active_conversations.return_value = []
-    managed = ManagedFSM(instance_id=instance_id, api=api)
-    managed.roles = catalog
-    manager._instances[instance_id] = managed
-    return managed
 
 
 def _two_state_fsm(name, *, role):
@@ -137,3 +102,28 @@ class TestAPushedChildIsNotLabelledWithTheParentsRole:
         )
         moved = [e for e in pushed if e.target_state == "b"]
         assert [e.data for e in moved] == [{"role": "r"}]
+
+
+def _metered(calls):
+    """An interface whose meter says *calls* calls were made."""
+    llm = ScriptedLLM([])
+    llm.usage = lambda: LLMUsage(calls=calls)
+    return llm
+
+
+def test_an_interface_counts_once_however_many_roles_and_catalogs_name_it():
+    own, shared = _metered(4), _metered(2)
+    catalog = RoleCatalog(
+        {"a": shared, "b": shared, "own": own, "unused": lambda: _metered(100)}
+    )
+    manager = _manager()
+    manager.attach_roles(catalog)
+    for name, base in (("f1", _metered(1)), ("f2", own)):
+        api = mock.MagicMock()
+        api.get_llm_interface.return_value = base
+        api.list_active_conversations.return_value = []
+        managed = ManagedFSM(instance_id=name, api=api)
+        managed.roles = catalog
+        manager._instances[name] = managed
+    usage = manager.get_metrics().usage
+    assert usage is not None and usage.calls == 1 + 4 + 2

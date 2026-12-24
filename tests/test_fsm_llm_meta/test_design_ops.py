@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -19,7 +18,6 @@ from fsm_llm_design.ops_fsm import (
     MAX_OPS,
     MAX_TEXT_CHARS,
     OPS,
-    RESPONSE_FORMAT,
 )
 
 DESIGN = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "design"
@@ -31,12 +29,6 @@ def _spec(name: str) -> dict[str, Any]:
     )
     assert result.editable, result.editable_reason
     return result.spec
-
-
-def _digest(item: Any) -> str:
-    return hashlib.sha256(
-        json.dumps(item, sort_keys=False, ensure_ascii=False).encode()
-    ).hexdigest()
 
 
 def _state(spec: dict[str, Any], state_id: str) -> dict[str, Any]:
@@ -89,6 +81,40 @@ def _phone_ops() -> list[dict[str, Any]]:
 
 
 class TestEveryOp:
+    def test_the_ops_change_what_they_name_and_nothing_else(self):
+        spec = _spec("pizza")
+        result = apply_ops(spec, _phone_ops())
+        assert (result.errors, result.applied) == ((), 4)
+        added, gone = _phone_ops()[0], ("ask_address", "done")
+        assert _state(result.spec, "ask_phone") == {
+            k: v for k, v in added.items() if k != "op"
+        }
+        assert result.spec["states"][:-1] == spec["states"]
+        kept = [
+            t for t in spec["transitions"] if gone != _edges({"transitions": [t]})[0]
+        ]
+        assert result.spec["transitions"][:-2] == kept
+        assert _edges(result.spec)[-2:] == [
+            ("ask_address", "ask_phone"),
+            ("ask_phone", "done"),
+        ]
+
+    def test_remove_state_takes_the_edges_into_and_out_of_it(self):
+        spec = _spec("pizza")
+        result = apply_ops(spec, [{"op": "remove_state", "state_id": "ask_toppings"}])
+        assert result.errors == () and "ask_toppings" not in _ids(result.spec)
+        assert result.spec["transitions"] == [
+            t
+            for t in spec["transitions"]
+            if "ask_toppings" not in (t["from_state"], t["target_state"])
+        ]
+
+    def test_set_initial_state_moves_the_state_first(self):
+        spec = _spec("appt")
+        last = _ids(spec)[-1]
+        result = apply_ops(spec, [{"op": "set_initial_state", "state_id": last}])
+        assert _ids(result.spec) == [last, *_ids(spec)[:-1]]
+
     def test_an_empty_list_changes_nothing(self):
         spec = _spec("pizza")
         result = apply_ops(spec, [])
@@ -374,11 +400,6 @@ class TestCaps:
 
 
 # --------------------------------------------------------------------------- (e) schema and prompt
-
-
-def _branches() -> dict[str, dict[str, Any]]:
-    items = RESPONSE_FORMAT["json_schema"]["schema"]["properties"]["ops"]["items"]
-    return {b["properties"]["op"]["enum"][0]: b for b in items["anyOf"]}
 
 
 class TestPrompt:

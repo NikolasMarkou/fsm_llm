@@ -65,12 +65,6 @@ def _config(schema: type | None, max_iterations: int = 5) -> dict[str, Any]:
 _PARSED: dict[int, Any] = {}
 
 
-def _ask(asks: list[Any], request: Any) -> bool:
-    """An approval callback that records the ask and says yes."""
-    asks.append(request)
-    return True
-
-
 def _tools_of(approval: bool) -> ToolRegistry:
     return runs._tools(flagged=True) if approval else runs._tools(many=True)
 

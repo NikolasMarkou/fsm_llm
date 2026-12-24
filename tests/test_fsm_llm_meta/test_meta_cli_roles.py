@@ -121,6 +121,17 @@ def _roles_of(out: str) -> Any:
 
 
 class TestBadFile:
+    def test_an_inline_key_is_one_stderr_line_that_echoes_neither_key_nor_path(
+        self, cli, tmp_path
+    ):
+        connection = {"model": "m", "api_key": _SECRET}
+        path = _file(tmp_path, {"connections": {"c": connection}})
+        code, out, err = cli(ScriptedMetaLLM())(*_ONE_SHOT, "--role-catalog", str(path))
+        assert (code, out) == (1, "")
+        (line,) = err.strip().splitlines()
+        assert line.startswith("fsm-llm-meta: error: --role-catalog:")
+        assert _SECRET not in line and str(tmp_path) not in line
+
     def test_a_bad_file_is_refused_before_the_first_model_call(self, cli, tmp_path):
         llm = ScriptedMetaLLM(builds=[_reply()])
         cli(llm)(*_ONE_SHOT, "--role-catalog", str(tmp_path / "no.json"))

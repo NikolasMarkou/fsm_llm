@@ -1,16 +1,10 @@
 """Tests for ``fsm_llm_design.suggest``: no model call.
 
-One suggestion per check code. The set of codes is read from the SOURCE of the checker (the
-flow analyses, the rules of ``check_fsm``, the load steps of ``load_executable``), so a new code
-with no template fails here. Every ``test_mutant_*`` row names one wrong implementation and
-fails on it.
+Every ``test_mutant_*`` row names one wrong implementation and fails on it.
 """
 
 from __future__ import annotations
 
-import ast
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,7 +14,7 @@ from fsm_llm.core.verify.check import (
     CheckReport,
 )
 from fsm_llm.engine.executables import default_registry
-from fsm_llm.meta.builders.executables import compile_agent, compile_workflow
+from fsm_llm.meta.builders.executables import compile_workflow
 from fsm_llm_design import (
     DraftCheck,
     Suggestion,
@@ -28,107 +22,6 @@ from fsm_llm_design import (
     check_draft,
     suggestions_from,
 )
-from tests.state_shapes import raw_state
-
-
-# ---------------------------------------------------------------------------
-# the real set of check codes, read from the source
-# ---------------------------------------------------------------------------
-def _calls(path: Path, name: str) -> list[ast.Call]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    return [
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and getattr(n.func, "id", None) == name
-    ]
-
-
-# ---------------------------------------------------------------------------
-# documents that trigger each code through the real validators
-# ---------------------------------------------------------------------------
-def _state(sid: str, **extra: Any) -> dict[str, Any]:
-    return raw_state(
-        {
-            "id": sid,
-            "description": f"state {sid}",
-            "purpose": "p",
-            "response_instructions": "say something",
-            **extra,
-        }
-    )
-
-
-def _edge(
-    target: str, priority: int = 100, gate: str | None = None, logic: Any = None
-) -> dict[str, Any]:
-    edge: dict[str, Any] = {
-        "target_state": target,
-        "description": f"to {target}",
-        "priority": priority,
-    }
-    if gate:
-        edge["conditions"] = [
-            {"description": f"has {gate}", "requires_context_keys": [gate]}
-        ]
-    if logic is not None:
-        edge["conditions"] = [{"description": "tests a value", "logic": logic}]
-    return edge
-
-
-def _fsm(states: dict[str, Any], initial: str = "a") -> dict[str, Any]:
-    return {"name": "T", "description": "d", "initial_state": initial, "states": states}
-
-
-END = _state("end")
-
-
-def _call_state() -> dict[str, Any]:
-    failed = {"in": [{"var": "call_result.status"}, ["failed", "aborted"]]}
-    ok = {"==": [{"var": "call_result.status"}, "ok"]}
-    call = _state(
-        "c",
-        call={
-            "target": "react",
-            "inputs": ["zz"],
-            "returns": {"r": "answer"},
-            "on_failure": "fail",
-        },
-        transitions=[
-            {
-                "target_state": "fail",
-                "description": "failed",
-                "priority": 10,
-                "conditions": [
-                    {
-                        "description": "f",
-                        "requires_context_keys": ["call_result"],
-                        "logic": failed,
-                    }
-                ],
-            },
-            {
-                "target_state": "end",
-                "description": "ok",
-                "priority": 20,
-                "conditions": [
-                    {
-                        "description": "o",
-                        "requires_context_keys": ["call_result"],
-                        "logic": ok,
-                    }
-                ],
-            },
-        ],
-    )
-    del call["response_instructions"]
-    return _fsm(
-        {
-            "a": _state("a", transitions=[_edge("c")]),
-            "c": call,
-            "fail": _state("fail"),
-            "end": END,
-        }
-    )
 
 
 def _workflow() -> dict[str, Any]:
@@ -138,17 +31,6 @@ def _workflow() -> dict[str, Any]:
         [{"id": "think", "run": "reasoning.analytical", "reads": "input"}],
         {"reasoning.analytical": "problem_statement"},
     )
-
-
-def _agent() -> dict[str, Any]:
-    return compile_agent("Planner", "d", "plan_execute", "Plan {{request}}", {})
-
-
-def _with(
-    doc: dict[str, Any], edit: Callable[[dict[str, Any]], None]
-) -> dict[str, Any]:
-    edit(doc)
-    return doc
 
 
 @pytest.fixture(scope="module")

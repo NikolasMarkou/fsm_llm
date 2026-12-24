@@ -25,7 +25,6 @@ from pathlib import Path
 from tests.test_fsm_llm_eval.support import scorer
 
 EXAMPLE_INPUTS = scorer.EXAMPLE_INPUTS
-EXAMPLE_SCRIPT_NAMES = scorer.EXAMPLE_SCRIPT_NAMES
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -55,28 +54,11 @@ def _is_approval(call: ast.Call) -> bool:
     return "approv" in _prompt(call).lower()
 
 
-def _uses_run_interactive(tree: ast.AST) -> bool:
-    return any(
-        isinstance(n, ast.Call)
-        and isinstance(n.func, ast.Attribute)
-        and n.func.attr == "run_interactive"
-        for n in ast.walk(tree)
-    )
-
-
-def _lines(name: str) -> list[str]:
-    script = EXAMPLE_INPUTS[name]
-    assert script.endswith("\n"), "a script ends with a newline"
-    return script.splitlines()
-
-
 def _tree(name: str) -> ast.AST:
     return ast.parse(_script_path(name).read_text(encoding="utf-8"))
 
 
 _NAMES = sorted(EXAMPLE_INPUTS)
-_BUILDER = [n for n in _NAMES if _uses_run_interactive(_tree(n))]
-_LOOPS = [n for n in _NAMES if n not in _BUILDER]
 # Examples with an approval prompt -> a regex the first task line must match so the
 # agent calls a gated tool.
 _GATED = {

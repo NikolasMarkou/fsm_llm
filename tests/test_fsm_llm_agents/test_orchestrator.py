@@ -6,18 +6,7 @@ from __future__ import annotations
 from fsm_llm.core.definitions import (
     FSMDefinition,
 )
-from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_orchestrator_fsm
-
-
-def _dummy_tool(params):
-    return "result"
-
-
-def _make_registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register_function(_dummy_tool, name="search", description="Search the web")
-    return registry
 
 
 class TestOrchestratorFSM:

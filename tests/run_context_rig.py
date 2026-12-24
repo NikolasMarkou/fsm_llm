@@ -5,11 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 from unittest import mock
-
-from tests.agent_reads import tool_calls
 
 #: keys that carry a wall clock, an id or a content hash: never part of a parity record
 _UNSTABLE_KEYS = frozenset(
@@ -54,22 +51,6 @@ def plain(value: Any) -> Any:
     if callable(dump):
         return plain(dump())
     return plain(repr(value))
-
-
-def error_of(exc: BaseException) -> dict[str, Any]:
-    """The type, the message and the type chain of the causes of an error, as data."""
-    chain: list[str] = []
-    cause = exc.__cause__
-    while cause is not None and len(chain) < 8:
-        chain.append(f"{type(cause).__name__}: {plain(str(cause))}")
-        cause = cause.__cause__
-    details = getattr(exc, "details", None)
-    return {
-        "type": type(exc).__name__,
-        "message": plain(str(exc)),
-        "cause": chain,
-        "details": sorted(details) if isinstance(details, dict) else None,
-    }
 
 
 def events_of(log: Any) -> list[dict[str, Any]]:
@@ -210,65 +191,7 @@ class HookSpy:
         self._patch.stop()
 
 
-@contextmanager
-def frozen_today() -> Iterator[None]:
-    """``datetime.date.today()`` answers one recorded day (a prompt may name it)."""
-    from tests.test_fsm_llm.kind_corpus import _frozen_today
-
-    with _frozen_today():
-        yield
-
-
-def record_case(
-    work_dir: Path,
-    name: str,
-    body: Callable[[Any], dict[str, Any]],
-    *,
-    log: bool = True,
-) -> dict[str, Any]:
-    """Run ``body(event_log_or_None)`` under the hook spy and a fresh event log; never raises.
-
-    ``body`` returns the ``result`` data (and may put ``requests`` beside it); the record adds the
-    ``events`` and the ``runs`` of the spy. An exception of ``body`` is recorded as ``error``.
-    """
-    from fsm_llm.runtime import EventLog
-
-    case_dir = work_dir / name
-    case_dir.mkdir(parents=True, exist_ok=True)
-    record: dict[str, Any] = {}
-    with frozen_today(), HookSpy() as spy:
-        if log:
-            with EventLog(case_dir / "log") as event_log:
-                _fill(record, body, event_log)
-                record["events"] = events_of(event_log)
-        else:
-            _fill(record, body, None)
-    record["runs"] = plain(spy.runs)
-    return record
-
-
-def _fill(record: dict[str, Any], body: Callable[[Any], Any], event_log: Any) -> None:
-    try:
-        record.update(plain(body(event_log)))
-    except Exception as exc:  # recorded, never propagated
-        record["error"] = error_of(exc)
-
-
 # ---- PG-agent ---------------------------------------------------------------------------------
-
-
-def _agent_outcome(result: Any) -> dict[str, Any]:
-    """What a ``RunResult`` of an agent says: answer, status, reasons, the tool trace and the iterations."""
-    return {
-        "answer": result.answer,
-        "status": result.status,
-        "reason": result.reason,
-        "stop_reason": result.detail["stop_reason"],
-        "success": result.success,
-        "tools": [[c.tool_name, c.parameters] for c in tool_calls(result)],
-        "iterations": result.detail["iterations_used"],
-        "context_keys": sorted(result.outputs),
-    }
 
 
 def _models() -> dict[str, type]:

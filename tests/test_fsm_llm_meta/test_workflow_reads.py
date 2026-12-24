@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.meta.builder.specs import _WorkflowSpec
 from fsm_llm.meta.builders.executables import (
     Target,
@@ -13,6 +15,7 @@ from fsm_llm.meta.builders.executables import (
     check_document,
     compile_workflow,
 )
+from fsm_llm.testing import ScriptedLLM
 
 TAKES = {"summarize_text": "text", "classify_urgency": "text", "draft_reply": "text"}
 IDS = list(TAKES)
@@ -22,10 +25,6 @@ def _steps(*reads: list[str] | str) -> list[dict[str, Any]]:
     ids = ["a", "b", "c", "d"]
     runs = ["summarize_text", "classify_urgency", "draft_reply", "draft_reply"]
     return [{"id": ids[i], "run": runs[i], "reads": r} for i, r in enumerate(reads)]
-
-
-def _step(doc: dict[str, Any], step_id: str) -> dict[str, Any]:
-    return doc["body"]["fsm"]["states"][step_id]["call"]
 
 
 def _echo(name: str) -> dict[str, Any]:
@@ -52,6 +51,22 @@ def _echo(name: str) -> dict[str, Any]:
             }
         },
     }
+
+
+def test_a_step_gets_the_request_and_every_earlier_answer_it_lists() -> None:
+    registry = ExecutableRegistry()
+    for name in IDS:
+        registry.add_document(_echo(name))
+    reads = _steps(["input"], ["input", "a"], ["input", "a", "b"])
+    registry.add_document(compile_workflow("Flow", "d", reads, TAKES))
+    context = RunContext(registry=registry, llm_interface=ScriptedLLM())
+    result = registry.get("flow").run({"text": "late"}, context=context)
+    a = "summarize_text(late)"
+    b = f"classify_urgency(Original request:\nlate\n\nResult of step a:\n{a})"
+    assert result.outputs["executable_c_answer"] == (
+        f"draft_reply(Original request:\nlate\n\nResult of step a:\n{a}"
+        f"\n\nResult of step b:\n{b})"
+    )
 
 
 def _assembled(*steps: tuple[str, str, Any]) -> tuple[list[str], Any]:

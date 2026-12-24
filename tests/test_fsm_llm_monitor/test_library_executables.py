@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 import pytest
 from fastapi.testclient import TestClient
 
+from fsm_llm.agents.pattern_files import load_document
 from fsm_llm.core.codes import Status
 from fsm_llm.core.executable_library import executables_path
 from fsm_llm.core.results import RunResult
@@ -118,9 +119,12 @@ def recorder(monkeypatch):
     return built
 
 
-def _launch(client, agent_type, task="the user text"):
+_STUB = {"name": "lookup", "description": "d"}
+
+
+def _launch(client, agent_type, task="the user text", **extra):
     return client.post(
-        "/api/agent/launch", json={"agent_type": agent_type, "task": task}
+        "/api/agent/launch", json={"agent_type": agent_type, "task": task, **extra}
     )
 
 
@@ -244,3 +248,41 @@ class TestValidate:
     def test_an_fsm_with_a_workflow_kind_is_refused(self, client):
         resp = self._check(client, kind="workflow", fsm_json=_good())
         assert resp.status_code == 400
+
+
+class TestLibraryAgents:
+    def test_the_task_is_rendered_into_the_template_as_data(self, client, recorder):
+        _save(client, "helper", _agent(), "agent")
+        resp = _launch(client, "helper", "what is {{request}} and {{other}}?")
+        assert resp.status_code == 200
+        instance_id = resp.json()["instance_id"]
+        _wait(client, instance_id)
+        (task,) = _Recorder.runs
+        assert task.startswith(_TEMPLATE.split("{{request}}")[0])
+        assert "what is {{request}} and {{other}}?" in task  # never scanned again
+        status = client.get(f"/api/agent/{instance_id}/status").json()
+        assert status["task"] == "what is {{request}} and {{other}}?"
+
+    def test_a_library_agent_gets_no_tools_whatever_the_form_sends(
+        self, client, recorder
+    ):
+        _save(client, "helper", _agent(), "agent")
+        resp = _launch(client, "helper", tools=[_STUB])
+        _wait(client, resp.json()["instance_id"])
+        ((pattern, kwargs),) = recorder
+        assert pattern == "helper" and "tools" not in kwargs
+
+    def test_a_library_file_over_a_tool_using_base_is_listed_and_not_launchable(
+        self, lib, recorder
+    ):
+        (lib / "executables").mkdir(parents=True)
+        document = {**load_document("react"), "id": "tooly"}
+        (lib / "executables" / "tooly.json").write_text(json.dumps(document), "utf-8")
+        client = _serve(lib)
+        rows = {
+            r["id"]: r for r in client.get("/api/agent/types").json()["agent_types"]
+        }
+        assert rows["tooly"]["library"] and not rows["tooly"]["launchable"]
+        resp = _launch(client, "tooly", tools=[_STUB])
+        assert resp.status_code == 400 and "Unknown agent type" in _detail(resp)
+        assert recorder == [] and get_manager().list_instances(None) == []

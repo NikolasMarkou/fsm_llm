@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -63,10 +62,6 @@ def _store() -> SemanticMemoryStore:
     return runs._memory_store()
 
 
-def _requests(model: runs.ScriptedModel) -> str:
-    return json.dumps([request for _, request in model.log], default=str)
-
-
 # ---- D1: no handler binding -------------------------------------------------------------------
 
 
@@ -88,8 +83,6 @@ class TestCallablesOfAGraphPattern:
 
 
 # ---- D1 note: text variables ------------------------------------------------------------------
-
-_NOTE = "SEAM-NOTE-7f3a"
 
 
 def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
@@ -353,17 +346,3 @@ class TestAnEmptyRegistry:
         )
 
         assert "run_search" not in fsm["states"]
-
-
-# ---- D7: the derived options are not offered to a builder ----------------------------------------
-
-
-def _executable(doc: dict[str, Any]) -> Any:
-    envelope = _envelope(doc)
-    return SimpleNamespace(
-        id=envelope.id,
-        envelope=envelope,
-        contract=envelope.contract,
-        requires=envelope.requires,
-        capabilities=envelope.capabilities,
-    )

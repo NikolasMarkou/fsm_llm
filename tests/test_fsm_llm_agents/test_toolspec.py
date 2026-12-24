@@ -10,7 +10,6 @@ call executed with ``gated=True``, TOOL-07), the ``gated`` keyword on every
 
 from __future__ import annotations
 
-import enum
 import threading
 import time
 from typing import Any, Literal, Union
@@ -282,15 +281,6 @@ class TestGatedKeyword:
 # ---------------------------------------------------------------------------
 
 
-def _capture_warnings() -> tuple[Any, list[str], int]:
-    from fsm_llm.logging import logger
-
-    logger.enable("fsm_llm")
-    captured: list[str] = []
-    sink_id = logger.add(lambda msg: captured.append(str(msg)), level="WARNING")
-    return logger, captured, sink_id
-
-
 class TestTimeoutEnforced:
     def test_slow_tool_fails_fast(self, timing_factor):
         def slow() -> str:
@@ -358,11 +348,6 @@ def _wait_for_thread(name: str, timeout: float = 5.0) -> None:
             return
         time.sleep(0.01)
     raise AssertionError(f"thread {name} never started")
-
-
-class _Color(str, enum.Enum):
-    RED = "red"
-    BLUE = "blue"
 
 
 class TestRefParametersKeepTheirType:

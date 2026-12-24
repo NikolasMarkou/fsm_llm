@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.agents import Agent
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.tools import ToolRegistry
 
@@ -24,13 +23,6 @@ def _make_registry() -> ToolRegistry:
         },
     )
     return registry
-
-
-def _build(pattern: str):
-    def factory(registry: ToolRegistry, settings: dict[str, Any], llm):
-        return Agent(pattern, registry, **settings, llm_interface=llm)
-
-    return factory
 
 
 # D-002 review concern 3: an unknown tool name is not evidence. It must take

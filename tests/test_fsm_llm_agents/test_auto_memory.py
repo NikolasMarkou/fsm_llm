@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from fsm_llm.agents import (
     SemanticMemoryStore,
-    ToolRegistry,
     augment_task_with_memories,
     remember_interaction,
-    tool,
 )
 
 
@@ -21,18 +19,6 @@ def _fake_embed(text: str) -> list[float]:
 
 def _store():
     return SemanticMemoryStore(embed_fn=_fake_embed)
-
-
-@tool
-def noop(query: str) -> str:
-    """No-op."""
-    return query
-
-
-def _registry():
-    reg = ToolRegistry()
-    reg.register(noop._tool_definition)
-    return reg
 
 
 class TestHelpers:

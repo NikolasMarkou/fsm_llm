@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,7 +11,6 @@ from pydantic import BaseModel
 
 from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.agents.constants import (
-    NativeFCContextKeys,
     StopReason,
 )
 from fsm_llm.agents.outcome import _output_response_format
@@ -184,23 +182,7 @@ class TestRunsOnCore:
         assert sent[0]["timeout"] == 120.0
 
 
-_K = NativeFCContextKeys
-
-
 _SECRET = "sk-test-0123456789abcdef0123456789abcdef"
-
-
-class _FakeClock:
-    """Stands in for the ``time`` of ``fsm_llm.engine.api``; each model call costs time."""
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def monotonic(self) -> float:
-        return self.now
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(time, name)
 
 
 def _native(**config: Any) -> Agent:
@@ -209,6 +191,22 @@ def _native(**config: Any) -> Agent:
 
 
 class TestRawArgumentsStayOut:
+    def test_the_arguments_of_the_forced_turn_are_redacted(self, monkeypatch):
+        note = ("call_9", "write_note", {"text": "done", "api_key": _SECRET})
+        recorder = golden._Recorder(
+            [
+                golden._calls(golden._PARIS),
+                golden._final("Paris is sunny."),
+                golden._calls(note),
+            ]
+        )
+        for binding in golden._BINDINGS:
+            monkeypatch.setattr(binding, recorder)
+        result = _native(force_final_tool="write_note").run("t")
+        assert result.success is True
+        assert _SECRET not in json.dumps(result.outputs, default=str)
+        assert tool_calls(result)[-1].parameters["api_key"] == "<redacted>"
+
     def test_a_refused_turn_keeps_no_reply(self, monkeypatch):
         recorder = golden._Recorder([golden._calls(("c", "", {"api_key": _SECRET}))])
         for binding in golden._BINDINGS:

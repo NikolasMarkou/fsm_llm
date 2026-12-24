@@ -9,12 +9,14 @@ model is a scripted double (no network). The rows hold:
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import fsm_llm_design
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.meta.definitions import MetaBuilderConfig
 from fsm_llm_design import (
@@ -30,7 +32,6 @@ from .test_meta_fsm import _bad, _clean
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"
-SRC = ROOT / "src" / "fsm_llm" / "meta" / "design"
 
 
 def _files(root: Path) -> list[str]:
@@ -100,6 +101,37 @@ class SpyPort:
 
 
 class TestSaveIntoALibrary:
+    @pytest.mark.parametrize(
+        ("kind", "folder"),
+        [("fsm", "fsms"), ("workflow", "executables"), ("agent", "executables")],
+    )
+    def test_a_draft_is_written_whole_into_the_folder_of_its_kind(
+        self, tmp_path, kind, folder
+    ):
+        session, llm = _built(tmp_path, kind=kind)
+        calls = len(llm.requests)
+        assert session.save("mine").kind is ReplyKind.COMMAND
+        assert _files(tmp_path) == [f"{folder}/mine.json"]
+        saved = _read(tmp_path, folder, "mine")
+        named = {} if kind == "fsm" else {"id": "mine"}
+        assert saved == {**session.current.artifact, **named}
+        assert len(llm.requests) == calls
+
+    def test_a_loaded_name_is_the_default_and_the_name_saved_before_is_untouched(
+        self, tmp_path
+    ):
+        edit = {"op": "update_state", "state_id": "start"}
+        session, _ = _built(tmp_path, _ops({**edit, "response_instructions": "Yo"}))
+        session.save("alpha")
+        alpha = _read(tmp_path, "fsms", "alpha")
+        _put(tmp_path, "fsms", "beta")
+        session.load("beta")
+        assert session.send("shorter greeting").kind is ReplyKind.EDIT
+        assert session.save().kind is ReplyKind.COMMAND
+        start = _read(tmp_path, "fsms", "beta")["states"]["start"]["conversation"]
+        assert start["response_instructions"] == "Yo"
+        assert _read(tmp_path, "fsms", "alpha") == alpha
+
     def test_a_draft_with_check_errors_the_library_accepts_is_saved_and_says_so(
         self, tmp_path
     ):
@@ -400,3 +432,14 @@ class TestErrorsRule:
     def test_mutant_warnings_block_a_save(self, tmp_path):
         session, _ = _built(tmp_path, save_port=SpyPort())
         assert session.save("w").kind is ReplyKind.COMMAND
+
+
+def test_only_the_save_port_calls_a_library_writer():
+    """A model reply reaches no writer: the one module that saves is the port of ``/save``."""
+    source = Path(fsm_llm_design.__file__).parent
+    writers = {
+        path.name
+        for path in source.glob("*.py")
+        if re.search(r"\bsave_(fsm|executable)\(", path.read_text(encoding="utf-8"))
+    }
+    assert writers == {"save_port.py"}

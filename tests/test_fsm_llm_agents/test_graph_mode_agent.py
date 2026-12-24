@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Callable
 from typing import Any
 from unittest import mock
 
@@ -620,9 +619,3 @@ class TestTheHitlRuleOfAGraphPattern:
             origin="model",
         )
         assert not report.is_valid
-
-
-def _unused(
-    _: Callable[..., Any],
-) -> None:  # keeps the typing import honest for the module
-    return None

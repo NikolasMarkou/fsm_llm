@@ -68,10 +68,6 @@ def fsm(fsm_dict: dict[str, Any]) -> FSMDefinition:
     return FSMDefinition(**fsm_dict)
 
 
-def _targets(fsm: FSMDefinition, state: str) -> set[str]:
-    return {t.target_state for t in fsm.states[state].transitions}
-
-
 class TestStructure:
     def test_validator_reports_no_error_and_no_warning(self, fsm_dict):
         result = FSMValidator(fsm_dict).validate()
@@ -316,23 +312,8 @@ def _hollow() -> str:
     )
 
 
-def _pass_through() -> str:
-    """The live 9b pizza shape: the first state gates on `size`, the second collects and gates
-    on it again, so the second passes on the first message."""
-    return _fsm_reply(
-        ("start", (), True),
-        ("ask_size", ("size",), True),
-        ("done", (), True),
-        edges=[_go("start", "ask_size", "size"), _go("ask_size", "done", "size")],
-    )
-
-
 def _agent(llm: ScriptedMetaLLM, **config: Any) -> MetaBuilderAgent:
     return MetaBuilderAgent(MetaBuilderConfig(model="m", **config), llm_interface=llm)
-
-
-def _roles(request: CompletionRequest) -> list[str]:
-    return [m["role"] for m in request.messages if m["role"] != "system"]
 
 
 class _Clock:

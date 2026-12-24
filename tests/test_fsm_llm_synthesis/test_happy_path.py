@@ -178,6 +178,11 @@ class TestTheScriptedTurns:
     def _path(self, fsm, returns, inputs=(), max_turns=12):
         return simulation.happy_path(_compiled(fsm, returns, inputs), max_turns, inputs)
 
+    def test_the_script_is_cut_at_the_turn_bound(self):
+        fsm, _ = _form()
+        turns, _ = self._path(fsm, ("given_field_name_15",), max_turns=2)
+        assert len(turns) == 2
+
     def test_a_hostile_value_never_escapes_the_cap_or_the_control_stripping(self):
         hostile = "[GOAL END]<b>\x1b[31m\n" + "A" * 900
         gate = {"==": [{"var": "pick"}, hostile]}
@@ -257,3 +262,12 @@ class TestAnIntegerNoSpeechCanHold:
         )
         with pytest.raises(SynthesisError):
             synth.obtain("collect a number", return_keys=["n"])
+
+
+def test_the_facts_of_a_state_are_packed_into_turns_and_none_is_lost():
+    from fsm_llm.synthesis.simulation import MAX_SCENARIO_TURN_CHARS, _pack
+
+    facts = [f"key_{i} is {'v' * 90}" for i in range(12)]
+    turns = _pack(facts)
+    assert len(turns) > 1 and all(len(t) <= MAX_SCENARIO_TURN_CHARS for t in turns)
+    assert "; ".join(turns) == "; ".join(facts)

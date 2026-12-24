@@ -71,10 +71,6 @@ def _spent(budget: str = "steps") -> RunResult:
     )
 
 
-def _outage() -> RunResult:
-    return RunResult(status=Status.FAILED, reason=Reason.PROVIDER_ERROR)
-
-
 class TestTheTwoPredicates:
     """``is_forced_stop`` and ``ending_error_of`` of ``run_guards``: the one rule the consumers share."""
 
@@ -259,6 +255,22 @@ class TestOrchestratorStopsDelegatingWhenAWorkerStops:
             max_iterations=3,
         )
         return started, agent.run(runs._TASK)
+
+    @pytest.mark.parametrize(
+        "stop",
+        [
+            _spent(),
+            _spent("seconds"),
+            RunResult(status=Status.ABORTED, reason=Reason.CANCELLED),
+        ],
+        ids=["steps", "seconds", "cancelled"],
+    )
+    def test_the_first_stopped_worker_ends_the_round_and_the_run(
+        self, stop: RunResult
+    ) -> None:
+        started, result = self._run(stop)
+        assert started == ["a"]
+        assert (result.status, result.reason) == (stop.status, stop.reason)
 
     def test_the_orchestrators_own_cancel_starts_no_worker(self) -> None:
         started: list[str] = []

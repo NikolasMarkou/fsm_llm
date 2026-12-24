@@ -111,33 +111,6 @@ def _template(name: str) -> dict[str, Any]:
     return json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
 
 
-def _instance(name: str, tools: Any = None, **options: Any) -> Any:
-    """The expanded definition of document *name* (``*_approval`` selects the variant) for *tools*."""
-    from fsm_llm.agents.pattern_tools import tool_options
-    from fsm_llm.core.definitions.executable_instance import instantiate_envelope
-    from fsm_llm.core.verify.executable import load_executable
-
-    envelope, report = load_executable(_template(name))
-    assert report.is_valid, report.errors
-    values = {
-        "tools": tool_options(tools or runs._tools(many=True)),
-        "max_iterations": 5,
-        **options,
-    }
-    declared = envelope.body.options_schema.properties
-    definition, _record = instantiate_envelope(
-        envelope,
-        options={k: v for k, v in values.items() if k in declared},
-        variables={
-            "think_instructions": "T",
-            "context_names": "C",
-            "tool_names": "search, calc",
-        },
-        variants=runs.graph_variants(name),
-    )
-    return definition
-
-
 class TestTheGraphDocuments:
     def test_the_reflexion_graph_keeps_its_memory_in_a_capped_array_of_obj_entries(
         self,

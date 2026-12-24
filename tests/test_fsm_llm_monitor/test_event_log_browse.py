@@ -7,7 +7,8 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from fsm_llm.runtime import EventLog
+from fsm_llm.runtime import EventLog, EventType
+from fsm_llm.runtime.privacy import SHAPE_FIELDS
 from fsm_llm_monitor import eventlog
 from fsm_llm_monitor.server import app, configure
 from tests.conftest import symlink_or_skip
@@ -89,6 +90,28 @@ def test_the_list_shows_regular_logs_only_and_none_without_a_log(tmp_path):
         "conversations": [],
     }
     assert client.get("/api/eventlog/abc").status_code == 404
+
+
+def test_events_are_cut_to_the_whitelist_and_hold_no_reference_or_text(tmp_path):
+    client, _ = _client(tmp_path)
+    response = client.get("/api/eventlog/abc")
+    body = response.json()
+    assert [e["type"] for e in body["events"]] == [
+        "turn/start",
+        "llm/request",
+        "llm/response",
+        "executor/start",
+        "transition",
+        "turn/end",
+    ]
+    for event in body["events"]:
+        allowed = SHAPE_FIELDS[EventType.from_string(event["type"])]
+        assert set(event) <= _ENVELOPE | allowed
+    assert body["events"][0]["state"] == "greet"
+    assert body["events"][4]["candidates"] == [{"target": "b"}]
+    for hidden in ("hunter2", "sk-abc", "_ref", "sha256"):
+        assert hidden not in response.text
+    assert body["usage"]["total_tokens"] == 7
 
 
 def test_a_log_in_memory_has_no_files_to_browse(tmp_path):

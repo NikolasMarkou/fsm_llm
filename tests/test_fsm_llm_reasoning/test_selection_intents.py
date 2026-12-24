@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -38,7 +37,6 @@ from .test_selection import (
     _warnings,
 )
 
-REPO = Path(__file__).resolve().parents[2]
 STATE = "recommend_strategy"
 CALL_STATE = "execute_reasoning"
 

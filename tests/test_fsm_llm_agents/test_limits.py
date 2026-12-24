@@ -163,9 +163,6 @@ _SIBLINGS = [
         ValueError,
     ),
 ]
-_IDS = [row[0] for row in _SIBLINGS]
-
-
 # ``None`` means unbounded for these two, so it is a valid value, not a bad one.
 _NONE_IS_VALID = {"caching_registry", "semantic_memory"}
 # ``None`` for an option of an ``Agent`` is "not given": the file's default applies (the

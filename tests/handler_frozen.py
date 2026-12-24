@@ -46,11 +46,6 @@ def cell(name: str, key: str) -> Any:
         ) from None
 
 
-def _plain(value: Any) -> Any:
-    """A JSON-friendly copy (a pydantic model as its dump, anything else through ``str``)."""
-    return json.loads(json.dumps(value, default=str))
-
-
 def fields(result: RunResult, parsed: Any = None) -> dict[str, Any]:
     """The record of a run that a frozen cell and a live graph run are compared on: *result* is the
     ``RunResult`` of an ``Agent`` run and *parsed* what ``agent.parsed(result)`` gave (the structured

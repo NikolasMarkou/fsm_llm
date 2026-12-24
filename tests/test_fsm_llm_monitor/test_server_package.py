@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import os
 from unittest import mock
 
@@ -15,21 +14,6 @@ from fsm_llm_monitor.definitions import MonitorConfig
 from fsm_llm_monitor.instance_manager import InstanceManager
 from fsm_llm_monitor.server import application, configure
 from tests.test_fsm_llm_monitor.support import server_modules
-
-_FSM = {
-    "name": "T",
-    "description": "d",
-    "initial_state": "a",
-    "states": {
-        "a": {
-            "id": "a",
-            "description": "d",
-            "conversation": {
-                "purpose": "p",
-            },
-        }
-    },
-}
 
 
 @pytest.fixture(autouse=True)
@@ -46,86 +30,8 @@ def _client(api_key: str | None = None, manager=None) -> TestClient:
 
 
 # --------------------------------------------------------------------------
-# The directories the server module itself uses (silent failure guard)
-# --------------------------------------------------------------------------
-
-
-# --------------------------------------------------------------------------
 # Registration order
 # --------------------------------------------------------------------------
-
-_ROUTES = [
-    ("Route", "/openapi.json"),
-    ("Mount", "/static"),
-    ("GET", "/"),
-    ("GET", "/health"),
-    ("GET", "/api/auth"),
-    ("GET", "/api/metrics"),
-    ("GET", "/api/conversations"),
-    ("GET", "/api/conversations/{conversation_id}"),
-    ("GET", "/api/activity"),
-    ("GET", "/api/events"),
-    ("GET", "/api/logs"),
-    ("GET", "/api/config"),
-    ("POST", "/api/config"),
-    ("GET", "/api/info"),
-    ("GET", "/api/capabilities"),
-    ("GET", "/api/instances"),
-    ("GET", "/api/instances/{instance_id}"),
-    ("GET", "/api/instances/{instance_id}/events"),
-    ("DELETE", "/api/instances/{instance_id}"),
-    ("GET", "/api/eventlog"),
-    ("GET", "/api/eventlog/{conversation_id}"),
-    ("GET", "/api/runs"),
-    ("POST", "/api/fsm/launch"),
-    ("POST", "/api/fsm/{instance_id}/start"),
-    ("POST", "/api/fsm/{instance_id}/converse"),
-    ("POST", "/api/fsm/{instance_id}/end"),
-    ("GET", "/api/fsm/{instance_id}/conversations"),
-    ("GET", "/api/library"),
-    ("GET", "/api/library/{name}"),
-    ("POST", "/api/library"),
-    ("POST", "/api/fsm/validate"),
-    ("GET", "/api/pipeline/catalog"),
-    ("POST", "/api/pipeline"),
-    ("POST", "/api/pipeline/run"),
-    ("GET", "/api/pipeline/run/{instance_id}"),
-    ("POST", "/api/pipeline/run/{instance_id}/cancel"),
-    ("GET", "/api/pipeline/{name}"),
-    ("POST", "/api/agent/launch"),
-    ("GET", "/api/agent/types"),
-    ("GET", "/api/agent/{instance_id}/status"),
-    ("GET", "/api/agent/{instance_id}/result"),
-    ("POST", "/api/agent/{instance_id}/cancel"),
-    ("POST", "/api/fsm/load"),
-    ("POST", "/api/fsm/visualize"),
-    ("GET", "/api/fsm/visualize/preset/{preset_id:path}"),
-    ("GET", "/api/presets"),
-    ("GET", "/api/preset/fsm/{preset_id:path}"),
-    ("GET", "/api/agent/visualize"),
-    ("POST", "/api/builder/start"),
-    ("POST", "/api/builder/send"),
-    ("POST", "/api/builder/command"),
-    ("GET", "/api/builder/progress/{session_id}"),
-    ("GET", "/api/builder/sessions"),
-    ("GET", "/api/builder/result/{session_id}"),
-    ("DELETE", "/api/builder/{session_id}"),
-    ("GET", "/api/okf"),
-    ("GET", "/api/okf/{bundle}"),
-    ("GET", "/api/okf/{bundle}/concept"),
-    ("GET", "/api/skills"),
-    ("GET", "/api/skills/{folder}"),
-    ("GET", "/api/skills/{folder}/file"),
-    ("POST", "/api/okf"),
-    ("POST", "/api/okf/{bundle}/validate"),
-    ("POST", "/api/okf/{bundle}/concept"),
-    ("DELETE", "/api/okf/{bundle}/concept"),
-    ("POST", "/api/skills"),
-    ("POST", "/api/skills/{folder}/validate"),
-    ("POST", "/api/skills/{folder}/file"),
-    ("DELETE", "/api/skills/{folder}/file"),
-    ("WebSocket", "/ws"),
-]
 
 # The module that defines the handler of each route, in registration order.
 _ROUTE_HOMES = (
@@ -160,19 +66,39 @@ class TestRegistrationOrder:
         assert homes == _ROUTE_HOMES
 
 
+# What a server with a key still answers without one: the page's own bootstrap, the shipped
+# presets and the drawing of a definition the caller sent. No run data and no write.
+_OPEN_API_ROUTES = {
+    ("GET", "/api/auth"),
+    ("GET", "/api/metrics"),
+    ("GET", "/api/config"),
+    ("GET", "/api/info"),
+    ("POST", "/api/fsm/load"),
+    ("POST", "/api/fsm/visualize"),
+    ("GET", "/api/fsm/visualize/preset/{preset_id:path}"),
+    ("GET", "/api/presets"),
+    ("GET", "/api/preset/fsm/{preset_id:path}"),
+}
+
+
+def test_every_api_route_but_the_open_ones_needs_the_key():
+    client = _client(api_key="k")
+    routes = {
+        (method, route.path)
+        for route in facade.app.routes
+        if route.path.startswith("/api/") and hasattr(route, "dependencies")
+        for method in route.methods
+    }
+    assert _OPEN_API_ROUTES < routes
+    for method, path in sorted(routes - _OPEN_API_ROUTES):
+        for headers in ({}, {"X-API-Key": "wrong"}):
+            answer = client.request(method, path, headers=headers)
+            assert answer.status_code == 401, (method, path)
+
+
 # --------------------------------------------------------------------------
 # One home for each piece of shared state
 # --------------------------------------------------------------------------
-
-
-def _module_level_names(tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            names |= {t.id for t in node.targets if isinstance(t, ast.Name)}
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.add(node.target.id)
-    return names
 
 
 class TestSharedStateHasOneHome:

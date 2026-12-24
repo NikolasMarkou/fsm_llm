@@ -72,7 +72,17 @@ class TestRefusalsKeepTheStrictPolicy:
         self._strict(resp)
 
 
-def _host(url: str) -> str:
-    m = re.match(r"(https?://[^/'\"\s)]+)", url)
-    assert m, url
-    return m.group(1)
+def test_every_external_url_of_the_page_is_on_a_host_the_policy_names():
+    policy = _directives(_client().get("/"))
+    css = (_MONITOR_DIR / "static" / "style.css").read_text(encoding="utf-8")
+    html = (_MONITOR_DIR / "templates" / "index.html").read_text(encoding="utf-8")
+    host = r"(https?://[^/'\"\s)]+)"
+    found = {
+        "font-src": re.findall(rf"url\(\s*['\"]?{host}", css),
+        "style-src": re.findall(rf"@import\s+(?:url\()?['\"]?{host}", css)
+        + re.findall(rf"<link\b[^>]*href=[\"']{host}", html),
+        "script-src": re.findall(rf"<script\b[^>]*src=[\"']{host}", html),
+    }
+    assert found["font-src"]
+    for directive, hosts in found.items():
+        assert set(hosts) <= set(policy[directive]), directive

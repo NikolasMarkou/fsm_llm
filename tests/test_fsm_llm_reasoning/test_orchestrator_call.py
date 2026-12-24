@@ -51,7 +51,6 @@ from .test_engine_scripted import (
 )
 from .test_executables import _script
 
-REPO = Path(__file__).resolve().parents[2]
 CALL_STATE = OrchestratorStates.EXECUTE_REASONING
 
 

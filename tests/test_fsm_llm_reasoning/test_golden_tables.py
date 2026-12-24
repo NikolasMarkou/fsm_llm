@@ -8,19 +8,11 @@ order changed: update it only on purpose.
 
 from __future__ import annotations
 
-import hashlib
-import json
-
 import pytest
 
 from fsm_llm.reasoning.strategy_files import (
     load_fsm,
 )
-
-
-def _hash(value: object) -> str:
-    text = json.dumps(value, sort_keys=True, default=str)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class TestOneStrategyTable:

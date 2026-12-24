@@ -1,13 +1,4 @@
-"""The 16 reference tasks of the retired synthesis bench, and the user-turn loop that drives one.
-
-Interface of ``drive_fsm(arm, task, lib_dir, llms)``: ``arm`` is ``SYNTH`` or ``HAND``;
-``llms`` maps ``compile``, ``sim`` (arm S only) and ``run`` to ``LLMInterface`` objects;
-``lib_dir`` is the library directory. It returns the row fields (``correct``, ``per_key``,
-``checks``, ``values``, ``status``, ``reason``, ``turns``, ``confused_turns``,
-``transcript``). It raises
-``AssertionError`` when the hand child fails the compiler's own gates; any other exception of
-the run propagates.
-"""
+"""The 16 reference tasks of the retired synthesis bench, and the hand-written FSM of each."""
 
 from __future__ import annotations
 
@@ -15,11 +6,6 @@ import re
 from typing import Any, NamedTuple
 
 from tests.state_shapes import raw_state
-
-SYNTH, HAND = "synth-fsm", "hand-fsm"
-
-POLICY = {"max_turns": 10, "max_repair_rounds": 3, "sim_trials": 2, "max_sim_turns": 8, "max_simulation_seconds": 300, "max_simulation_calls": 400, "max_simulation_rounds": 2, "min_pass_rate": 0.5}  # fmt: skip
-FALLBACK, OPENER = "Sorry, could you say that again?", "Hello."
 
 
 class Task(NamedTuple):
@@ -69,30 +55,6 @@ TASKS = tuple(Task(*row) for row in (
     ("y4", "retry", f"Ask how many seats to reserve, from 1 to 6. {_RANGE} Return seats.", {"seats": "2"}, ((r"seats|how many", ("I need 9 seats.", "I need 2 seats.")),), "", (1, 6)),
 ))
 # fmt: on
-
-
-class User:
-    """The scripted user, no model: ``reply`` is the next utterance of EVERY rule whose regex
-    matches the assistant text (the last repeats), else ``FALLBACK`` (``confused``). ``late`` keeps
-    the texts answered AFTER rule 0 (the branch value) had been given: the one branch-check input."""
-
-    def __init__(self, rules: tuple[tuple[str, Any], ...]) -> None:
-        self.rules = [
-            (re.compile(p, re.I), (s,) if isinstance(s, str) else tuple(s))
-            for p, s in rules
-        ]
-        self.used, self.confused = [0] * len(rules), 0  # used[i]: answers rule i gave
-        self.late: list[str] = []
-
-    def reply(self, text: str) -> str:
-        self.late += [text] * bool(self.used[0])
-        said = []
-        for i, (pattern, lines) in enumerate(self.rules):
-            if pattern.search(text):
-                said.append(lines[min(self.used[i], len(lines) - 1)])
-                self.used[i] += 1
-        self.confused += not said
-        return " ".join(said) or FALLBACK
 
 
 # fmt: off

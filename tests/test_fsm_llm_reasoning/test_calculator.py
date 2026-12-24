@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import math
 
 import pytest
 
@@ -51,6 +52,22 @@ _REFUSED = """
 """
 
 
+@pytest.mark.parametrize("text", _TEXTS, ids=lambda text: repr(text[:24]))
+def test_every_text_gives_a_finite_number_or_a_value_error(text):
+    try:
+        value = evaluate_expression(text)
+    except ValueError:
+        return
+    assert type(value) in (int, float) and abs(value) < math.inf
+    str(value)  # never trips the int-to-str limit
+
+
+@pytest.mark.parametrize("text", _REFUSED.strip().replace("\n", ";").split(";"))
+def test_what_is_no_plain_arithmetic_is_refused(text):
+    with pytest.raises(ValueError):
+        evaluate_expression(text)
+
+
 def test_a_power_that_cannot_fit_is_refused_before_it_is_computed(monkeypatch):
     """Computing ``(2 ** 1000) ** 1000`` takes ~0.2 s and 1 Mbit; the bound refuses it first."""
     real = calculator._OPERATORS[ast.Pow]
@@ -62,3 +79,23 @@ def test_a_power_that_cannot_fit_is_refused_before_it_is_computed(monkeypatch):
     monkeypatch.setitem(calculator._OPERATORS, ast.Pow, guarded)
     with pytest.raises(ValueError, match="out of range"):
         evaluate_expression("(2 ** 1000) ** 1000")
+
+
+def _never(*_: object, **__: object) -> None:
+    raise AssertionError("the text was parsed")
+
+
+def test_a_text_over_the_cap_is_refused_before_it_is_parsed(monkeypatch):
+    monkeypatch.setattr(calculator.ast, "parse", _never)
+    with pytest.raises(ValueError, match="too long"):
+        calculator.evaluate_expression("1" * (calculator.MAX_EXPRESSION_CHARS + 1))
+
+
+@pytest.mark.parametrize("error", [ValueError, RecursionError, MemoryError])
+def test_whatever_the_parser_raises_is_the_one_refusal(monkeypatch, error):
+    def refuses(*_: object, **__: object) -> None:
+        raise error("parser detail")
+
+    monkeypatch.setattr(calculator.ast, "parse", refuses)
+    with pytest.raises(ValueError, match=r"^not an arithmetic expression$"):
+        calculator.evaluate_expression("1 + 1")

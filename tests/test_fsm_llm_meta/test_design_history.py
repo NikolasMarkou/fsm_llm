@@ -41,6 +41,24 @@ class TestEmptyAndAppend:
                 DraftHistory(cap=bad)  # type: ignore[arg-type]
 
 
+class TestCap:
+    def test_the_oldest_versions_are_dropped_and_the_rest_keep_their_numbers(self):
+        h = DraftHistory(cap=3)
+        for i in range(5):
+            _add(h, str(i))
+        assert _names(h) == ["2", "3", "4"]
+        assert [v.number for v in h.versions] == [3, 4, 5]
+
+    def test_a_change_after_an_undo_drops_the_redo_branch(self):
+        h = DraftHistory(cap=3)
+        for i in range(3):
+            _add(h, str(i))
+        h.undo()
+        _add(h, "new")
+        assert _names(h) == ["0", "1", "new"]
+        assert not h.can_redo
+
+
 class TestGoto:
     """``goto`` moves the cursor to a kept version number and never edits the list."""
 

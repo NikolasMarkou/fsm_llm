@@ -8,10 +8,7 @@ import subprocess
 import sys
 from typing import Any
 
-from pydantic import BaseModel
-
 from fsm_llm.agents import Agent
-from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
@@ -98,11 +95,6 @@ class SequenceMockLLM(LLMInterface):
             message=self._response_text,
             reasoning="mock response",
         )
-
-
-class _Out(BaseModel):
-    title: str = "unset"
-    answer: str = ""
 
 
 def _layer_probe_output(probe: str) -> str:
@@ -202,14 +194,6 @@ def _make_registry() -> ToolRegistry:
 _TASK = "What is the capital of France?"
 _ANSWER = "The capital of France is Paris."
 
-# should_terminate is grounded only by the tool observation ("is Paris"), so
-# a run is: think (pick the tool), act (run it), think (conclude), conclude.
-_FACTS: dict[str, tuple[object, str]] = {
-    "tool_name": ("lookup", "capital"),
-    "tool_input": ({"query": "capital of France"}, "capital"),
-    "should_terminate": (True, "is Paris"),
-}
-
 
 def _registry(runs: list[str]) -> ToolRegistry:
     registry = ToolRegistry()
@@ -257,15 +241,6 @@ def _react(**kw: Any) -> Agent:
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
-
-
-def _user_doc(doc_id: str = "user.loop") -> dict[str, Any]:
-    """The react graph with a new id."""
-    doc = pf.load_document("react")
-    doc["id"] = doc_id
-    doc["body"].get("run", {}).pop("agent_type", None)
-    doc["lifecycle"] = "draft"
-    return doc
 
 
 def _plain_doc(doc_id: str = "user.plain") -> dict[str, Any]:

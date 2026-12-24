@@ -12,7 +12,6 @@ from fsm_llm.eval import (
     make_run_dir,
 )
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 _NOW = datetime(2026, 9, 29, 9, 30, 45)
 
 

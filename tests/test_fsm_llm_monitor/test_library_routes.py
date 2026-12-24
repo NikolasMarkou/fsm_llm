@@ -14,9 +14,6 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm import API
-from fsm_llm.testing import MockLLM2Interface
-from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 from fsm_llm_monitor.server import app, configure, get_manager
 from tests.conftest import symlink_or_skip
 from tests.state_shapes import raw_state
@@ -186,18 +183,6 @@ class TestValidate:
         assert resp.status_code == 404
 
 
-@pytest.fixture
-def scripted(monkeypatch):
-    llm = MockLLM2Interface(extraction_data={}, response_text="Hello there!")
-    real = API.from_definition
-
-    def _from_definition(definition, **kwargs):
-        return real(definition, llm_interface=llm)
-
-    monkeypatch.setattr(fsm_mod.API, "from_definition", _from_definition)
-    return llm
-
-
 class TestLaunchByName:
     def test_an_unknown_name_is_404(self, client):
         resp = client.post(
@@ -236,6 +221,18 @@ class TestGate:
             "/api/fsm/validate", json={"library_name": "greeter"}, headers=headers
         )
         assert check.json()["is_valid"] is True
+
+
+def test_a_refused_definition_names_the_field_and_never_its_value(bare):
+    data = _good()
+    data["states"]["start"]["conversation"]["response_instructions"] = {
+        "secret": "hunter2-token"
+    }
+    resp = bare.post("/api/fsm/launch", json={"fsm_json": data, "model": "m"})
+    assert resp.status_code == 400
+    assert "response_instructions" in _detail(resp)
+    for leaked in ("errors.pydantic.dev", "input_value", "input_type", "hunter2"):
+        assert leaked not in resp.text
 
 
 def _kind_fsm(kind: str, target: str = "react") -> dict:
