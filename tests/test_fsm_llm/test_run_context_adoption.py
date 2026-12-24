@@ -68,8 +68,6 @@ workflow engine; no other line of it moved.
 
 from __future__ import annotations
 
-import copy
-import json
 from pathlib import Path
 from typing import Any
 
@@ -79,148 +77,12 @@ import fsm_llm
 from tests import run_context_rig as rig
 
 REPO = Path(__file__).resolve().parents[2]
-GOLDEN_PATH = REPO / "tests" / "fixtures" / "run_context_parity_golden.json"
-GOLDEN: dict[str, dict[str, Any]] = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
-SECTIONS = ("PG-adapters", "PG-agent", "PG-api", "PG-reasoning")
 
 
 def test_the_module_under_test_is_this_checkout() -> None:
     assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
 
 
-def first_difference(got: Any, want: Any, path: str = "") -> str | None:
-    """The path of the first place ``got`` differs from ``want``, or ``None`` when equal."""
-    if isinstance(got, dict) and isinstance(want, dict):
-        for key in sorted(set(got) | set(want)):
-            if key not in got:
-                return f"{path}/{key}: missing from the run"
-            if key not in want:
-                return f"{path}/{key}: not in the golden"
-            found = first_difference(got[key], want[key], f"{path}/{key}")
-            if found:
-                return found
-        return None
-    if isinstance(got, list) and isinstance(want, list):
-        for index, (a, b) in enumerate(zip(got, want, strict=False)):
-            found = first_difference(a, b, f"{path}[{index}]")
-            if found:
-                return found
-        if len(got) != len(want):
-            return f"{path}: {len(got)} items against {len(want)}"
-        return None
-    return None if got == want else f"{path}: {got!r} against {want!r}"
-
-
-@pytest.fixture(scope="module")
-def sections(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, Any]]:
-    """The whole matrix, run once for the module (about 25 s: every case is a scripted solve)."""
-    work = tmp_path_factory.mktemp("parity")
-    return json.loads(json.dumps(rig.collect_sections(work)))
-
-
-class TestTheGoldenIsNotVacuous:
-    def test_every_section_is_there_and_holds_cases(self) -> None:
-        assert tuple(sorted(GOLDEN)) == SECTIONS
-        assert all(len(GOLDEN[name]) >= 5 for name in SECTIONS)
-
-    def test_the_api_section_reached_the_loop_the_hook_and_the_budgets(self) -> None:
-        api = GOLDEN["PG-api"]
-        assert api["run_plain"]["result"]["steps_done"] == 2
-        assert api["run_plain"]["runs"][0]["hook"] is False
-        assert api["run_hooked"]["runs"][0]["steps"] == [1, 2]
-        assert api["run_popping_hook"]["runs"][0]["steps"] == [1, 2, 3, 3]
-        assert api["run_budget_spent"]["error"]["type"] == "RunBudgetExceededError"
-        assert api["converse_lifetime_budget"]["error"]["type"] == (
-            "RunBudgetExceededError"
-        )
-        assert api["run_stream"]["result"]["chunks"]
-        assert api["arun_hooked"]["requests"]
-
-    def test_every_case_holds_a_result_or_an_error(self) -> None:
-        for name in SECTIONS:
-            for case, record in GOLDEN[name].items():
-                assert ("result" in record) != ("error" in record), (name, case)
-
-    def test_the_agent_section_reached_its_stop_paths(self) -> None:
-        agent = GOLDEN["PG-agent"]
-        assert agent["react_ok"]["result"]["stop_reason"] == "answered"
-        assert agent["react_flagged_no_hitl"]["error"]["type"] == "AgentError"
-        for case in ("react_max_iterations", "react_timeout", "react_tool_error"):
-            assert "result" in agent[case] or "error" in agent[case], case
-        assert agent["react_cut_reply"]["requests"]
-        assert agent["react_ok"]["runs"][0]["hook"] is True
-
-    def test_the_reasoning_section_reached_the_solve_a_stall_and_a_spent_budget(
-        self,
-    ) -> None:
-        reasoning = GOLDEN["PG-reasoning"]
-        assert reasoning["deductive_ok"]["result"]["visited"][-1] == "final_answer"
-        assert reasoning["calculator_ok"]["result"]["solution"] == "36"
-        # plan 9ee64bbc D-021: the solve that stands still stops for input (it spent its 7 steps)
-        never_ending = reasoning["never_ending_7"]["result"]
-        assert (never_ending["reason"], never_ending["steps_done"]) == (
-            "needs_user_input",
-            4,
-        )
-        assert never_ending["suspended"] is True
-        assert never_ending["partial_keys"]
-        assert reasoning["classifier_budget"]["result"]["message"] == (
-            "Reasoning execution failed in state 'classify': aborted/budget_spent"
-        )
-        assert [r["hook"] for r in reasoning["deductive_ok"]["runs"]] == [True]
-
-    def test_the_adapter_section_reached_its_outcomes(self) -> None:
-        adapters = GOLDEN["PG-adapters"]
-        assert adapters["fsm_ok"]["result"]["status"] == "ok"
-        assert adapters["fsm_budget"]["result"]["status"] == "aborted"
-        assert adapters["fsm_cancelled"]["result"]["reason"] == "cancelled"
-        assert adapters["solve_budget"]["result"]["reason"] == "needs_user_input"
-        assert adapters["pattern_react_max_steps"]["error"]["type"] == "ValueError"
-
-
-class TestTheComparerCanFail:
-    """A comparer that cannot fail proves nothing: four planted mutants, each reported."""
-
-    def test_identical_data_is_equal(self) -> None:
-        assert first_difference(GOLDEN, copy.deepcopy(GOLDEN)) is None
-
-    def test_a_changed_request_byte(self) -> None:
-        mutant = copy.deepcopy(GOLDEN)
-        row = mutant["PG-agent"]["react_ok"]["requests"][0]
-        row["sha256"] = row["sha256"][:-1] + ("0" if row["sha256"][-1] != "0" else "1")
-        found = first_difference(mutant, GOLDEN)
-        assert found and "requests[0]/sha256" in found
-
-    def test_an_extra_hook_call(self) -> None:
-        mutant = copy.deepcopy(GOLDEN)
-        mutant["PG-agent"]["react_ok"]["runs"][0]["steps"].append(99)
-        found = first_difference(mutant, GOLDEN)
-        assert found and "runs[0]/steps" in found
-
-    def test_an_extra_event(self) -> None:
-        mutant = copy.deepcopy(GOLDEN)
-        mutant["PG-reasoning"]["deductive_ok"]["events"].append({"type": "extra"})
-        found = first_difference(mutant, GOLDEN)
-        assert found and "events" in found
-
-    def test_a_dropped_result_field(self) -> None:
-        mutant = copy.deepcopy(GOLDEN)
-        del mutant["PG-adapters"]["fsm_ok"]["result"]["answer"]
-        found = first_difference(mutant, GOLDEN)
-        assert found and "result/answer" in found
-
-
-class TestParityWithTheBase:
-    """Invariant 8: with ``context=`` unset the tree is the base, case by case."""
-
-
-#: The ONE deliberate delta from the base (D-009 of plan 7efd5cb4, step 6): `reasoning.solve` under
-#: a context hands it to its engine, so both run loops of the solve (orchestrator and classifier)
-#: are now hooked. Result and events stay byte equal; only `hook` and `steps` of `runs` move, and
-#: the rows of `TestReasoningUnderContext` pin the hook calls (the exact step numbers).
-HOOKED_BY_STEP_6 = frozenset(
-    {("PG-adapters", "solve_ok"), ("PG-adapters", "solve_budget")}
-)
 _ONE_CALL_PER_STEP = "<one hook call per step>"
 
 

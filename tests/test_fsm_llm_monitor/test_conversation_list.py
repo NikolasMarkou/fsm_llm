@@ -42,6 +42,13 @@ def fixture():
 
 
 class TestTheListEqualsTheOldMethod:
+    @pytest.mark.parametrize("include_ended", [True, False])
+    def test_list_and_order_equal_the_golden(self, fixture, golden, include_ended):
+        rows = corpus.rows(
+            fixture.manager.get_all_conversation_snapshots(include_ended=include_ended)
+        )
+        assert rows == golden[f"include_ended_{str(include_ended).lower()}"]
+
     def test_the_attached_conversation_has_an_empty_instance_id(self, fixture):
         snaps = {
             s.conversation_id: s

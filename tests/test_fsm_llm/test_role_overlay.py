@@ -348,6 +348,9 @@ def with_empty_catalog() -> dict[str, Any]:
     return roc.build_record(RoleCatalog)
 
 
-class TestNoRoleBytesAreUnchanged:
-    """The differential of the step: the requests of every corpus definition equal the bytes of
-    the parent commit, with no ``roles=`` and with an empty catalog."""
+@pytest.mark.parametrize("name", sorted(_GOLDEN["cases"]))
+def test_a_role_free_document_sends_its_recorded_requests(
+    plain: dict[str, Any], with_empty_catalog: dict[str, Any], name: str
+) -> None:
+    assert plain[name] == _GOLDEN["cases"][name]
+    assert with_empty_catalog[name] == _GOLDEN["cases"][name]
