@@ -10,11 +10,9 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     definition_digest,
 )
-from tests import executables_corpus as corpus
 from tests.test_fsm_llm import kind_corpus as kc
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
-_CORPUS = corpus.fsm_cases()
 
 
 def _two_states(name: str, **definition_fields: Any) -> dict[str, Any]:
@@ -34,9 +32,6 @@ _DEFINITIONS = {
     "synthesize": kc._synth_fsm(),
     "handler_only_keys": _two_states("HandlerOnly", handler_only_keys=["note"]),
 }
-
-
-_ALL = {**_DEFINITIONS, **_CORPUS}  # the five shapes, then every built-in
 
 
 class TestDefaultsAreNotHashed:

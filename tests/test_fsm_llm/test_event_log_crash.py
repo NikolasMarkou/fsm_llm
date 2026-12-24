@@ -22,13 +22,12 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.runtime import EventLog, is_checkpoint, unresolved_tool_calls
-from fsm_llm.runtime.stores import JsonlWriter, jsonl, read_events
+from fsm_llm.runtime.stores import jsonl, read_events
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm import event_log_parity_cells as cells
 from tests.test_fsm_llm.event_log_support import (
     _Dead,
-    reopen_after_kill,
     writer_bound,  # noqa: F401  (autouse: every test runs at bound None and 0)
 )
 from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
@@ -369,15 +368,6 @@ class TestTheKilledChild:
 
         # Unverified until the Windows run: msvcrt lock release and a readable log after
         # TerminateProcess; the Linux run proves the shape.
-
-
-def _last_seq(path: Path) -> int:
-    """Open a writer on the log (this takes its lock) and close it again."""
-    writer = reopen_after_kill(lambda: JsonlWriter(path))
-    try:
-        return writer.last_seq
-    finally:
-        writer.close()
 
 
 class TestThisFile:

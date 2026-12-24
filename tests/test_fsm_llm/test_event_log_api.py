@@ -43,10 +43,6 @@ SECRET_PASSWORD = "hunter2-correct-horse-battery"
 SECRET_TOKEN = "tok_live_9876543210zyxwvutsrqponmlkj"
 
 
-def _types(events: Any) -> list[str]:
-    return [event["type"] for event in events]
-
-
 @pytest.fixture
 def trace(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     """Record every write (with its event type) and every fsync of the JSONL writer."""

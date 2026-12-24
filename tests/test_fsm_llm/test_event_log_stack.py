@@ -370,10 +370,3 @@ class TestAPopOfAFrameAnotherPopAlreadyTookDown:
             pop_frame(api, cid)
         assert len(_of(log, cid, EventType.STACK_POP)) == 1
         assert api.get_stack_depth(cid) == 1
-
-
-def _shape(log: EventLog, cid: str) -> list[tuple[Any, ...]]:
-    """What a log says without the bytes that differ between two runs (ids, timestamps)."""
-    return [
-        (e["type"], e["frame"], e.get("depth"), e.get("source")) for e in log.read(cid)
-    ]

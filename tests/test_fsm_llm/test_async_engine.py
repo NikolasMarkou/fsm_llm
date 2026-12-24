@@ -6,19 +6,17 @@ import asyncio
 import json
 import time
 from collections.abc import Callable
-from types import SimpleNamespace
-from typing import Any, NamedTuple
+from typing import NamedTuple
 from unittest.mock import patch
 
 import pytest
 
 from fsm_llm import API
-from fsm_llm.aio import SuspendedInSyncModeError, run_sync
+from fsm_llm.aio import SuspendedInSyncModeError
 from fsm_llm.core.definitions import (
     FSMError,
     RunBudgetExceededError,
 )
-from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.conftest import bind_api_clock
 from tests.test_fsm_llm import kind_corpus as kc
@@ -134,80 +132,6 @@ _SCENARIOS = {
 }
 
 
-def _requests(llm: ScriptedLLM) -> list[tuple[str, str]]:
-    """Every call in order with its request bytes (what ``test_kind_equality`` pins)."""
-    return [
-        (name, json.dumps(req.model_dump(mode="json"), sort_keys=True))
-        for name, req in llm.call_history
-    ]
-
-
-def _bind(name: str, cls: type[ScriptedLLM]):
-    """A started conversation of a scenario: its pipeline, instance, id and state."""
-    scenario = _SCENARIOS[name]
-    llm = scenario.llm(cls)
-    api = API.from_definition(scenario.fsm(), llm_interface=llm)
-    cid, _ = api.start_conversation(initial_context=scenario.context)
-    for _ in range(scenario.advance):
-        api.advance(cid)
-    manager = api.fsm_manager
-    instance = manager.instances[cid]
-    return SimpleNamespace(
-        llm=llm,
-        pipeline=manager._pipeline,
-        instance=instance,
-        cid=cid,
-        state=manager._pipeline.get_state(instance, cid),
-        calls0=len(llm.call_history),
-        turns=scenario.turns,
-    )
-
-
-def _seen(bound, outcome) -> dict[str, Any]:
-    """What a caller can see of a conversation after some work."""
-    instance = bound.instance
-    return {
-        "outcome": outcome,
-        "state": instance.current_state,
-        "data": {k: v for k, v in instance.context.data.items() if k not in _VOLATILE},
-        "history": list(instance.context.conversation.exchanges),
-        "requests": _requests(bound.llm),
-        "usage": bound.llm.usage(),
-    }
-
-
-def _outcome(call, show=lambda value: value):
-    """``show(call())``, or the type of the error it raised (a message names the double)."""
-    try:
-        return show(call())
-    except Exception as exc:
-        return type(exc).__name__
-
-
-def dump(response):
-    return response.model_dump()
-
-
-def _play(bound):
-    """The scenario's turns, then a greeting, stepped with no event loop (a failure is its type)."""
-    pipeline, instance, cid = bound.pipeline, bound.instance, bound.cid
-    out = []
-    for message in bound.turns:
-        if message is None:
-            out.append(
-                _outcome(lambda: run_sync(pipeline.aadvance(instance, cid)), repr)
-            )
-            continue
-        instance.context.conversation.add_user_message(message)
-        out.append(
-            _outcome(lambda m=message: run_sync(pipeline.aprocess(instance, m, cid)))
-        )
-    out.append(
-        _outcome(lambda: run_sync(pipeline.agenerate_initial_response(instance, cid)))
-    )
-    return out
-
-
 # ----------------------------------------------------------------------------------------------
 # Step 3.1: the API entries (aconverse, aadvance, astart_conversation) over the manager gate
 # ----------------------------------------------------------------------------------------------
@@ -246,16 +170,6 @@ class _Gated(_Suspending):
             self.entered.set()
             await self.release.wait()
         return await super().agenerate_response(request)
-
-
-def _events(log: EventLog) -> list[tuple]:
-    """The log of ``_CID`` as comparable rows: every field but the clock and the blob refs."""
-    return [
-        tuple(
-            sorted((k, repr(v)) for k, v in e.items() if k != "ts" and "_ref" not in k)
-        )
-        for e in log.read(_CID)
-    ]
 
 
 class TestApiEntries:
@@ -328,10 +242,6 @@ def _run_api(cls=_Suspending, **kwargs):
     api = API.from_definition(_RUN(), llm_interface=llm, **kwargs)
     cid, _ = api.start_conversation(_conversation_id=_CID)
     return api, llm, cid
-
-
-def _steps(results) -> list[tuple]:
-    return [(r.state_before, r.state_after, r.response, r.ended) for r in results]
 
 
 class _Ticking:

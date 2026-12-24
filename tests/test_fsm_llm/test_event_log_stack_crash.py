@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -174,22 +173,6 @@ class TestRealProcesses:
                 api, cid
             )
         # Unverified until the Windows run: msvcrt lock release after TerminateProcess.
-
-
-class _Gate(EventLog):
-    """A log that holds the writing thread right after one event until the test lets it go."""
-
-    def __init__(self, root: Path, stop_after: int) -> None:
-        super().__init__(root)
-        self.stop_after = stop_after
-        self.reached, self.release_it = threading.Event(), threading.Event()
-
-    def append(self, conversation_id: str, type: Any, **kw: Any) -> int:  # type: ignore[override]
-        seq = super().append(conversation_id, type, **kw)
-        if seq == self.stop_after:
-            self.reached.set()
-            assert self.release_it.wait(60 * current_timing_factor())
-        return seq
 
 
 class TestThisFile:

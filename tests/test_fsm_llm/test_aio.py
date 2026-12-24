@@ -35,12 +35,6 @@ class Llm:
 
     def generate_response(self, req):
         self.thread = threading.get_ident()
-        if req == "boom":
-            raise ValueError("provider down")
-        if req == "kbd":
-            raise KeyboardInterrupt
-        if req == "exit":
-            raise SystemExit(3)
         return f"reply({req})"
 
 
@@ -48,41 +42,6 @@ class ALlm(Llm):
     async def agenerate_response(self, req):
         await asyncio.sleep(0)  # a real suspension: legal only in async mode
         return "a" + self.generate_response(req)
-
-
-async def pipeline(llm, trace, msg):
-    try:
-        return await acall(llm, "generate_response", msg)
-    except Exception:
-        trace.append("rollback.Exception")
-        raise
-    except (KeyboardInterrupt, SystemExit):
-        trace.append("rollback.BaseException")
-        raise
-    finally:
-        trace.append("finally")
-
-
-def reference(llm, trace, msg):
-    """The same logic written by hand in sync form."""
-    try:
-        return llm.generate_response(msg)
-    except Exception:
-        trace.append("rollback.Exception")
-        raise
-    except (KeyboardInterrupt, SystemExit):
-        trace.append("rollback.BaseException")
-        raise
-    finally:
-        trace.append("finally")
-
-
-def outcome(fn, msg):
-    trace: list[str] = []
-    try:
-        return "ok", fn(Llm(), trace, msg), trace
-    except BaseException as exc:
-        return "exc", type(exc), str(exc), getattr(exc, "code", None), trace
 
 
 class TestRunSync:
@@ -119,7 +78,7 @@ class TestRunSync:
         assert run_sync(AsyncMock(return_value="A")("m")) == "A"
 
     async def test_called_on_a_running_loop_it_works_and_restores_the_flag(self):
-        assert run_sync(pipeline(Llm(), [], "n")) == "reply(n)"
+        assert run_sync(acall(Llm(), "generate_response", "n")) == "reply(n)"
         assert SYNC.get() is False
 
 

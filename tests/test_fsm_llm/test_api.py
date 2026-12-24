@@ -11,17 +11,16 @@ import inspect
 import threading
 from contextlib import contextmanager
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 
 from fsm_llm.core.definitions import (
     FSMError,
-    ResponseGenerationResponse,
     StateNotFoundError,
 )
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.llm import LiteLLMInterface, LLMInterface
+from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import EveryReadLater, bind_api_clock, current_timing_factor
@@ -39,45 +38,6 @@ from tests.test_fsm_llm.support import (
 )
 from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
 from tests.test_fsm_llm.test_llm_state import _tool_fsm
-
-# ======================================================================
-# ROBUST FIXTURES WITH COMPLETE FSM DEFINITIONS
-# ======================================================================
-
-
-@pytest.fixture
-def mock_llm_interface():
-    """Fixture for a mocked LLM interface using the new 2-pass architecture."""
-    from fsm_llm.core.definitions import FieldExtractionResponse
-
-    mock_interface = Mock(spec=LLMInterface)
-
-    # Mock response generation response
-    mock_response_generation = ResponseGenerationResponse(
-        message="Hello TestUser! Nice to meet you. What can I help you with today?",
-        reasoning="Generated greeting using extracted name",
-    )
-
-    # Mock field extraction (new primary path)
-    mock_data = {"name": "TestUser"}
-
-    def _mock_extract_field(request):
-        value = mock_data.get(request.field_name)
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=0.95 if value is not None else 0.0,
-            reasoning="Mock field extraction",
-            is_valid=value is not None,
-        )
-
-    mock_interface.extract_field.side_effect = _mock_extract_field
-
-    # Set up method returns
-    mock_interface.generate_response.return_value = mock_response_generation
-
-    return mock_interface
-
 
 # ======================================================================
 # ROBUST FSM DEFINITION PROCESSING TESTS
