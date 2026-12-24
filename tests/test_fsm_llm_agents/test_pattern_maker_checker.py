@@ -18,17 +18,17 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import ContextKeys, MakerCheckerStates
-from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
-from fsm_llm.agents.prompts import build_maker_checker_field_instructions
 from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run
 from tests.pattern_fsms import build_maker_checker_fsm
 from tests.wave2_frozen import WaveModel
+
+_TEXTS = {"maker_instructions": "m", "checker_instructions": "c"}
 
 
 def _agent(**kw: Any) -> Agent:
@@ -102,7 +102,6 @@ class TestMakerCheckerIsAPatternAgent:
 
     def test_each_prompt_is_the_one_of_its_state_and_field(self):
         fsm = fsm_for_run(_agent(maker="MAKERTEXT", checker="CHECKERTEXT"), "t", None)
-        texts = build_maker_checker_field_instructions("MAKERTEXT", "CHECKERTEXT")
 
         def field(state: str, name: str) -> str:
             fields = fsm["states"][state]["conversation"]["field_extractions"]
@@ -110,19 +109,27 @@ class TestMakerCheckerIsAPatternAgent:
                 "extraction_instructions"
             ]
 
-        assert field("make", "draft_output").endswith(texts[MakerCheckerStates.MAKE])
-        assert field("revise", "draft_output").endswith(
-            texts[MakerCheckerStates.REVISE]
-        )
-        for name in ("checker_feedback", "quality_score", "checker_passed"):
-            assert field("check", name).endswith(texts[name])
+        for state, name, opening in (
+            ("make", "draft_output", "Your complete draft for the task."),
+            ("revise", "draft_output", "Your complete revised draft for the task:"),
+            ("check", "checker_feedback", "Your review of the draft_output value"),
+            ("check", "quality_score", "Your rating of the draft_output value"),
+            ("check", "checker_passed", "true if the draft_output value meets"),
+        ):
+            who, text = (
+                ("Evaluation criteria", "CHECKERTEXT")
+                if state == "check"
+                else ("Maker instructions", "MAKERTEXT")
+            )
+            assert opening in field(state, name)
+            assert field(state, name).endswith(f"{who}: {text}")
 
     def test_the_cap_variant_without_a_value_gets_the_files_default(self):
         fsm = pattern_fsm(
             pf.load_envelope("maker_checker"),
             tools=None,
             options={"cap": True},
-            variables=maker_checker_texts("m", "c"),
+            variables=_TEXTS,
         )
 
         assert _cap_disjuncts(fsm) == [{">=": [{"var": "visits.check"}, 3]}]
@@ -134,7 +141,7 @@ class TestMakerCheckerIsAPatternAgent:
                     pf.load_envelope("maker_checker"),
                     tools=None,
                     options={"cap": True, "max_revisions": bad},
-                    variables=maker_checker_texts("m", "c"),
+                    variables=_TEXTS,
                 )
 
 

@@ -112,6 +112,16 @@ class TestWhatTheReactFileSays:
         assert classify["fallback_intent"] == ContextKeys.NO_TOOL
         assert classify["confidence_threshold"] == Defaults.TOOL_CONFIDENCE_THRESHOLD
 
+    def test_the_plan_prompts_name_the_cap_the_step_body_applies(self):
+        states = pf.load_document("plan_execute")["body"]["fsm"]["states"]
+
+        for state in ("plan", "replan"):
+            (field,) = states[state]["conversation"]["field_extractions"]
+            assert (
+                f"at most {Defaults.MAX_PLAN_STEPS} steps."
+                in field["extraction_instructions"]
+            )
+
     def test_the_approval_and_classification_options_are_not_variants_by_name(self):
         document = _doc()
 

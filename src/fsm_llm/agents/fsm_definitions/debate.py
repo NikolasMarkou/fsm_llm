@@ -2,18 +2,6 @@
 
 from __future__ import annotations
 
-from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.prompts import build_debate_field_instructions
-
-#: The text variable of the file for each prompt ``build_debate_field_instructions`` returns.
-_TEXTS = {
-    "proposition_instructions": ContextKeys.PROPOSITION,
-    "critique_instructions": ContextKeys.CRITIQUE,
-    "counter_instructions": ContextKeys.COUNTER_ARGUMENT,
-    "verdict_instructions": ContextKeys.JUDGE_VERDICT,
-    "consensus_instructions": ContextKeys.CONSENSUS_REACHED,
-}
-
 #: The personas a debate runs with when the caller names none.
 DEFAULT_PROPOSER_PERSONA = (
     "You are a constructive advocate who builds strong, well-reasoned arguments. "
@@ -38,13 +26,16 @@ _DEFAULT_FSM_PERSONA = (
 def debate_texts(
     proposer_persona: str, critic_persona: str, judge_persona: str, max_rounds: int
 ) -> dict[str, str]:
-    """The text variables of the file: the FSM persona and the field prompts."""
-    fields = build_debate_field_instructions(
-        proposer_persona, critic_persona, judge_persona, max_rounds
-    )
+    """The text variables of the file: the FSM persona, the roles and the round cap."""
+    roles = {
+        "proposer_role": proposer_persona,
+        "critic_role": critic_persona,
+        "judge_role": judge_persona,
+    }
     return {
         "debate_persona": proposer_persona or _DEFAULT_FSM_PERSONA,
-        **{name: fields[key] for name, key in _TEXTS.items()},
+        "max_rounds": str(max_rounds),
+        **{name: f" Role: {text}" if text else "" for name, text in roles.items()},
     }
 
 

@@ -18,7 +18,6 @@ from typing import Any
 from fsm_llm.agents import Agent
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
-from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.fsm_definitions.native_fc import native_fc_options
 from fsm_llm.agents.pattern_chain import chain_options
 from fsm_llm.agents.pattern_files import load_envelope
@@ -206,5 +205,8 @@ def build_maker_checker_fsm(
         load_envelope("maker_checker"),
         tools=None,
         options=options,
-        variables=maker_checker_texts(maker_instructions, checker_instructions),
+        variables={
+            "maker_instructions": maker_instructions,
+            "checker_instructions": checker_instructions,
+        },
     )

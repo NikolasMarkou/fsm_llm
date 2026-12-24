@@ -28,7 +28,6 @@ from pydantic import BaseModel
 
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
-from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.pattern_chain import chain_options
 from fsm_llm.agents.pattern_files import (
     PATTERN_ORDER,
@@ -130,7 +129,7 @@ def _instances(name: str) -> dict[str, dict[str, Any]]:
             out["classification"] = {**base, "options": {"classification": True}}
         return out
     if name == "maker_checker":
-        texts = maker_checker_texts("make", "check")
+        texts = {"maker_instructions": "make", "checker_instructions": "check"}
         return {
             label: {"tools": None, "options": {"cap": cap}, "variables": texts}
             for label, cap in (("cap", True), ("no_cap", False))

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fsm_llm.agents.constants import NATIVE_FC_HANDLER_ONLY_KEYS, ContextKeys
-from fsm_llm.agents.fsm_definitions import debate, maker_checker
+from fsm_llm.agents.fsm_definitions import debate
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 
 __all__ = ["REFLEXION_VARIANT", "SPECS", "PatternSpec", "is_reflexion_file", "spec_of"]
@@ -115,9 +115,9 @@ SPECS: Mapping[str, PatternSpec] = {
         ),
         keywords=("maker_instructions", "checker_instructions"),
         required=("maker_instructions", "checker_instructions"),
-        texts=lambda extras, options: maker_checker.maker_checker_texts(
-            extras["maker_instructions"], extras["checker_instructions"]
-        ),
+        texts=lambda extras, options: {
+            name: str(extras[name]) for name in ("maker_instructions", "checker_instructions")
+        },
         # the revision-cap variant is how `maker_checker` always ran
         defaults={"cap": True},
     ),
@@ -224,3 +224,12 @@ def spec_of(envelope: ExecutableEnvelope) -> PatternSpec:
     if isinstance(name, str) and name.endswith("_graph"):
         return SPECS.get(name.removesuffix("_graph"), _PLAIN)
     return SPECS.get(envelope.id, _PLAIN)
+
+
+# The rules of `patterns/maker_checker.json` (a JSON file holds no comment, so they live here):
+# No early budget: the flag the `check` edge reads counts the turns before this check, so forcing one turn early skips a real check round.
+# Checks are counted on state entry (`visits.check`), never by an extraction: a checker that returns null still counts and the cap edge reads that count.
+# Re-judge every round; never clear the draft without the `previous_draft` stash (the revise prompt reads it) or anything the forced pass wrote on entry to `check`.
+# The judged draft ships: a forced `revise` arrival keeps `draft_output`, so nothing unjudged replaces the reviewed draft.
+# The budget's forced pass lands only after a check turn, on the arrival of the following `revise`; no budget edge that skips it and no forcing on entry to `check`.
+# `iteration_count` is the length of the mark list `check_turns` taken twice, never `2 * visits.check`: JsonLogic arithmetic gives a float and the prompt shows it.

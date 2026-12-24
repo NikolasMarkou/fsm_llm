@@ -1,29 +1,21 @@
 """Prompt builders for agent tool awareness and observation formatting.
 
-Builders that take constructor text (maker and checker instructions, debate personas)
-interpolate it unsanitized into FSM definition text, like an FSM's ``persona``. That
-text must be developer-authored; no builder here takes live end-user content.
+The prompt text of a pattern is in its document; here is what a run fills in from its
+tools, and the text of a chain step. The texts of a ``ChainStep`` go in unsanitized, so
+they must be developer-authored, never live end-user content.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from fsm_llm.agents.constants import (
-    ContextKeys,
-    Defaults,
-    MakerCheckerStates,
-)
 from fsm_llm.tools import ToolRegistry, schema_types, tool_parameters_schema
 
 if TYPE_CHECKING:
     from .semantic_tools import SemanticToolRegistry
 
 
-# Generated loop values (debate rounds, drafts, chain step outputs, reflections,
-# plan step results) are written, not found: the field prompt frames every value
-# as an extraction, and a small model returns null for text nothing in the prompt
-# holds. Every generated text field opens with this sentence.
+# Every generated text field opens with this sentence, in the documents too: a small model returns null for a value the prompt does not hold.
 _COMPOSE = (
     "This value does not exist yet: do not look for it in the messages or the "
     "context, compose it yourself now and never return null. "
@@ -72,6 +64,11 @@ def _get_tool_list(
         tool_text = registry.to_prompt_description()
         tools = registry.list_tools()
     return tool_text, tools
+
+
+def tool_list(registry: ToolRegistry, task_description: str | None = None) -> str:
+    """The registry's tool list, narrowed to the task by a semantic registry."""
+    return _get_tool_list(registry, task_description)[0]
 
 
 def build_think_extraction_instructions(
@@ -154,197 +151,28 @@ def build_think_extraction_instructions(
     return "\n".join(parts)
 
 
-def build_parallel_think_instructions(
-    registry: ToolRegistry, task_description: str = ""
+def tool_section(
+    registry: ToolRegistry | None, task_description: str | None = None
 ) -> str:
-    """The text of the ``tool_calls`` field of ``parallel_react``: the tools and how to batch them."""
-    return (
-        f"You are solving this task: {task_description}\n\n"
-        f"{registry.to_prompt_description()}\n\n"
-        "Decide which tools to call NEXT. You may call SEVERAL independent tools "
-        f"at once to work in parallel. '{ContextKeys.TOOL_CALLS}' is a JSON list "
-        "of tool calls, each an object with 'tool_name' (one of the available "
-        "tools) and 'tool_input' (an object of arguments). Use an empty list if "
-        "no tool is needed. Only batch tools whose inputs do not depend on each "
-        "other's results."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Plan-and-Execute prompts
-# ---------------------------------------------------------------------------
-
-
-def _tool_section(registry: ToolRegistry | None, task_description: str | None) -> str:
     """The registry's tool list as a prompt section, or "" with no tools."""
     if registry is None or len(registry) == 0:
         return ""
-    tool_text, _ = _get_tool_list(registry, task_description)
-    return "\n\n" + tool_text
+    return "\n\n" + tool_list(registry, task_description)
 
 
-def build_plan_steps_instructions(
-    registry: ToolRegistry | None = None,
-    task_description: str | None = None,
-    *,
-    replan: bool = False,
+# These two rules stop small models adding plan steps that need no tool: never add "one tool call per step" or "plan exactly the task's listed steps", and never name a loop or a signal.
+def no_tool_rule(
+    registry: ToolRegistry | None, task_description: str | None = None
 ) -> str:
-    """Per-field instructions for the typed ``plan_steps`` list.
-
-    Used by the ``plan`` state and, with ``replan=True``, by ``replan``,
-    whose prompt also shows ``step_results`` and ``previous_plan_steps``.
-    """
-    limit = Defaults.MAX_PLAN_STEPS
-    if replan:
-        ask = (
-            "A step of the previous plan (previous_plan_steps) failed; its "
-            "tool result is in step_results. Write a revised list of the "
-            "remaining step descriptions that avoids that failure"
-        )
-    else:
-        ask = "Break the task into a list of concrete, actionable step descriptions"
-    # These two rules stop small models adding plan steps that need no tool: never add "one tool call per step" or "plan exactly the task's listed steps", and never name a loop or a signal.
-    no_tool_rule = ""
-    if registry is not None and len(registry) > 0:
-        no_tool_rule = (
-            " Add no step that needs no tool (such as combining, comparing, "
-            "synthesizing, drafting or reviewing results already gathered) "
-            "unless the task asks for one: the final answer is written from "
-            "the step results after the last step."
-        )
+    """The rule of a plan prompt against a step that needs no tool, or "" with no tools."""
+    if registry is None or len(registry) == 0:
+        return ""
     return (
-        f"{ask}: a JSON list of strings, in order, at most {limit} steps. Each "
-        f"step is self-contained and produces a clear result.{no_tool_rule} "
-        "Add no step that confirms, waits for or asks for anything."
-        f"{_tool_section(registry, task_description)}"
+        " Add no step that needs no tool (such as combining, comparing, "
+        "synthesizing, drafting or reviewing results already gathered) "
+        "unless the task asks for one: the final answer is written from "
+        "the step results after the last step."
     )
-
-
-def build_execute_step_instructions(
-    registry: ToolRegistry | None = None,
-    task_description: str | None = None,
-    *,
-    step_result: bool = False,
-) -> str:
-    """Per-field instructions for the ``execute_step`` state's fields.
-
-    Shared by ``step_result`` and the typed tool selection (``tool_name``
-    names a listed tool or "none"; ``tool_input`` is its parameter object).
-    ``step_result=True`` opens with :data:`_COMPOSE` (a generated value; a
-    tool observation still wins over it when a tool ran).
-    """
-    return (
-        f"{_COMPOSE if step_result else ''}"
-        "Carry out the current plan step (current_step_description), using "
-        "the results of earlier steps (step_results). With a tool, "
-        'tool_name is the tool to call (or "none" if no tool is needed) and '
-        "tool_input its parameters; step_result is what the step produces."
-        f"{_tool_section(registry, task_description)}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# REWOO prompts
-# ---------------------------------------------------------------------------
-
-
-def build_rewoo_plan_extraction_instructions(
-    registry: ToolRegistry,
-    task_description: str | None = None,
-) -> str:
-    """Build extraction instructions for the REWOO plan_all state."""
-    tool_list, _ = _get_tool_list(registry, task_description)
-
-    return "\n".join(
-        [
-            "Analyze the task and create a COMPLETE plan of all tool calls needed "
-            "to solve it. You must plan everything upfront in a single pass.",
-            "",
-            tool_list,
-            "",
-            "Each plan step can reference the output of a previous step using "
-            "#E1, #E2, etc. (where the number matches the plan_id).",
-            "",
-            "Extract the following as JSON:",
-            '- "plan_blueprint": a JSON list of plan step objects, each with:',
-            '  - "plan_id": integer step number starting from 1 (e.g. 1, 2, 3)',
-            '  - "description": what this step accomplishes',
-            '  - "tool_name": which tool to call',
-            '  - "tool_input": parameters for the tool (may contain #E1, #E2 references)',
-            '- "reasoning": your overall reasoning for this plan',
-            "",
-            "Example plan_blueprint:",
-            "[",
-            '  {"plan_id": 1, "description": "Search for X", '
-            '"tool_name": "search", "tool_input": {"query": "X"}},',
-            '  {"plan_id": 2, "description": "Search for Y using result of step 1", '
-            '"tool_name": "search", "tool_input": {"query": "Y context: #E1"}}',
-            "]",
-        ]
-    )
-
-
-def build_rewoo_plan_field_instructions(
-    registry: ToolRegistry,
-    task_description: str | None = None,
-) -> str:
-    """Instructions for the REWOO ``plan_blueprint`` typed field.
-
-    The plan is generated, so the text opens with :data:`_COMPOSE`, then the tool list, reference
-    rules and example of :func:`build_rewoo_plan_extraction_instructions`.
-    """
-    return _COMPOSE + build_rewoo_plan_extraction_instructions(
-        registry, task_description=task_description
-    )
-
-
-# ---------------------------------------------------------------------------
-# Maker-Checker prompts
-# ---------------------------------------------------------------------------
-
-
-def build_maker_checker_field_instructions(
-    maker_instructions: str,
-    checker_instructions: str,
-) -> dict[str, str]:
-    """Per-field instructions for the Maker-Checker typed fields.
-
-    Returns ``{name: instructions}`` for ``make`` and ``revise`` (both the
-    ``draft_output`` any field of that state), ``checker_feedback`` (str),
-    ``quality_score`` (float) and ``checker_passed`` (bool). The revise
-    prompt shows ``previous_draft`` and ``checker_feedback``; the check
-    prompts show ``draft_output``.
-    """
-    draft = (
-        "Give the full deliverable itself, with no commentary before or after it. "
-        f"Maker instructions: {maker_instructions}"
-    )
-    criteria = f"Evaluation criteria: {checker_instructions}"
-    return {
-        MakerCheckerStates.MAKE: f"{_COMPOSE}Your complete draft for the task. {draft}",
-        MakerCheckerStates.REVISE: (
-            f"{_COMPOSE}Your complete revised draft for the task: rewrite "
-            "previous_draft so that it fixes every point of checker_feedback "
-            f"(the whole draft, not only the changes). {draft}"
-        ),
-        ContextKeys.CHECKER_FEEDBACK: (
-            f"{_COMPOSE}Your review of the draft_output value as the checker: "
-            "what is good and each specific issue to fix. " + criteria
-        ),
-        ContextKeys.QUALITY_SCORE: (
-            "Your rating of the draft_output value against the criteria, a "
-            "number from 0.0 (unusable) to 1.0 (meets every criterion). " + criteria
-        ),
-        ContextKeys.CHECKER_PASSED: (
-            "true if the draft_output value meets the criteria, false if it "
-            "needs revision. " + criteria
-        ),
-    }
-
-
-# ---------------------------------------------------------------------------
-# Prompt Chain prompts
-# ---------------------------------------------------------------------------
 
 
 def build_chain_step_field_instructions(
@@ -366,81 +194,3 @@ def build_chain_step_field_instructions(
         f"earlier steps' outputs in chain_results. Step: {response_instructions} "
         f"The output must cover: {extraction_instructions}"
     )
-
-
-# ---------------------------------------------------------------------------
-# Self-Consistency prompts
-# ---------------------------------------------------------------------------
-
-
-def build_generate_response_instructions() -> str:
-    """Build response instructions for the self-consistency generate state.
-
-    The closing ``Answer:`` line is what ``self_consistency_steps.majority_vote``
-    counts, so samples that agree in different prose still agree.
-    """
-    return (
-        "Reply in two parts: first your reasoning in one or two sentences, "
-        "then a last line that is exactly 'Answer: <your answer>', stating "
-        "only the answer. Always include that last line."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Debate prompts
-# ---------------------------------------------------------------------------
-
-
-def _persona_line(persona: str) -> str:
-    """Return the ``Role:`` sentence for a debate persona, or ``""`` when unset."""
-    return f" Role: {persona}" if persona else ""
-
-
-def build_debate_field_instructions(
-    proposer_persona: str = "",
-    critic_persona: str = "",
-    judge_persona: str = "",
-    max_rounds: int = 3,
-) -> dict[str, str]:
-    """Per-field instructions for the debate states' typed fields.
-
-    Returns ``{field_name: instructions}`` for ``proposition`` (propose), ``critique`` (critique),
-    ``counter_argument`` (counter), ``judge_verdict`` and ``consensus_reached`` (judge). Each names
-    the context values its prompt shows, so a round is argued against this round's text. The
-    ``consensus_reached`` wording is permissive, since the pattern document caps the rounds. The
-    four text fields open with :data:`_COMPOSE`: a small model answers them null when asked
-    only to extract.
-    """
-    return {
-        ContextKeys.PROPOSITION: (
-            f"{_COMPOSE}Your proposition: a clear position on the task with its "
-            "supporting arguments. If debate_rounds holds earlier rounds, "
-            "improve the latest proposition using its critique and "
-            f"counter-argument.{_persona_line(proposer_persona)}"
-        ),
-        ContextKeys.CRITIQUE: (
-            f"{_COMPOSE}Your critique of the proposition value: its weaknesses, logical "
-            "gaps, missing evidence and counterexamples."
-            f"{_persona_line(critic_persona)}"
-        ),
-        ContextKeys.COUNTER_ARGUMENT: (
-            f"{_COMPOSE}Your counter-arguments to the critique value: answer each of its "
-            "points, concede the valid ones and strengthen the proposition."
-            f"{_persona_line(proposer_persona)}"
-        ),
-        ContextKeys.JUDGE_VERDICT: (
-            f"{_COMPOSE}Your verdict on this round: weigh the proposition, critique and "
-            "counter_argument values and name the strongest points of each."
-            f"{_persona_line(judge_persona)}"
-        ),
-        ContextKeys.CONSENSUS_REACHED: (
-            "Weigh the proposition, critique and counter_argument values. "
-            "true when the proposition, as defended in the counter-argument, "
-            "is a satisfactory answer to the task; false only when another "
-            f"round (at most {max_rounds} in total; current_round is this "
-            "round's number) would clearly improve it. debate_rounds holds "
-            "the earlier rounds: true also when this round no longer changes "
-            "the position materially."
-            f"{_persona_line(judge_persona)}"
-        ),
-    }

@@ -17,10 +17,8 @@
   "capabilities": [],
   "lifecycle": "builtin",
   "variables": [
-    "step_instructions",
-    "step_result_instructions",
-    "plan_steps_instructions",
-    "replan_steps_instructions"
+    "tool_section",
+    "no_tool_rule"
   ],
   "body": {
     "fsm": {
@@ -45,7 +43,7 @@
               {
                 "field_name": "plan_steps",
                 "field_type": "list",
-                "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations' values in the 'Already extracted:' context. {{plan_steps_instructions}}",
+                "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations' values in the 'Already extracted:' context. Break the task into a list of concrete, actionable step descriptions: a JSON list of strings, in order, at most 10 steps. Each step is self-contained and produces a clear result.{{no_tool_rule}} Add no step that confirms, waits for or asks for anything.{{tool_section}}",
                 "context_keys": [
                   "task",
                   "observations"
@@ -160,7 +158,7 @@
               {
                 "field_name": "tool_name",
                 "field_type": "str",
-                "extraction_instructions": "Extract the 'tool_name' field. {{step_instructions}}",
+                "extraction_instructions": "Extract the 'tool_name' field. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.{{tool_section}}",
                 "context_keys": [
                   "task",
                   "observations",
@@ -171,7 +169,7 @@
               {
                 "field_name": "tool_input",
                 "field_type": "dict",
-                "extraction_instructions": "Extract the 'tool_input' field. {{step_instructions}}",
+                "extraction_instructions": "Extract the 'tool_input' field. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.{{tool_section}}",
                 "context_keys": [
                   "task",
                   "observations",
@@ -182,7 +180,7 @@
               {
                 "field_name": "step_result",
                 "field_type": "str",
-                "extraction_instructions": "Extract the 'step_result' field (str) from the task and the 'task', 'observations', 'current_step_description', 'step_results' values in the 'Already extracted:' context. {{step_result_instructions}}",
+                "extraction_instructions": "Extract the 'step_result' field (str) from the task and the 'task', 'observations', 'current_step_description', 'step_results' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Carry out the current plan step (current_step_description), using the results of earlier steps (step_results). With a tool, tool_name is the tool to call (or \"none\" if no tool is needed) and tool_input its parameters; step_result is what the step produces.{{tool_section}}",
                 "context_keys": [
                   "task",
                   "observations",
@@ -470,7 +468,7 @@
               {
                 "field_name": "plan_steps",
                 "field_type": "list",
-                "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations', 'step_results', 'previous_plan_steps' values in the 'Already extracted:' context. {{replan_steps_instructions}}",
+                "extraction_instructions": "Extract the 'plan_steps' field (list) from the task and the 'task', 'observations', 'step_results', 'previous_plan_steps' values in the 'Already extracted:' context. A step of the previous plan (previous_plan_steps) failed; its tool result is in step_results. Write a revised list of the remaining step descriptions that avoids that failure: a JSON list of strings, in order, at most 10 steps. Each step is self-contained and produces a clear result.{{no_tool_rule}} Add no step that confirms, waits for or asks for anything.{{tool_section}}",
                 "context_keys": [
                   "task",
                   "observations",

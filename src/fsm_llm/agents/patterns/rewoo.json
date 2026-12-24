@@ -21,7 +21,7 @@
   ],
   "lifecycle": "builtin",
   "variables": [
-    "plan_instructions",
+    "tool_list",
     "context_names"
   ],
   "body": {
@@ -47,7 +47,7 @@
               {
                 "field_name": "plan_blueprint",
                 "field_type": "list",
-                "extraction_instructions": "Extract the 'plan_blueprint' field (list) from the task and the {{context_names}} values in the 'Already extracted:' context. {{plan_instructions}}",
+                "extraction_instructions": "Extract the 'plan_blueprint' field (list) from the task and the {{context_names}} values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Analyze the task and create a COMPLETE plan of all tool calls needed to solve it. You must plan everything upfront in a single pass.\n\n{{tool_list}}\n\nEach plan step can reference the output of a previous step using #E1, #E2, etc. (where the number matches the plan_id).\n\nExtract the following as JSON:\n- \"plan_blueprint\": a JSON list of plan step objects, each with:\n  - \"plan_id\": integer step number starting from 1 (e.g. 1, 2, 3)\n  - \"description\": what this step accomplishes\n  - \"tool_name\": which tool to call\n  - \"tool_input\": parameters for the tool (may contain #E1, #E2 references)\n- \"reasoning\": your overall reasoning for this plan\n\nExample plan_blueprint:\n[\n  {\"plan_id\": 1, \"description\": \"Search for X\", \"tool_name\": \"search\", \"tool_input\": {\"query\": \"X\"}},\n  {\"plan_id\": 2, \"description\": \"Search for Y using result of step 1\", \"tool_name\": \"search\", \"tool_input\": {\"query\": \"Y context: #E1\"}}\n]",
                 "context_keys": {
                   "$": {
                     "var": "options.context_keys"

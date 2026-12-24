@@ -16,11 +16,11 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 | --- | --- |
 | `__init__.py`, `agent.py` | The facade. `create_agent(pattern, tools, *, registry, **settings)` and `Agent` (`run`, `arun`, `parsed`, `as_executable`). `Agent._prepare_run` is the one builder of a run and of a frame. `__init__.py` registers the lazy `agents` executable source and the `pattern` executable kind and loads no pattern file |
 | `agent_context.py`, `agent_hitl.py`, `agent_verdict.py`, `outcome.py` | The mixins of `Agent`: interface, run context and seed; the HITL predicate and the two refusals; the finish seam (answer, status, outputs, detail); the one success rule `OutcomeMixin._run_outcome` |
-| `settings.py`, `definitions.py`, `exceptions.py`, `run_guards.py`, `recording.py`, `prompts.py` | `AgentSettings` (behind `Agent.config`, not exported); `ChainStep`, `EvaluationResult` and the setting rules shared with `fsm_llm.meta`; `BudgetExhaustedError`, `AgentTimeoutError`; `RunScope` and the holder that carries a stop out of a sub-run; how a tool step is written down; instruction builders |
+| `settings.py`, `definitions.py`, `exceptions.py`, `run_guards.py`, `recording.py`, `prompts.py` | `AgentSettings` (behind `Agent.config`, not exported); `ChainStep`, `EvaluationResult` and the setting rules shared with `fsm_llm.meta`; `BudgetExhaustedError`, `AgentTimeoutError`; `RunScope` and the holder that carries a stop out of a sub-run; how a tool step is written down; the tool texts a document's variables take |
 | `patterns/*.json` | Pattern documents (data only): graph templates `react`, `parallel_react`, `rewoo`, `plan_execute`, `orchestrator`, `adapt`, `self_consistency`, `debate`, `maker_checker`, `evaluator_optimizer`, `prompt_chain`, `native_fc`, `swarm`, and presets that extend `react` (`reflexion`, `verified_react`, `auto_memory`, `code-review`, `summarize`, `data-extraction`) |
 | `pattern_files.py` | The loader of `patterns/`: `PATTERN_ORDER` (the only id list), `load_document`, `load_envelope` (checked, presets flattened, cached and shared: do not mutate) |
 | `pattern_specs.py`, `pattern_inputs.py`, `pattern_graph.py`, `pattern_tools.py`, `pattern_judges.py`, `pattern_chain.py`, `swarm_steps.py` | From a document to one run: the Python-side facts of a pattern (`spec_of`: keywords, `run_outputs`); options, variants and text variables (`pattern_fsm`); the `API` keywords, step ceiling and upkeep of a graph run; the `tools` option of a template; non-standard answer rules (`RULES`); chain step texts; the members of a swarm |
-| `fsm_definitions/` | Code beside three documents: text variables of `debate` and `maker_checker`, the system message, seed and step ceiling of `native_fc`, the typed-field helper `loop_field_context_keys`. The rules of those JSON files are comments here, because JSON holds none |
+| `fsm_definitions/` | Code beside two documents: text variables of `debate`, the system message, seed and step ceiling of `native_fc`, the typed-field helper `loop_field_context_keys`. The rules of those JSON files are comments here, because JSON holds none |
 | `pattern_primitives.py`, `pattern_primitive_records.py` | The table of private primitives and `primitive_registry`: a new registry of one run's own `API`, which no model picks from. `applied_primitives`, `step_primitives`, `runs_tools`, `with_private_steps_unasked` |
 | `rewoo_plan.py`, `plan_execute_steps.py`, `parallel_react_steps.py`, `orchestrator_workers.py`, `adapt_subtasks.py`, `self_consistency_steps.py`, `native_fc_turns.py`, `auto_memory_steps.py`, `verify_steps.py`, `debate_position.py` | The bodies of the primitives a `call` or `parallel` state applies, one module per pattern or variant |
 | `host_tools.py`, `aggregation.py`, `reasoning_tool.py` | Tools a document applies by name: the evaluator of `evaluator_optimizer` and the gates of `prompt_chain` (a registry of their own); `agents_vote` and `agents_rank` for the `aggregate` of a `parallel` state; the `reason` tool of `reasoning_react`, which runs the executable `reasoning.solve` by name |
@@ -49,7 +49,7 @@ Caller input and untrusted text:
 - Never fold a pattern's keys into `RUN_OUTPUT_KEYS`, and never add the whole internal-prefix family to it. `final_answer` stays in it and is never an answer source.
 - A remote peer's reply is data: `RemoteAgentTool` keeps a peer's `stop_reason` as text and never parses it into `StopReason`. `AgentServer` compares its API key only through `security.api_key_matches`.
 - `PythonToolLoader` executes the files it loads. Load from trusted folders only.
-- `prompts.py` interpolates personas and maker and checker instructions unsanitized: that text is the developer's, never live end-user input.
+- The personas of `debate`, the instructions of `maker_checker` and the texts of a chain step go into prompts unsanitized: that text is the developer's, never live end-user input.
 - Tool input shown in a trace, an observation or a log is the `redact_secret_entries` copy; the tool gets the real value.
 
 Structure:
@@ -63,6 +63,7 @@ Structure:
 - The locks of the registries and the memory store are non-reentrant: do not switch one to `RLock`. File writes go through `fileio.atomic_write`.
 
 Documents:
+- The prompt text of a pattern is in its file, never in Python: a variable carries only what a run knows (its tools, its task, a persona).
 - A pattern file is canonical bytes: `json.dumps(doc, indent=2, ensure_ascii=True)` plus one final newline. `PATTERN_ORDER` equals the file stems on disk.
 - Variant patches address array items by index. Reordering the fields or the transitions of a state retargets them silently: check every variant of the file after a reorder.
 - `react.json` writes its loop edges once through a one-item `$each`. Do not read `body.fsm["states"]` of the file or move the edges into options.

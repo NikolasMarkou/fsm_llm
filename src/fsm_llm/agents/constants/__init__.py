@@ -27,7 +27,6 @@ from .keys import (
 from .outcomes import FORCED_STOP_REASONS, StopReason
 from .states import (
     NATIVE_FC_HANDLER_ONLY_KEYS,
-    MakerCheckerStates,
     NativeFCContextKeys,
     NativeFCStates,
     NativeLoopEnd,
@@ -44,7 +43,6 @@ __all__ = [
     "FRAMEWORK_ONLY_KEYS",
     "LogMessages",
     "MISPLACED_AGENT_KWARGS",
-    "MakerCheckerStates",
     "NATIVE_FC_HANDLER_ONLY_KEYS",
     "NativeFCContextKeys",
     "NativeFCStates",
