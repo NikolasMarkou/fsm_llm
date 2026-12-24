@@ -40,7 +40,7 @@ from fsm_llm.engine.kinds.parallel import (
     has_run_branch,
     parallel_problem,
 )
-from fsm_llm.engine.kinds.primitives import primitive_or_none
+from fsm_llm.engine.kinds.primitives import resolve_primitive
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventType
 
@@ -211,19 +211,16 @@ def _plan(
                 found.append(_RunBranch(reason=Reason.UNKNOWN_TARGET))
                 continue
             try:
-                resolved = (
-                    None
-                    if resolver is None
-                    else resolver.resolve_target(
-                        target, conversation_id=top.conversation_id
-                    )
-                )
-            except NameCollisionError:
-                resolved = None
-            if resolved is None:
-                tool = primitive_or_none(
+                tool = resolve_primitive(
                     resolver, tools, target, conversation_id=top.conversation_id
                 )
+                if resolver is not None:
+                    resolved = resolver.resolve_target(
+                        target, conversation_id=top.conversation_id
+                    )
+            except NameCollisionError:  # one name, two things: a failed entry
+                tool = None
+            if resolved is None:
                 if tool is not None:
                     logger.warning(
                         f"Parallel state {state.id!r} mixes the tool {target!r} with branches "

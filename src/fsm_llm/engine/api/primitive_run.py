@@ -32,7 +32,6 @@ from fsm_llm.engine.kinds.primitives import (
     needs_approval,
     primitive_input_problem,
     primitive_or_none,
-    tool_source,
 )
 from fsm_llm.engine.kinds.targets import TARGET_MODE_PRIMITIVE, ResolvedPrimitive
 from fsm_llm.logging import logger
@@ -138,7 +137,7 @@ async def settle_primitive(
 
     if record.get(STARTED) is not None:
         return end(Reason.RUN_LOST)  # started, never ended: never run twice
-    if target is None or primitive is None:
+    if target is None or primitive is None or tools is None:
         return end(Reason.UNKNOWN_TARGET)
     # a role on a call to a tool narrows and asks, as it does for a frame: its `tools` bound the
     # names the call may apply and its `approval` is asked in addition to the API's. It has no
@@ -162,17 +161,14 @@ async def settle_primitive(
                     Reason.UNKNOWN_TARGET
                 )  # off the role's list: no such tool here
             approvers = ambient.approvers
-    source = tool_source(resolver, tools)
-    if source is None:
-        return end(Reason.UNKNOWN_TARGET)
     inputs = call_inputs(config, data, copy_values=True)
-    if inputs is None or primitive_input_problem(source, target, inputs) is not None:
+    if inputs is None or primitive_input_problem(tools, target, inputs) is not None:
         return end(Reason.INPUTS_MISSING)
 
     # approval is decided here and nowhere else (primitive_approval.py): after it, no await
     verdict = await review(
         api, root_id, top, state, config, record, data, target,
-        needs_approval(source, target, primitive), inputs, extra=approvers,
+        needs_approval(tools, target, primitive), inputs, extra=approvers,
     )  # fmt: skip
     if verdict.stale:
         return False  # the world moved on during an ask: write nothing, run nothing
@@ -184,7 +180,7 @@ async def settle_primitive(
     if verdict.reason is not None:
         return end(verdict.reason)
     inputs = verdict.inputs  # a verdict that runs carries the inputs it was judged on
-    if inputs is None or primitive_input_problem(source, target, inputs) is not None:
+    if inputs is None or primitive_input_problem(tools, target, inputs) is not None:
         return end(Reason.INPUTS_MISSING)
 
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
@@ -196,9 +192,9 @@ async def settle_primitive(
     with event_scope(api, root_id):
         # A granted call runs with `gated=True` so a retrying registry never re-runs it; never mark it through a ContextVar or a `ToolCall` field.
         if verdict.gated:
-            outcome = await aoffload(source.execute, call, gated=True)
+            outcome = await aoffload(tools.execute, call, gated=True)
         else:
-            outcome = await aoffload(source.execute, call)
+            outcome = await aoffload(tools.execute, call)
 
     merged: dict[str, Any] = {}
     value: Any = None

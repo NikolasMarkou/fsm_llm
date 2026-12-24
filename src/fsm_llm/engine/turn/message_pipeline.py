@@ -102,7 +102,7 @@ class MessagePipeline(
         self._classifier_cache: dict[str, Classifier] = {}
         self._classifier_cache_lock = threading.Lock()
         # The resolver of the `call` kind (None: no state of the pipeline resolves a target).
-        # An explicit `tools=` with no resolver gives a one-purpose `ToolTargets`.
+        # An explicit `tools=` with no resolver gives `NoTargets`.
         explicit_tools = check_tools(tools)
         self.target_resolver = targets_with_tools(
             check_targets(targets), explicit_tools

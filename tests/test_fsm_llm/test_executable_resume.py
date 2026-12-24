@@ -530,13 +530,9 @@ class TestTheProtocol:
     def _no_continuation(self) -> dict[str, Any]:
         from fsm_llm.reasoning.executables import builtin_executables
         from tests.test_fsm_llm.test_executable_code_backed import _Probe
-        from tests.test_fsm_llm.test_one_graph_namespace import _registry
 
-        tools = ExecutableRegistry()
-        tools.mount_tools(_registry())
         return {
             "code-backed": _Probe(),
-            "tool": tools.get("add"),
             "reasoning.solve": builtin_executables()[-1],
         }
 

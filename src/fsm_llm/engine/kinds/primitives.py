@@ -3,9 +3,7 @@
 Tools and executables are ONE namespace: a tool is a primitive, and a ``call`` state names it
 by id like an executable. ``import fsm_llm`` loads this module, so it imports neither
 ``fsm_llm.tools`` nor ``fsm_llm.policy``: a tool source is reached through the duck-typed
-``ToolSource`` Protocol. The mounting side (``ToolExecutable`` and the overlay of
-``ExecutableRegistry``) lives in ``engine.executables``, which the engine peers below it may
-not import.
+``ToolSource`` Protocol.
 """
 
 from __future__ import annotations
@@ -25,20 +23,16 @@ from fsm_llm.engine.kinds.targets import (
     ResolvedPrimitive,
     ResolvedTarget,
     TargetResolver,
-    is_primitive_resolver,
+    non_frame_kind,
 )
 
 __all__ = [
-    "PRIMITIVE_KIND",
-    "PRIMITIVE_VERSION",
     "ToolShape",
     "ToolSource",
-    "ToolTargets",
     "check_approver",
     "check_tools",
     "describe_tool",
-    "frame_targets",
-    "mount_problems",
+    "NoTargets",
     "narrow_scope",
     "needs_approval",
     "primitive_input_problem",
@@ -47,14 +41,13 @@ __all__ = [
     "resolve_primitive",
     "targets_with_tools",
     "tool_id_problem",
-    "tool_source",
     "tools_for",
     "with_private_tools",
 ]
 
-#: The executable kind of a mounted tool, and its one version.
-PRIMITIVE_KIND = "primitive"
-PRIMITIVE_VERSION = "1"
+#: The kind and the one version in the identity of a tool (a digest: never change them).
+_IDENTITY_KIND = "primitive"
+_IDENTITY_VERSION = "1"
 
 _ID_RULE = re.compile(EXECUTABLE_ID_PATTERN)
 _SOURCE_MEMBERS = ("get", "list_tools", "subset", "execute", "__contains__")
@@ -142,28 +135,9 @@ def tool_id_problem(name: str) -> str | None:
     if not _ID_RULE.fullmatch(name):
         return (
             f"tool {name!r} is not a valid executable id (an id starts with a letter or a "
-            "digit: a leading underscore or hyphen cannot be mounted; rename the tool)"
+            "digit, never an underscore or a hyphen; rename the tool)"
         )
     return None
-
-
-def mount_problems(tools: ToolSource) -> list[str]:
-    """One sentence per tool of *tools* that cannot be an executable id, plus one per pair
-    that differs only in case (the namespace is case-insensitive)."""
-    problems: list[str] = []
-    cased: dict[str, str] = {}
-    for definition in tools.list_tools():
-        name = definition.name
-        if (problem := tool_id_problem(name)) is not None:
-            problems.append(problem)
-            continue
-        first = cased.setdefault(name.casefold(), name)
-        if first != name:
-            problems.append(
-                f"tool {name!r} differs only in case from tool {first!r}: executable ids "
-                "are case-insensitive, rename one"
-            )
-    return problems
 
 
 @dataclass(frozen=True)
@@ -206,9 +180,9 @@ def describe_tool(definition: Any) -> ToolShape:
     dump: Callable[..., Any] | None = getattr(annotations, "model_dump", None)
     identity = canonical_digest(
         {
-            "kind": PRIMITIVE_KIND,
+            "kind": _IDENTITY_KIND,
             "id": definition.name,
-            "version": PRIMITIVE_VERSION,
+            "version": _IDENTITY_VERSION,
             "description": definition.description,
             "parameters": _jsonable(schema),
             "annotations": dump(mode="json") if dump is not None else {},
@@ -244,70 +218,29 @@ def primitive_of(tools: ToolSource, name: str) -> ResolvedPrimitive | None:
     )
 
 
-class ToolTargets:
-    """The resolver of a bare ``API(tools=)``: its only targets are the tools of a source."""
-
-    def __init__(self, tools: ToolSource) -> None:
-        self.tools = tools
-
-    def resolve_target(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> ResolvedTarget | None:
-        """Always ``None``: a tool is never a frame."""
-        return None
-
-    def resolve_primitive(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> ResolvedPrimitive | None:
-        """The primitive of the LIVE source for *target_id* (a tool registered after
-        construction is found), or ``None``."""
-        return primitive_of(self.tools, target_id)
-
-
-class _NoTargets:
-    """A resolver that resolves nothing."""
+class NoTargets:
+    """The resolver of a bare ``API(tools=)`` and of a frame that names its own tools: no
+    executable at all, and a tool is never a frame."""
 
     def resolve_target(
         self, target_id: str, *, conversation_id: str | None = None
     ) -> ResolvedTarget | None:
         return None
-
-    def resolve_primitive(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> ResolvedPrimitive | None:
-        return None
-
-
-def frame_targets(tools: ToolSource | None) -> TargetResolver:
-    """The resolver of a frame that names its own *tools* and nothing else."""
-    resolver: TargetResolver = _NoTargets() if tools is None else ToolTargets(tools)
-    return resolver
 
 
 class _NarrowedTargets:
-    """A resolver that answers only the primitives of *allow*; frames pass through unless it
-    narrows them too."""
+    """A resolver that answers only the frames of *allow*."""
 
-    def __init__(
-        self, inner: TargetResolver | None, allow: frozenset[str], frames: bool
-    ) -> None:
+    def __init__(self, inner: TargetResolver | None, allow: frozenset[str]) -> None:
         self._inner = inner
         self._allow = allow
-        self._frames = frames
 
     def resolve_target(
         self, target_id: str, *, conversation_id: str | None = None
     ) -> ResolvedTarget | None:
-        if self._inner is None or (self._frames and target_id not in self._allow):
+        if self._inner is None or target_id not in self._allow:
             return None
         return self._inner.resolve_target(target_id, conversation_id=conversation_id)
-
-    def resolve_primitive(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> ResolvedPrimitive | None:
-        if target_id not in self._allow or not is_primitive_resolver(self._inner):
-            return None
-        return self._inner.resolve_primitive(target_id, conversation_id=conversation_id)
 
     def non_frame_kind(self, target_id: str) -> str | None:
         method = getattr(type(self._inner), "non_frame_kind", None)
@@ -323,28 +256,23 @@ def narrow_scope(
 ) -> tuple[TargetResolver | None, ToolSource | None]:
     """The resolver and tool source of a frame narrowed to the names of *allow*.
 
-    Primitives outside *allow* resolve to nothing and the source holds only the names of
-    *allow* it already held, so the result is never wider than what it narrows (an empty
+    The source holds only the names of *allow* it already held, so the result is never wider than what it narrows (an empty
     *allow* gives no tool). Frame targets are narrowed too only with ``frames``: an
     evaluated graph's allow-list bounds executables, a role's ``tools`` do not.
     """
-    source = tool_source(resolver, tools)
     narrowed = (
         None
-        if source is None
-        else source.subset([n for n in sorted(allow) if n in source])
+        if tools is None
+        else tools.subset([n for n in sorted(allow) if n in tools])
     )
-    return _NarrowedTargets(resolver, allow, frames), narrowed
+    return (_NarrowedTargets(resolver, allow) if frames else resolver), narrowed
 
 
 def targets_with_tools(
     targets: TargetResolver | None, tools: ToolSource | None
 ) -> TargetResolver | None:
-    """*targets* when set, else a ``ToolTargets`` over *tools* when set, else ``None``."""
-    if targets is not None or tools is None:
-        return targets
-    resolver: TargetResolver = ToolTargets(tools)
-    return resolver
+    """*targets* when set, else ``NoTargets`` when *tools* is set, else ``None``."""
+    return NoTargets() if targets is None and tools is not None else targets
 
 
 def resolve_primitive(
@@ -354,24 +282,19 @@ def resolve_primitive(
     *,
     conversation_id: str | None = None,
 ) -> ResolvedPrimitive | None:
-    """The primitive *name* resolves to through *resolver* or *tools*, or ``None``.
+    """The tool *name* of *tools* as a primitive, or ``None``.
 
-    The resolver answers first when it is a ``PrimitiveResolver``, else the source. Raises
-    ``NameCollisionError`` (namespace ``executables``) when the source's tool name is also a
-    target the resolver resolves.
+    Raises ``NameCollisionError`` (namespace ``executables``) when the tool name is also an
+    executable *resolver* knows.
     """
-    if is_primitive_resolver(resolver):
-        found = resolver.resolve_primitive(name, conversation_id=conversation_id)
-        if found is not None:
-            return found
     if tools is None:
         return None
     found = primitive_of(tools, name)
     if found is None:
         return None
-    if (
-        resolver is not None
-        and resolver.resolve_target(name, conversation_id=conversation_id) is not None
+    if resolver is not None and (
+        resolver.resolve_target(name, conversation_id=conversation_id) is not None
+        or non_frame_kind(resolver, name) is not None
     ):
         raise NameCollisionError(
             f"{name!r} is both a tool and an executable: one name, one thing",
@@ -401,8 +324,7 @@ def needs_approval(source: ToolSource, name: str, primitive: ResolvedPrimitive) 
 
     ``True`` when the resolved primitive is flagged, when *source* holds the name and its
     definition is flagged, and when *source* cannot say (``in`` or ``get`` raises: fail closed).
-    ``False`` for a name *source* does not hold. A mount and ``tools=`` can hold two different
-    tools of one name: the flag of the one that does not run never clears the one that does."""
+    ``False`` for a name *source* does not hold."""
     if primitive.requires_approval:
         return True
     try:
@@ -411,20 +333,6 @@ def needs_approval(source: ToolSource, name: str, primitive: ResolvedPrimitive) 
         return bool(getattr(source.get(name), "requires_approval", False))
     except Exception:  # unreadable: treat it as flagged
         return True
-
-
-def tool_source(
-    resolver: TargetResolver | None, tools: ToolSource | None
-) -> ToolSource | None:
-    """The source a primitive is RUN on: *tools*, else the tools a mounted resolver holds
-    (``mounted_tools``), else ``None``."""
-    if tools is not None:
-        return tools
-    # a class-level property, as `is_primitive_resolver` reads a method: a mock has none
-    if isinstance(getattr(type(resolver), "mounted_tools", None), property):
-        mounted: ToolSource | None = getattr(resolver, "mounted_tools", None)
-        return mounted
-    return None
 
 
 _JSON_TYPES: dict[str, Callable[[Any], bool]] = {
@@ -535,24 +443,18 @@ def with_private_tools(
     ``private`` ``None`` returns *tools* unchanged. Else each private name is answered from
     *private* and every other name from the shared side; a call goes to the registry that
     owns the name. Raises ``NameCollisionError`` when a private name is already a shared
-    tool, a mounted tool or a frame target of *resolver*.
+    tool or an executable *resolver* knows.
     """
     if private is None:
         return tools
-    shared = tool_source(resolver, tools)
     for definition in private.list_tools():
         name = definition.name
-        taken = shared is not None and name in shared
-        if not taken and resolver is not None:
-            taken = (
-                resolve_primitive(resolver, None, name) is not None
-                or resolver.resolve_target(name) is not None
-            )
-        if taken:
+        resolve_primitive(resolver, private, name)  # raises for an executable's name
+        if tools is not None and name in tools:
             raise NameCollisionError(
                 f"{name!r} is a private primitive of this run and also a tool or an "
                 "executable given to it: one name, one thing",
                 namespace="executables",
                 name=name,
             )
-    return private if shared is None else _PrivateTools(private, shared)
+    return private if tools is None else _PrivateTools(private, tools)

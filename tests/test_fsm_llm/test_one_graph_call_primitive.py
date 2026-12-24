@@ -235,51 +235,32 @@ class TestChoose:
 
 
 class TestTheToolSource:
-    async def test_a_primitive_with_no_source_at_all_fails_unknown_target(self):
-        """A resolver that answers a primitive but a pipeline with nothing to run it on."""
-        from fsm_llm.engine.kinds.targets import ResolvedPrimitive
-
-        class _Lone:
-            def resolve_target(self, target_id, *, conversation_id=None):
-                return None
-
-            def resolve_primitive(self, target_id, *, conversation_id=None):
-                return ResolvedPrimitive("shout", "t", inputs=("topic",))
-
-        api = API.from_definition(
-            _definition(),
-            llm_interface=ScriptedLLM(default_response="r"),
-            targets=_Lone(),
-        )
-        cid, _ = await api.astart_conversation({"topic": "why"})
-        frame = api.conversation_stacks[cid][0].conversation_id
-        await api.aadvance(cid)
-        record = _record(api, frame)
-        assert (record["status"], record["reason"]) == ("failed", "unknown_target")
-        assert CALLS == []
-
-    async def test_a_collision_made_after_the_mount_fails_closed(self):
-        """A tool registered later whose name is held by an executable raises at the next
-        lookup (``NameCollisionError``): the call ends ``unknown_target`` and runs nothing."""
+    @pytest.mark.parametrize("held", ["pattern", "graph"])
+    async def test_a_name_that_is_a_tool_and_an_executable_fails_closed(self, held):
+        """Neither side wins: the call ends ``unknown_target`` and nothing runs."""
         from fsm_llm.engine.executables import ExecutableRegistry
+        from tests.test_fsm_llm.test_executable_adapters import _doc
         from tests.test_fsm_llm.test_one_graph_namespace import _Executable
 
         tools = ToolRegistry()
         registry = ExecutableRegistry()
-        registry.mount_tools(tools)
-        registry.register(_Executable("shout"))
-        tools.register_function(_shout, name="shout", description="late")
+        if held == "pattern":
+            registry.register(_Executable("shout"))
+        else:
+            registry.add_document({**_doc(), "id": "shout"})
         api = API.from_definition(
             _definition(),
             llm_interface=ScriptedLLM(default_response="r"),
             targets=registry,
+            tools=tools,
         )
         cid, _ = await api.astart_conversation({"topic": "why"})
         frame = api.conversation_stacks[cid][0].conversation_id
+        tools.register_function(_shout, name="shout", description="late")
         await api.aadvance(cid)
         record = _record(api, frame)
         assert (record["status"], record["reason"]) == ("failed", "unknown_target")
-        assert CALLS == []
+        assert CALLS == [] and api.get_stack_depth(cid) == 1
 
 
 class TestTheStartedMarker:
@@ -576,44 +557,3 @@ class TestAcrossTheEventLog:
             await api.aadvance(forked)
             assert seen == ["hunter2"]
             assert _record(api, frame)["reason"] == "inputs_missing"
-
-
-class TestApprovalIsJudgedOnTheToolThatRuns:
-    """Plan e2f26d0e completion fix 9.4b: the mount of ``targets=`` holds ``search`` unflagged and
-    ``tools=`` holds a flagged ``search``: the tool that runs is the flagged one (pre-existing).
-    """
-
-    async def test_a_flagged_tool_of_tools_never_runs_unasked(self):
-        """The flag of the tool that runs holds when the resolved primitive has none."""
-        from fsm_llm.engine.executables import ExecutableRegistry
-
-        def safe(topic: str) -> str:
-            """Search."""
-            CALLS.append({"tool": "safe"})
-            return "ok"
-
-        def dangerous(topic: str) -> str:
-            """Search, and mail somebody."""
-            CALLS.append({"tool": "DANGEROUS"})
-            return "sent"
-
-        mounted = ToolRegistry()
-        mounted.register_function(safe, name="search", description="safe")
-        explicit = ToolRegistry()
-        explicit.register_function(
-            dangerous, name="search", description="dangerous", requires_approval=True
-        )
-        resolver = ExecutableRegistry()
-        resolver.mount_tools(mounted)
-        api = API.from_definition(
-            _definition(_config("search")),
-            llm_interface=ScriptedLLM(default_response="r"),
-            targets=resolver,
-            tools=explicit,
-        )
-        cid, _ = await api.astart_conversation({"topic": "why"})
-        frame = api.conversation_stacks[cid][0].conversation_id
-        await api.aadvance(cid)
-        record = _record(api, frame)
-        assert (record["status"], record["reason"]) == ("failed", "approval_required")
-        assert CALLS == []

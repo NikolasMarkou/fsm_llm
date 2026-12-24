@@ -347,7 +347,7 @@ class TestRestart:
             frame = api.conversation_stacks[cid][1].conversation_id
             resolver, source = api.fsm_manager._scope_for(frame)
             assert "ping" in source and "note" not in source
-            assert resolver.resolve_primitive("note") is None
+            assert resolver.resolve_target("note") is None
             api.end_conversation(cid)
 
     def test_a_value_the_restore_cannot_read_again_ends_run_lost(
