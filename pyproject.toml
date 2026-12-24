@@ -8,7 +8,7 @@ requires = ["setuptools>=77,<85"]
 build-backend = "setuptools.build_meta"
 
 [project]
-version = "0.16.0"
+version = "0.17.0"
 # The PyPI distribution is `llm-fsm`: `fsm-llm` on PyPI is another project. Only this name
 # (and the `llm-fsm[extra]` self-references of `all`) changed; the import package stays
 # `fsm_llm` and the console scripts below stay `fsm-llm*`.
@@ -58,10 +58,10 @@ agents = []          # No additional deps; included in core install
 # The meta-builder (fsm_llm.meta) is stdlib plus core deps and the agents package only.
 meta = []
 # The web dashboard (`fsm-llm-monitor`) is its own distribution; it brings fastapi, uvicorn and jinja2.
-monitor = ["llm-fsm-monitor==0.16.0"]
+monitor = ["llm-fsm-monitor==0.17.0"]
 mcp = ["mcp>=2.2,<3"]
 # The OpenTelemetry exporter is part of the dashboard distribution.
-otel = ["llm-fsm-monitor[otel]==0.16.0"]
+otel = ["llm-fsm-monitor[otel]==0.17.0"]
 a2a = ["httpx>=0.24.0,<1"]
 # Evaluation tooling (fsm_llm.eval) is stdlib plus core deps only; listed as an
 # extra so it appears in the `all` set and in the dev/CI install lists.
@@ -72,9 +72,9 @@ synthesis = []
 # Open Knowledge Format bundles and Agent Skills folders are their own distributions
 # (`packages/`); the extras keep `pip install llm-fsm[okf]` and `llm-fsm[all]` working.
 # The design chat around the meta-builder (`fsm-llm-design`).
-design = ["llm-fsm-design==0.16.0"]
-okf = ["llm-fsm-okf==0.16.0"]
-skills = ["llm-fsm-skills==0.16.0"]
+design = ["llm-fsm-design==0.17.0"]
+okf = ["llm-fsm-okf==0.17.0"]
+skills = ["llm-fsm-skills==0.17.0"]
 # Public test doubles and assertions (fsm_llm.testing) are stdlib plus core deps only
 # and never import pytest; listed as an extra so it appears in `all` and the install lists.
 testing = []
@@ -232,15 +232,6 @@ ignore = [
     "RUF013",  # implicit Optional — too many signatures to change safely
     "RUF001",  # ambiguous unicode — intentional in test/prompt data
     "RUF022",  # __all__ not sorted — current order is semantically grouped
-    # UP038 was REMOVED from ruff upstream as withdrawn advice: PEP 604 syntax in
-    # isinstance/issubclass is not recommended practice and is slightly slower
-    # (`ruff rule UP038`). The .venv pins ruff 0.15.22 (constraints.txt), which no
-    # longer has the rule, but .pre-commit-config.yaml pins ruff-pre-commit v0.9.10,
-    # which still emits it — so `ruff check` was clean while pre-push failed on 11
-    # pre-existing sites. This ignore is honoured by 0.9.10 and inert under 0.15.22.
-    # DO NOT "clean this up": removing it re-breaks pre-push until the hook rev is
-    # bumped to match the constraints.txt pin.
-    "UP038",   # non-pep604-isinstance — withdrawn upstream; see note above
     # UP042 would turn every `(str, Enum)` into `StrEnum`. That is not a pure
     # rename: `str()` and `format()` of a member change from "Cls.MEMBER" to the
     # value, and wire strings and messages depend on the current spelling

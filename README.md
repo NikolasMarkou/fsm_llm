@@ -3,7 +3,7 @@
     <img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache_2.0-blue.svg">
   </a>
   <img alt="Python Version" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.16.0-green">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.17.0-green">
   <a href="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml">
     <img alt="Tests" src="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml/badge.svg">
   </a>
@@ -48,7 +48,7 @@ Tell a state what to find out ("the user's name and party size") and FSM-LLM ext
 
 ### Agents, ready to use
 
-Give a list of Python functions to `create_agent` and pick how it should think. The built-in agent patterns (`react`, `rewoo`, `reflexion`, `plan_execute`, `prompt_chain`, `self_consistency`, `debate`, `orchestrator`, `adapt`, `evaluator_optimizer`, `maker_checker`, `reasoning_react`, `parallel_react`, `verified_react`, `auto_memory`, `native_fc`, `swarm`).
+Give a list of Python functions to `create_agent` and pick how it should think. The patterns that use your tools are `react`, `reflexion`, `rewoo`, `plan_execute`, `native_fc`, `parallel_react`, `reasoning_react`, `verified_react` and `auto_memory`. The others organise the thinking itself: `debate`, `self_consistency`, `maker_checker`, `adapt`, `swarm`, `orchestrator` (you supply the workers), `prompt_chain` (you supply the steps) and `evaluator_optimizer` (you supply the evaluator).
 
 Agents can use MCP servers, remember things between steps and call other agents over HTTP.
 
@@ -202,7 +202,7 @@ bot: Nice meeting you, Alice! It was a pleasure getting to know you.
 {'name': 'Alice'}
 ```
 
-Prefer the terminal? `fsm-llm --fsm greeter.json` does the same thing.
+Prefer the terminal? `fsm-llm --fsm greeter.json` does the same thing, and keeps a log file in `./logs`.
 
 ### 2. Try it with no model at all
 
@@ -401,13 +401,13 @@ Every command prints its flags with `--help`.
 
 ## Status
 
-FSM-LLM is at version 0.16.0 and still young. To set expectations:
+FSM-LLM is at version 0.17.0 and still young. To set expectations:
 
 - **Solid:** the core engine, the event log, nested conversations, validation and the testing tools.
 - **Depends on your model:** agents, reasoning, workflows that call a model, and the builder. They are tested against scripted models, and a small local model will not behave like a large hosted one.
 - **Experimental:** synthesis.
 - **For development:** the dashboard. It is not meant to be exposed to the internet.
-- **Partial:** MCP support is client only, and human approval inside agent loops is enforced for `react`, `reflexion` and `reasoning_react`.
+- **Partial:** MCP support is client only, and human approval inside agent loops works for `react` and the patterns built on it (`reflexion`, `reasoning_react`, `verified_react`, `auto_memory`). The other patterns refuse a tool that needs approval.
 
 How models are evaluated, including the unflattering parts, is written up in [EVALUATE.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/EVALUATE.md). What changed between versions is in the [changelog](https://github.com/NikolasMarkou/fsm_llm/blob/main/CHANGELOG.md).
 

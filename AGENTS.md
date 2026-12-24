@@ -1,7 +1,7 @@
 # FSM-LLM
 
 Path: repository root (`.`)
-Purpose: Python framework (v0.16.0, Apache-2.0, Python 3.11-3.15) for stateful conversational AI: JSON-defined finite state machines (FSMs) driven by an LLM through a 2-pass pipeline, shipped as one package `fsm_llm` with its subpackages.
+Purpose: Python framework (v0.17.0, Apache-2.0, Python 3.11-3.15) for stateful conversational AI: JSON-defined finite state machines (FSMs) driven by an LLM through a 2-pass pipeline, shipped as one package `fsm_llm` with its subpackages.
 
 The target design is `docs/idea.md` (one page, eight laws). Read it before designing a change. Where this file or the code disagrees with it, `docs/idea.md` is the target: say where they differ, do not edit it to match the code.
 
@@ -104,7 +104,7 @@ fsm-llm-okf <validate|list|show|search|export>            # Open Knowledge Forma
 fsm-llm-skills <validate|list|show> PATH...               # Agent Skills folders (distribution llm-fsm-skills)
 ```
 
-Exit codes: 0 ok, 1 failure, 2 usage error (argparse; `fsm-llm-eval` exits 1 for it and 2 only below `--fail-under`), 130 Ctrl-C. Every command prints its flags with `--help`.
+Exit codes: 0 ok, 1 failure, 2 usage error (argparse; `fsm-llm-eval` exits 1 for it and 2 only below `--fail-under`), 130 Ctrl-C (at the `You:` prompt of `fsm-llm` it ends the chat, exit 0). Every command prints its flags with `--help`.
 
 ## Data shapes
 
@@ -163,7 +163,7 @@ FSM definition (JSON, default `version` 6.0):
 - Secret-looking context entries are decided only by `constants.is_forbidden_context_entry(key, value)`; matching entries stay out of prompts and logs.
 - Path confinement goes through `security.resolve_within`. Atomic saves go through `fileio.atomic_write`.
 - One LLM layer: no second request builder, send path or provider call outside an `LLMInterface`. `grep -rnE "import litellm|from litellm" src` hits one module.
-- No hook: nothing runs host code at a timing of a turn. An effect is a `call` on a primitive or a `set` or `clear` binding of a state; an observer reads the event log (`API.event_log`). A handler keyword (`handlers`, `handler_system`, `handler_error_mode`, `handler_timeout`) is refused by name.
+- No hook: nothing runs host code at a timing of a turn. An effect is a `call` on a primitive or a `set` or `clear` binding of a state; an observer reads the event log (`API.event_log`). `API` refuses a handler keyword (`handlers`, `handler_system`, `handler_error_mode`, `handler_timeout`) by name; the `handler_timeout` of `Agent` is the seconds a host callable of a pattern may take.
 - One evaluator: no package outside `engine/` loops over states or holds a stack. Agents never send a synthetic user message.
 - One namespace: a tool and an executable never share a name (`NameCollisionError`).
 - Text from a model, a document, an OKF bundle, a skill folder or another run is data, never a tool description, `instructions`, persona or state instruction. A model-written graph runs only after the gates (`core/verify/eval_gate.py`, `synthesis/gates.py`).
@@ -199,7 +199,7 @@ Core: loguru, litellm, pydantic (>=2.11), python-dotenv, pyyaml, tenacity (neede
 ```bash
 make test           # pytest -v
 make lint           # ruff check src/ packages/ tests/
-make format         # ruff format src/ tests/
+make format         # ruff format src/ packages/ tests/
 make type-check     # mypy over fsm_llm and every package of packages/
 make lint-imports   # the import contracts of .importlinter
 make api-snapshot   # regenerate tests/fixtures/api_snapshot.txt

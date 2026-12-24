@@ -35,7 +35,7 @@ Read the one-line comments beside the code (Python and JS) before editing next t
 
 Server guards:
 
-- Never relax a check of `server/application.py`: one strict CSP on every path (`/api/docs` and `/redoc` included, they share the origin that holds the key), the Host allow-list on every request, the Origin check on `POST`, `PUT`, `PATCH`, `DELETE` and on `/ws`, the body cap `MAX_REQUEST_BODY_BYTES` (a declared length in `_security_guard`, an undeclared one in `_BodyCapMiddleware`, which stays the outermost layer).
+- Never relax a check of `server/application.py`: one strict CSP on every path, the Host allow-list on every request, the Origin check on `POST`, `PUT`, `PATCH`, `DELETE` and on `/ws`, the body cap `MAX_REQUEST_BODY_BYTES` (a declared length in `_security_guard`, an undeclared one in `_BodyCapMiddleware`, which stays the outermost layer).
 - A route that changes state or returns run data carries `dependencies=_GATED`. The key arrives as `Authorization: Bearer <key>` or `X-API-Key` and is compared by `security.api_key_matches`; it never goes into a URL. A blank `api_key` is a `ValueError`, never "no key".
 - `configure()` derives `_api_key` again on every call (the argument, else `FSM_LLM_MONITOR_API_KEY`, else none). The names it rebinds (`_manager`, `_api_key`) are read only in `application.py`: an import of one elsewhere binds a stale copy.
 - Route modules register on import and FastAPI matches in registration order: do not reorder the imports of `server/__init__.py` (`TestRegistrationOrder`), and register a fixed path before a `{name}` path of the same prefix.
@@ -79,7 +79,7 @@ Wire strings, never renamed with an identifier:
 
 Front end:
 
-- No framework, no build step, no npm package. The only external host is fonts.gstatic.com (the web fonts of `style.css`); the CSP allows no other (`TestEveryExternalHostIsCovered` in `test_csp.py`).
+- No framework, no build step, no npm package. The only external host is fonts.gstatic.com (the web fonts of `style.css`); the CSP allows no other (`test_csp.py`).
 - No inline script and no `onclick`: one `document` listener routes `data-action` through `ACTIONS` in `app.js`.
 - Layering: `utils/` imports only `utils/` and makes no request; `services/` imports `services/` and `utils/dom.js`; a page never imports `app.js` (functions arrive through `setDeps` and `setHost`).
 - Every interpolated value goes through `esc()` or a whitelist. Markdown goes only through `renderMarkdown`, which escapes first; `json_highlight.js` and `fillSelect` write `textContent` only; stored text enters a textarea as `.value`.

@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 # Released together with `llm-fsm`, at the same version, and pinned to it exactly.
 name = "llm-fsm-design"
-version = "0.16.0"
+version = "0.17.0"
 description = "The design chat of FSM-LLM: build an FSM, a workflow or an agent with a model, then keep changing the draft"
 readme = "README.md"
 authors = [{name = "Nikolas Markou", email = "nikolasmarkou@gmail.com"}]
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["llm-fsm==0.16.0"]
+dependencies = ["llm-fsm==0.17.0"]
 
 [project.urls]
 "Homepage" = "https://github.com/NikolasMarkou/fsm_llm"

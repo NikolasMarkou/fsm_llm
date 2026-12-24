@@ -1,7 +1,7 @@
 """Repo-wide packaging invariants: one package in `src/fsm_llm/`, wired into every slot.
 
 Five hand-maintained files name the package: `pyproject.toml`, `Makefile`,
-`tox.ini`, `.github/workflows/python-package.yml` and `MANIFEST.in`. A miss is
+`.github/workflows/python-package.yml` and `MANIFEST.in`. A miss is
 SILENT -- the package just quietly stops being type-checked, stops being counted
 in coverage, or stops shipping in the sdist. Nothing errors.
 
@@ -218,14 +218,6 @@ def _slot_makefile_coverage() -> set[str]:
     return set(re.findall(rf"--cov={_PKG}\b", _one_line("Makefile", "--cov-report")))
 
 
-def _slot_tox_coverage() -> set[str]:
-    return set(re.findall(rf"--cov={_PKG}\b", _one_line("tox.ini", "pytest {posargs")))
-
-
-def _slot_tox_type() -> set[str]:
-    return _slot_type_check("tox.ini", "-m mypy")
-
-
 def _slot_ci_mypy() -> set[str]:
     return _slot_type_check(".github/workflows/python-package.yml", "-m mypy")
 
@@ -243,8 +235,6 @@ _SLOTS = {
     "pyproject:ruff-isort-known-first-party": _slot_pyproject_isort,
     "makefile:type-check": _slot_makefile_type_check,
     "makefile:coverage": _slot_makefile_coverage,
-    "tox:testenv-coverage": _slot_tox_coverage,
-    "tox:testenv-type": _slot_tox_type,
     "ci:mypy": _slot_ci_mypy,
     "manifest.in:recursive-include": _slot_manifest,
 }
@@ -548,12 +538,11 @@ class TestTheDistributionsOfPackages:
                 ".github/workflows/python-package.yml",
                 ".github/workflows/refresh-pins.yml",
                 "Makefile",
-                "tox.ini",
             )
             for line in _read(rel).splitlines()
             if re.search(r'pip install -c \S*constraints\.txt -e "\.\[', line)
         ]
-        assert len(lines) == 6, lines
+        assert len(lines) == 5, lines
         for rel, line in lines:
             named = set(re.findall(r"-e packages/([a-z-]+)", line))
             assert named == set(DISTRIBUTIONS), (rel, line)
@@ -576,11 +565,6 @@ class TestPackageBackedExtrasAreInstalled:
         [
             ("pyproject:all", "pyproject.toml", None),
             ("makefile:install-dev", "Makefile", "pip install -c constraints.txt -e"),
-            (
-                "tox:testenv-install",
-                "tox.ini",
-                "pip install -c {toxinidir}/constraints.txt -e",
-            ),
         ],
     )
     def test_install_list_requests_every_package_extra(
@@ -630,7 +614,7 @@ class TestEveryInstallListRequestsEveryDeclaredExtra:
     exempted: the older rule simply never looked at them (they have no package behind them).
     """
 
-    #: Left out of the local install lists (`make install-dev`, tox), named in CI.
+    #: Left out of the local install lists (`make install-dev`), named in CI.
     LOCAL_LEAVES_OUT = frozenset({"mcp"})
 
     def _ci_lines(self) -> list[tuple[str, str]]:
@@ -670,11 +654,6 @@ class TestEveryInstallListRequestsEveryDeclaredExtra:
         "label,rel,needle",
         [
             ("makefile:install-dev", "Makefile", "pip install -c constraints.txt -e"),
-            (
-                "tox:testenv-install",
-                "tox.ini",
-                "pip install -c {toxinidir}/constraints.txt -e",
-            ),
         ],
     )
     def test_the_local_install_lists_request_every_declared_extra_but_mcp(
@@ -715,7 +694,7 @@ class TestCiRunsEveryTestOfItsMarkerSet:
         assert not [ln for ln in lines if "--deselect" in ln], lines
 
     def test_no_workflow_or_task_file_deselects_a_test(self):
-        for rel in ("Makefile", "tox.ini", ".github/workflows/python-package.yml"):
+        for rel in ("Makefile", ".github/workflows/python-package.yml"):
             code = [
                 ln for ln in _read(rel).splitlines() if not ln.lstrip().startswith("#")
             ]
@@ -791,14 +770,6 @@ class TestClassifiersMatchFloor:
 
     def test_the_newest_classifier_is_the_evidenced_version(self):
         assert _classified_minors()[-1] == _NEWEST_CLASSIFIED_MINOR
-
-    def test_the_tox_envlist_is_one_env_per_classified_minor(self):
-        """`tox.ini` runs every version the classifiers promise, no more and no less."""
-        parser = configparser.ConfigParser()
-        parser.read_string(_read("tox.ini"))
-        envs = [e.strip() for e in parser["tox"]["envlist"].split(",") if e.strip()]
-        expected = [f"py3{m}" for m in _classified_minors()]
-        assert envs == expected, (envs, expected)
 
     def test_agents_md_states_the_classified_range(self):
         """The one-line purpose of AGENTS.md names the same range as the classifiers."""
@@ -1660,6 +1631,38 @@ class TestWheelContent:
 
 
 @pytest.mark.slow
+class TestEveryOtherDistributionBuilds:
+    """The release tag must not be the first build of a distribution."""
+
+    @pytest.mark.parametrize("name", sorted(DISTRIBUTIONS))
+    def test_the_wheel_holds_its_modules_its_metadata_and_the_license(
+        self, name, tmp_path
+    ):
+        staged, package = tmp_path / "tree", name.replace("llm-fsm-", "fsm_llm_")
+        _stage_tracked_distribution(name, staged)
+        globs = _MONITOR_WHEEL_DATA_GLOBS if name == _MONITOR_DISTRIBUTION else ()
+        expected = _expected_package_files(
+            staged / "src" / package, ("py.typed", *globs)
+        )
+        wheel = _build_wheel(staged, tmp_path / "dist")
+        with zipfile.ZipFile(wheel) as archive:
+            names = {n for n in archive.namelist() if not n.endswith("/")}
+        assert _wheel_file_problems(names, expected, package) == []
+        project = _distribution_pyproject(name)["project"]
+        assert _dist_info_problems(wheel, project) == []
+        assert [n for n in names if n.endswith("licenses/LICENSE")]
+        assert (staged / "LICENSE").read_bytes() == (
+            _REPO_ROOT / "LICENSE"
+        ).read_bytes()
+
+    def test_the_formatter_hook_is_the_pinned_ruff(self):
+        (pinned,) = re.findall(r"^ruff==(\S+)$", _read("constraints.txt"), re.M)
+        hooks = _read(".pre-commit-config.yaml")
+        assert re.search(
+            rf"ruff-pre-commit\n(?:\s*#.*\n)*\s*rev: v{re.escape(pinned)}\n", hooks
+        )
+
+
 class TestMonitorWheelContent:
     """The wheel of the web dashboard, built once from its tracked files: it carries
     the frontend (`static/`, `templates/`), which the kernel wheel does not."""

@@ -56,9 +56,6 @@ def _client(api_key: str | None = None, manager=None) -> TestClient:
 
 _ROUTES = [
     ("Route", "/openapi.json"),
-    ("Route", "/api/docs"),
-    ("Route", "/docs/oauth2-redirect"),
-    ("Route", "/redoc"),
     ("Mount", "/static"),
     ("GET", "/"),
     ("GET", "/health"),
@@ -132,7 +129,7 @@ _ROUTES = [
 
 # The module that defines the handler of each route, in registration order.
 _ROUTE_HOMES = (
-    ["fastapi"] * 4
+    ["fastapi"]
     + ["starlette"]
     + ["application"] * 3
     + ["routes_monitoring"] * 17

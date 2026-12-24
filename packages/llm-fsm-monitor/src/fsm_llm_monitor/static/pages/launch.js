@@ -65,6 +65,15 @@ function renderLaunchPresets(presets) {
     const items = presets.fsm || [];
     const container = $('launch-preset-list');
     if (!container) return;
+    if (!items.length) {
+        // The example presets exist in a source checkout only: an installed dashboard starts at the JSON box.
+        container.innerHTML = '<div class="empty-state">No example presets are installed</div>';
+        if ($('launch-fsm-source').value === 'preset') {
+            $('launch-fsm-source').value = 'json';
+            toggleLaunchFSMSource();
+        }
+        return;
+    }
 
     const categories = ['all'];
     for (const item of items) {

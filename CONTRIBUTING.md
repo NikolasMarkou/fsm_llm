@@ -17,12 +17,12 @@ make install-dev    # one pip call: the kernel with its extras and every distrib
 ## Tests, lint and types
 
 ```bash
-make install-dev    # editable install with every extra, plus pre-commit hooks
+make install-dev    # editable install with every extra but `mcp`, plus pre-commit hooks
 make test           # Run full test suite
-make lint           # ruff check src/ tests/
-make format         # ruff format src/ tests/
+make lint           # ruff check src/ packages/ tests/
+make format         # ruff format src/ packages/ tests/
 make type-check     # mypy on the fsm_llm package (src/fsm_llm/)
-make lint-imports   # import contracts in .importlinter (the Section 5.2 layers, kernel, litellm, testing, pytest, entry modules, ...)
+make lint-imports   # import contracts in .importlinter (the layers, kernel, litellm, testing, pytest, entry modules, ...)
 make audit          # scan site-packages for malicious .pth files
 make build          # wheel and sdist
 pytest tests/test_fsm_llm/            # one suite (core)
@@ -75,9 +75,9 @@ fsm_llm/
 ├── tests/                     # One folder per subpackage plus root-level files
 ├── examples/                  # Runnable examples by category (scored by scripts/eval_examples.py)
 ├── docs/                      # idea.md, the vision
-├── evaluation/                # Datasets and recorded eval runs
-├── scripts/                   # Supply-chain audit, the examples scorer, benches
-├── images/                    # Logo and diagrams
+├── evaluation/                # Datasets for `fsm-llm-eval run`
+├── scripts/                   # Supply-chain audit, the examples scorer, the pin refresh, the FSM file converter
+├── images/                    # The logo
 ├── .github/workflows/         # CI: the test matrix (Python 3.11 to 3.15), pin refresh, release
 └── CHANGELOG.md, EVALUATE.md, CONTRIBUTING.md, SECURITY.md
 ```
@@ -120,7 +120,7 @@ The checker judges `[Unreleased]`, plus the newest release while `[Unreleased]` 
 
 A release is one pushed tag. `.github/workflows/release.yml` starts on a push of a tag `v*` and on nothing else (no manual dispatch, no pull request, no branch push), so only a pushed tag releases. It builds the sdist and the wheel of `llm-fsm` and of every distribution under `packages/` once, at one version, checks them (`twine check --strict`, the tag against `src/fsm_llm/__version__.py`, a final release only, the section of the version in `CHANGELOG.md` through `scripts/changelog_check.py extract`), writes an SBOM (`sbom.cdx.json`, CycloneDX, from a fresh environment with the wheel installed with every extra), then publishes to PyPI by trusted publishing with PEP 740 attestations (no API token exists anywhere), and finally creates the GitHub release with the distributions, the SBOM and the notes. The CI lint job runs `actionlint` and `zizmor --offline` over the workflow and `test_workflows.py` pins its write scopes; the distribution is `llm-fsm` (the import package stays `fsm_llm`).
 
-**The version bump** (what the release commit of 0.13.0 did; the next one repeats it): set `version` in `pyproject.toml` and `__version__` in `src/fsm_llm/__version__.py` (the subpackage `__version__.py` files re-export it); the same `version`, the `llm-fsm==` pin in every `packages/*/pyproject.toml` and the `llm-fsm-*==` pins of the extras in the root `pyproject.toml` (`tests/test_packaging.py` fails when one differs); the literal pins of the version in `tests/test_fsm_llm_monitor/test_app.py` and `tests/test_fsm_llm_regression/test_regression_cli_and_exports.py` (a release re-records no golden or fixture: the identity of a tool or a code-backed executable hashes the fixed `IDENTITY_FORMAT` of `core/definitions/executable_instance.py`, not the package version); the README badge; the lines that name the version in `AGENTS.md` and `src/fsm_llm/AGENTS.md`; in `CHANGELOG.md`, `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD` under a fresh empty `## [Unreleased]`, with the reference links `[Unreleased]: .../compare/vX.Y.Z...HEAD` and `[X.Y.Z]: .../compare/v<previous>...vX.Y.Z`. The release section opens with a short `**Highlights**` block before its first `###` heading (under 8,000 characters, absolute links): the release body on GitHub holds at most 125,000 characters, `release.yml` cuts a longer body at 120,000 and points at the full text, so the Highlights are the part that always survives. `tests/test_fsm_llm_regression/test_release_version.py` fails on any place that was missed and on a section without Highlights.
+**The version bump** (what the release commit of 0.17.0 did; the next one repeats it): set `version` in `pyproject.toml` and `__version__` in `src/fsm_llm/__version__.py` (the subpackage `__version__.py` files re-export it); the same `version`, the `llm-fsm==` pin in every `packages/*/pyproject.toml` and the `llm-fsm-*==` pins of the extras in the root `pyproject.toml` (`tests/test_packaging.py` fails when one differs); the literal pin of the version in `tests/test_fsm_llm_regression/test_release_version.py` (a release re-records no golden or fixture: the identity of a tool or a code-backed executable hashes the fixed `IDENTITY_FORMAT` of `core/definitions/executable_instance.py`, not the package version); the README badge and its Status line; the lines that name the version in `AGENTS.md` and `src/fsm_llm/AGENTS.md`; in `CHANGELOG.md`, `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD` under a fresh empty `## [Unreleased]`, with the reference links `[Unreleased]: .../compare/vX.Y.Z...HEAD` and `[X.Y.Z]: .../compare/v<previous>...vX.Y.Z`. The release section opens with a short `**Highlights**` block before its first `###` heading (under 8,000 characters, absolute links): the release body on GitHub holds at most 125,000 characters, `release.yml` cuts a longer body at 120,000 and points at the full text, so the Highlights are the part that always survives. `tests/test_fsm_llm_regression/test_release_version.py` fails on any place that was missed and on a section without Highlights.
 
 ```bash
 python scripts/changelog_check.py check                   # the release section is judged while [Unreleased] is empty

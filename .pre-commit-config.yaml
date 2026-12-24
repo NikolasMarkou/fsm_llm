@@ -10,7 +10,8 @@ repos:
         args: ['--maxkb=500']
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.10
+    # the version constraints.txt pins (a test compares the two)
+    rev: v0.15.22
     hooks:
       - id: ruff
         args: [--fix, --exit-non-zero-on-fix]

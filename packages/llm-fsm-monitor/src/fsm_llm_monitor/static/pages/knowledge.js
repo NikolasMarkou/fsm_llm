@@ -203,7 +203,7 @@ export function onInput(el) {
     _later(tab);
 }
 
-/** Validate after a pause; the check token moves now, so a reply for older text never paints (review B3). */
+/** Validate after a pause; the check token moves now, so a reply for older text never paints. */
 function _later(tab) {
     const s = _state[tab];
     s.check++;
@@ -274,7 +274,7 @@ export async function save(tab = activeTab()) {
 }
 
 // The text box is left alone after a 200: rebuilding it lost the focus, the caret, the selection and the scroll,
-// and the next digit typed changed the page (review B2). Only the record, the view, the mark and, for a created
+// and the next digit typed changed the page. Only the record, the view, the mark and, for a created
 // document, the head change. A reply that is not editable any more is drawn whole.
 function _adopt(tab, doc, next) {
     if (!_prepare(next).editable) { _paintDetail(tab, '', next); return; }

@@ -33,9 +33,9 @@ A suite folder may hold its own `conftest.py`, a `support.py` of shared `_` help
 
 - `LLM_MODEL` is set to `test/model` for every test by an autouse fixture, because the library has no default model. A test that needs it unset deletes it with `monkeypatch.delenv`.
 - `block_network(monkeypatch, node)` makes IPv4 and IPv6 connects raise unless the test is marked `real_llm` or `integration`; the agents, meta and synthesis suites apply it to every test.
-- Fixtures: `mock_llm_interface` (a `Mock(spec=LLMInterface)` with a working `extract_field`), `mock_llm2_interface`, `sample_fsm_definition`, `sample_fsm_definition_v2`, `test_fixtures_root`, `timing_factor`, `reloadable_logging_module`. `configure_mock_extract_field(mock, data)` gives a plain mock a working `extract_field`.
+- Fixtures: `mock_llm_interface` (a `Mock(spec=LLMInterface)` with a working `extract_field`), `mock_llm2_interface`, `sample_fsm_definition_v2`, `timing_factor`, `reloadable_logging_module`. `configure_mock_extract_field(mock, data)` gives a plain mock a working `extract_field`.
 - Clocks: `EveryReadLater` (a `time` stand-in that is later on every read) and `bind_api_clock(monkeypatch, fake)`, which binds a fake clock in every module of `fsm_llm.engine.api` that reads the time. `cpu_timer()` measures CPU time.
-- Portability helpers: `posix_only(reason)`, `skip_if_root()`, `symlink_or_skip(...)` (the one way a test makes a symlink), `run_unless_fifo_blocks(...)`, `write_if_creatable(...)`, `skip_if_backslash_separates(...)`.
+- Portability helpers: `posix_only(reason)`, `skip_if_root()`, `symlink_or_skip(...)` (the one way a test makes a symlink), `run_unless_fifo_blocks(...)`, `write_if_creatable(...)`.
 - `refuse_end_once(manager, conversation_id)` makes the first `end_conversation` of an id raise `ConversationBusyError`.
 - `ollama_available(tag)` is the one probe of a local model server; `OLLAMA_MODEL_TAG` is the one place the live tag is written.
 - Hooks: a failed `==` on huge operands is explained in linear time, a long parameter gets a short id, and a node id over 4,000 characters fails collection.

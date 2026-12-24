@@ -99,11 +99,6 @@ class TestMonitorImports:
         assert str(err) == "full"
         assert err.details == {}
 
-    def test_version(self):
-        from fsm_llm_monitor import __version__
-
-        assert __version__ == "0.16.0"
-
 
 class TestUiMatchesServerLimits:
     """The static UI mirrors the server constants by hand; pin them together."""

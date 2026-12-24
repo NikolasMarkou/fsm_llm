@@ -228,7 +228,7 @@ class TestTheVulnerabilityAudit:
         assert review["with"]["fail-on-severity"] == "high"
 
     def test_the_canary_pins_are_never_installed(self):
-        files = ["Makefile", "tox.ini", "pyproject.toml", "constraints.txt"]
+        files = ["Makefile", "pyproject.toml", "constraints.txt"]
         texts = [(_ROOT / name).read_text(encoding="utf-8") for name in files]
         for line in "\n".join([*texts, *_TEXTS.values()]).splitlines():
             if "canary-vulnerable-pins" in line:

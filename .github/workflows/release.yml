@@ -267,6 +267,9 @@ jobs:
         with:
           packages-dir: dist/
           attestations: true
+          # Five projects upload one after the other: a rerun after a refused one skips the files
+          # that are already there instead of failing on the first of them.
+          skip-existing: true
 
   github-release:
     needs: [publish, sbom]

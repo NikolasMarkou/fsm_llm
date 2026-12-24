@@ -19,7 +19,7 @@ Purpose: Runtime FSM synthesis: a model compiles a goal into an FSM, gates judge
 | `documents/compile.json` | The compile as a `template` FSM document (reuse, prompt, write, judge, repair, simulate, review, approve, store) |
 | `compile_primitives.py` | The private tools of that document (`compile_reuse`, `compile_prompt`, `compile_judge`, `compile_repair`, `compile_simulate`, `compile_review`, `approve_procedure`, `compile_store`), `checked_request` |
 | `reply.py` | One model reply to one `GateReport`: bracket repair, `normalise_extraction`; no model call |
-| `prompts.py` | `system_prompt`, `compile_messages`, `repair_message`, `goal_block`, `reference_block`, `EXAMPLE_FSM` |
+| `prompts.py` | `system_prompt`, `compile_messages`, `repair_message`, `goal_block`, `reference_block` |
 | `policy.py` | `SynthesisPolicy`, `check_policy` (G5), `needs_approval`, `PolicyFinding`; pure, no model, no I/O |
 | `gates.py` | `run_gates`, `verify_stored`, `GateReport`, `GateFinding`, `GATES`, `simulated` |
 | `dryrun.py` | `analyze_dryrun` (G6a) over the real `TransitionEvaluator`, `edge_witnesses`, `fallback_witness` |
@@ -61,7 +61,7 @@ Purpose: Runtime FSM synthesis: a model compiles a goal into an FSM, gates judge
 - `library_put` stores a `draft` unless the host switched on `approve_put` or `verified_put`; it never sets `trusted` and never skips the gates.
 - Library writes are atomic, mode 0600 and confined to the root, under one lock per `FSMLibrary`. A corrupt file is never overwritten. Nothing leaves `deprecated`.
 - The host result value `{status, procedure_id, version, reason}` and the status and reason strings are a wire contract: do not rename or convert them.
-- A change to the inputs or returns of a compile tool is made in `compile_primitives.py` and `documents/compile.json` together. `EXAMPLE_FSM` must keep passing `run_gates`.
+- A change to the inputs or returns of a compile tool is made in `compile_primitives.py` and `documents/compile.json` together.
 - Do not add a stall watch here: `run_until_terminal(dwell_steps=)` owns that rule.
 
 ## Failure modes

@@ -2933,6 +2933,18 @@
    "label": ""
   }
  },
+ "launch_no_presets": {
+  "none": {
+   "source": "json",
+   "json": "block",
+   "preset": "none"
+  },
+  "some": {
+   "source": "preset",
+   "json": "none",
+   "preset": "block"
+  }
+ },
  "launch_preset": {
   "first": "Preset A",
   "second_replaces_the_filled_one": "Preset B",

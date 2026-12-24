@@ -7,7 +7,7 @@ Purpose: The import package of the distribution `llm-fsm`. The repository root `
 
 - In: the kernel modules (importable from anywhere, they import no layer package and no subpackage), the entry modules of `fsm-llm` and `fsm-llm-run`, the package `__init__` and the version.
 - Out: every package below this folder. Each has its own `AGENTS.md`; `security/` is the one kernel package.
-- Version 0.16.0 in `__version__.py`; the same string is in `pyproject.toml` (the source the release tests compare with), the root `README.md` badge, the root `AGENTS.md`, the `README.md` of this folder and the newest `CHANGELOG.md` section, and is a literal in `tests/test_fsm_llm_regression/test_release_version.py`, `tests/test_fsm_llm_regression/test_regression_cli_and_exports.py` and `tests/test_fsm_llm_monitor/test_app.py`.
+- Version 0.17.0 in `__version__.py`; the same string is in `pyproject.toml` (the source the release tests compare with), the root `README.md` badge, the root `AGENTS.md`, the `README.md` of this folder and the newest `CHANGELOG.md` section, and is a literal in `tests/test_fsm_llm_regression/test_release_version.py`.
 
 ## Layout
 

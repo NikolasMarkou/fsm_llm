@@ -114,20 +114,6 @@ class TestUnifiedVersioning:
         assert workflows_version == main_version
 
 
-class TestVersionAlignment:
-    """C1: pyproject.toml and __version__.py must agree."""
-
-    def test_version_is_0_13_0(self):
-        from fsm_llm.__version__ import __version__
-
-        assert __version__ == "0.16.0"
-
-    def test_init_exports_correct_version(self):
-        import fsm_llm
-
-        assert fsm_llm.__version__ == "0.16.0"
-
-
 class TestRequirementsAlignment:
     """H5: requirements.txt should match pyproject.toml core deps.
 
@@ -223,15 +209,3 @@ class TestConsolidatedAll:
             assert not hasattr(fsm_llm, name)
         assert issubclass(fsm_llm_okf.OKFError, fsm_llm.FSMError)
         assert issubclass(fsm_llm_skills.SkillError, fsm_llm.FSMError)
-
-
-class TestNoDeadToxDocs:
-    """M6: tox.ini should not have unused docs environment."""
-
-    def test_no_sphinx_in_tox(self):
-        import pathlib
-
-        tox_path = pathlib.Path(__file__).parents[2] / "tox.ini"
-        content = tox_path.read_text(encoding="utf-8")
-        assert "sphinx" not in content.lower()
-        assert "[testenv:docs]" not in content

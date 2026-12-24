@@ -60,6 +60,7 @@ class TestTheFlatFieldsAreRefused:
             FSMDefinition(**data)
         message = str(caught.value)
         assert f"['{name}'] are settings of the conversation form" in message
+        assert "https://github.com/NikolasMarkou/fsm_llm/" in message
         assert "scripts/convert_to_conversation_form.py" in message
         assert FSMValidator(data).validate().is_valid is False
 

@@ -21,7 +21,7 @@ Every user message is one turn. Pass 1 asks the model to extract data from the m
 | `security/` | Which context keys are internal or look like secrets; path confinement |
 | `aio.py`, `constants.py`, `env.py`, `fileio.py`, `frontmatter.py`, `logging.py`, `memory.py`, `text.py`, `cli_support.py` | Shared helpers: the sync and async seam, defaults and limits, `.env` loading, atomic writes, YAML frontmatter, logging, `WorkingMemory`, text cleaning, CLI plumbing |
 | `__main__.py`, `runner.py`, `run_cli.py` | The commands `fsm-llm` and `fsm-llm-run` |
-| `__version__.py` | The package version (0.16.0, shared by all subpackages) |
+| `__version__.py` | The package version (0.17.0, shared by all subpackages) |
 
 ## Usage
 

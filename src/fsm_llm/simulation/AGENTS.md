@@ -7,7 +7,7 @@ Purpose: The generic simulator for FSM definitions: a scripted turn loop, budget
 
 - In: playing a conversation, bounding a run, asking a model for scenarios, naming and checking the models involved, pass-rate math.
 - Out: a verdict on a trial, the synthesis policy, gates and prompts (`fsm_llm.synthesis`), eval case expectations and reports (`fsm_llm.eval`), any provider code.
-- A layer package above `engine`: it ships in every install, `import fsm_llm` does not load it, and it is imported by name. Its consumers are `synthesis` (gate G6b, `run_g6b`), `eval` (case trials and statistics) and `meta/design/tryrun.py`.
+- A layer package above `engine`: it ships in every install, `import fsm_llm` does not load it, and it is imported by name. Its consumers are `synthesis` (gate G6b, `run_g6b`), `eval` (case trials and statistics) and `fsm_llm_design.tryrun`.
 
 ## Layout
 

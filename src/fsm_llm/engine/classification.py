@@ -61,7 +61,7 @@ def _confidence_of(raw: Any) -> float:
     """A model-supplied ``confidence`` as a clamped ``[0, 1]`` float.
 
     ``NaN``, infinities and a value ``float()`` cannot read become 0.0 (so
-    ``is_low_confidence`` fires), never 1.0.
+    the threshold applies), never 1.0.
     """
     try:
         return coerce_confidence(raw, 0.0)

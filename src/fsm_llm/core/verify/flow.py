@@ -315,7 +315,7 @@ def analyze_data_flow(
     Codes, one finding per state and key:
 
     - `undeclared-read`: a gate reads a key not declared on every path to it, or a
-      computed `result` reads one that no reachable state, input or handler declares.
+      computed `result` reads one that no reachable state or input declares.
     - `undeclared-input`: a key the state's kind reads on arrival (`read_keys`) or
       a `set` expression reads is not declared on every path to ARRIVAL (after
       `clear` and the earlier `set` keys). `visits` is always declared.

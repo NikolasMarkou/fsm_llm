@@ -49,17 +49,6 @@ class TestStrictPolicy:
             assert resp.headers[name] == value
 
 
-class TestDocsPagesStayUnderTheStrictPolicy:
-    """The docs pages share the dashboard origin (and its API key in
-    sessionStorage): the same one policy, no CDN, no inline script."""
-
-    @pytest.mark.parametrize("path", ["/api/docs", "/redoc"])
-    def test_other_security_headers_unchanged(self, path):
-        resp = _client().get(path)
-        for name, value in _OTHER_HEADERS.items():
-            assert resp.headers[name] == value
-
-
 class TestRefusalsKeepTheStrictPolicy:
     def _strict(self, resp):
         d = _directives(resp)

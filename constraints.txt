@@ -43,17 +43,11 @@ setuptools==84.2.1
 #                 type error no local run could reproduce.
 #   * pytest    — CI resolved 9.1.1 while local had 8.3.5, producing a
 #                 collection failure no local run could reproduce.
-# See plans/LESSONS.md [I:5]. Pinning freezes a state measured green under
+# Pinning freezes a state measured green under
 # every one of these versions; it is a freeze, not a migration.
 #
-# HOW TO BUMP (deliberately — there is no Dependabot in this repo, so these
-# tools receive no upstream fixes until a human does this):
-#   1. Raise the version(s) below.
-#   2. .venv/bin/python -m pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,monitor,eval,synthesis]" mcp
-#   3. Run the full local gate: pytest, mypy -p fsm_llm, ruff check, ruff format --check.
-#   4. Push and confirm a green GitHub Actions run on all three matrix legs.
-# One PR that raises all six at once, with CI as the acceptance test, is the
-# intended cadence.
+# HOW TO BUMP: raise the versions below together (the ruff hook of .pre-commit-config.yaml
+# too), run the commands of CONTRIBUTING.md, and let CI on the pull request decide.
 # ---------------------------------------------------------------------------
 pytest==9.1.1
 pytest-asyncio==1.4.0
@@ -95,6 +89,9 @@ actionlint-py==1.7.12.25
 # build environment as PIP_CONSTRAINT, so the backend (`setuptools` above) is the pinned one.
 twine==7.0.0
 cyclonedx-bom==8.0.1
+
+# `scripts/refresh_pins.py` reads versions and ranges with it; CI-only, in no extra.
+packaging==25.0
 
 # Pin mcp to the version CI ran green with: the extra's range floats and an unpinned CI would silently test a new major; bump deliberately.
 mcp==2.2.0

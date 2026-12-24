@@ -237,7 +237,8 @@ class State(BaseModel):
             raise ValueError(
                 f"the state field(s) {moved} are settings of the conversation form: write "
                 f'"conversation": {{"{moved[0]}": ...}} '
-                "(scripts/convert_to_conversation_form.py rewrites a file)"
+                "(this script rewrites a file: https://github.com/NikolasMarkou/fsm_llm/"
+                "blob/main/scripts/convert_to_conversation_form.py)"
             )
         if isinstance(data, dict) and "completion" in data:
             raise ValueError("the state field 'completion' is named 'llm': write 'llm'")

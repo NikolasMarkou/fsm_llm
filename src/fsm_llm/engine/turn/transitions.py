@@ -253,7 +253,7 @@ class TransitionsMixin(_PipelineSurface):
             f"confidence={result.confidence:.2f}"
         )
 
-        # Below `confidence_threshold` means stay; compare against the schema here, never call `classifier.is_low_confidence()` (a patched Classifier returns a truthy mock).
+        # Below `confidence_threshold` means stay; compare against the schema here.
         record = _classification_record(result, schema.confidence_threshold)
         low_confidence = "low_confidence" in record
 

@@ -122,8 +122,8 @@ _TRUSTED_HOSTS: list[str] = _env_list("FSM_LLM_MONITOR_TRUSTED_HOSTS") or [
 app = FastAPI(
     title="FSM-LLM Monitor",
     version=__version__,
-    docs_url="/api/docs",
-    redoc_url="/redoc",
+    docs_url=None,  # both pages load their scripts from a CDN, which the policy below blocks
+    redoc_url=None,
     lifespan=_lifespan,
 )
 app.add_middleware(
@@ -137,7 +137,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-# One strict CSP on every path (own origin plus the gstatic font files); never relax it for `/api/docs` or `/redoc`, whose CDN scripts could read the API key in `sessionStorage`.
+# One strict CSP on every path (own origin plus the gstatic font files); never relax it for a page with CDN scripts, which could read the API key in `sessionStorage`.
 _SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "

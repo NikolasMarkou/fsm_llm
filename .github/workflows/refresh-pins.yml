@@ -97,6 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           report="$RUNNER_TEMP/refresh-report.md"
+          pip install -c constraints.txt packaging
           python scripts/refresh_pins.py > "$report"
           cat "$report"
           cat "$report" >> "$GITHUB_STEP_SUMMARY"
