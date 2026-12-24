@@ -313,22 +313,3 @@ class MCPToolProvider:
     def tools(self) -> list[ToolDefinition]:
         """Return the list of discovered tools."""
         return list(self._tools)
-
-    def get_tool_names(self) -> list[str]:
-        """Return names of all discovered tools."""
-        return [t.name for t in self._tools]
-
-    @staticmethod
-    def create_mock_tool(
-        name: str,
-        description: str,
-        parameter_schema: dict[str, Any] | None = None,
-        execute_fn: Any = None,
-    ) -> ToolDefinition:
-        """Create a mock MCP-style tool for testing."""
-        return ToolDefinition(
-            name=name,
-            description=description,
-            parameter_schema=parameter_schema or {},
-            execute_fn=execute_fn or (lambda **kwargs: json.dumps(kwargs)),
-        )

@@ -13,7 +13,6 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import executables as ae
-from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
@@ -76,5 +75,5 @@ _FORGED = {
 
 
 def test_a_preset_over_reflexion_refuses_an_evaluation_fn():
-    with pytest.raises(AgentError, match="takes no evaluation_fn"):
+    with pytest.raises(TypeError, match=r"unexpected keyword.*evaluation_fn"):
         Agent(_preset("reflexion"), evaluation_fn=print, **_keywords("reflexion"))

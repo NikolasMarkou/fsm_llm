@@ -666,9 +666,7 @@ class TestReflexionLoop:
         # REACT-02 pinned an ``evaluation_fn`` that ran even when extraction returned nothing. The
         # callable was removed (plan b6b24aef D-002: a graph holds no callable), so the keyword is
         # refused by name and the self-evaluation is the model's own ``evaluate`` state.
-        from fsm_llm.core.definitions import AgentError
-
-        with pytest.raises(AgentError, match="evaluation_fn"):
+        with pytest.raises(TypeError, match="evaluation_fn"):
             self._agent(PromptGroundedLLM(), [], evaluation_fn=lambda ctx: None)
         llm, _, _ = self._run()
         assert _field_requests(llm, "evaluation_passed")

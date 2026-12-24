@@ -213,7 +213,7 @@ def pattern_keywords(
     properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
     allowed = (*spec.keywords, *file_callables(envelope), *memory_keywords(envelope))
-    # a removed keyword that a plain `**` could swallow is refused by name, never dropped; so is an option of the base the pattern does not take, also when a preset turns it on
+    # an option of the base the pattern does not take is refused by name, also when a preset turns it on
     for name, refusal in spec.refused.items():
         if name in keywords or name in given or envelope.body.options.get(name):
             raise AgentError(refusal)

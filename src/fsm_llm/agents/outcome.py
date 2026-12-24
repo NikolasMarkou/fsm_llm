@@ -13,7 +13,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from fsm_llm.agents.constants import (
-    CONFIG_OWNED_KWARGS,
     FORCED_STOP_REASONS,
     MISPLACED_AGENT_KWARGS,
     RUN_OUTPUT_KEYS,
@@ -378,13 +377,6 @@ def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None
         raise TypeError(
             f"{pattern} does not accept {misplaced}; this pattern cannot use "
             f"them and they would be forwarded to the LLM provider unchecked"
-        )
-    config_owned = sorted(k for k in api_kwargs if k in CONFIG_OWNED_KWARGS)
-    if config_owned:
-        raise TypeError(
-            f"{pattern} does not accept {config_owned} as keyword arguments; "
-            f"set them on MetaBuilderConfig instead, e.g. "
-            f"{pattern}(config=MetaBuilderConfig({config_owned[0]}=...))"
         )
 
 

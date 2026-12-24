@@ -35,7 +35,7 @@ def _agent(**kw: Any) -> Agent:
 
 class TestReflexionIsAPatternAgent:
     def test_the_evaluation_function_is_refused_by_name_and_never_dropped(self):
-        with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
+        with pytest.raises(TypeError, match=r"unexpected keyword.*evaluation_fn"):
             _agent(evaluation_fn=lambda ctx: None)
 
     def test_the_fsm_of_a_run_is_the_graph_file_and_lists_the_episodic_memory(self):

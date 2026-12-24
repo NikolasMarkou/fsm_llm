@@ -44,7 +44,7 @@ class PatternSpec:
     texts: Callable[[Mapping[str, Any], Mapping[str, Any]], dict[str, str]] = (
         lambda extras, options: {}
     )
-    #: a removed keyword (a plain ``**`` could swallow it) or an option of its base it does not take -> the refusal
+    #: an option of its base the pattern does not take -> the refusal
     refused: Mapping[str, str] = field(default_factory=dict)
     #: the option the step ceiling is figured on, when the turns are not config iterations
     iterations: str | None = None
@@ -86,9 +86,6 @@ SPECS: Mapping[str, PatternSpec] = {
             _K.LESSONS, _K.EPISODIC_MEMORY, _K.REFLECTION_COUNT,
         ),
         refused={
-            "evaluation_fn": "reflexion takes no evaluation_fn: the evaluation is the model's own evaluate "
-            "state of the graph (a graph holds no callable). Put the judgement into the task text or a "
-            "tool the agent can call",
             "classification": "reflexion takes no classification option: its think state selects the "
             "tool through a typed field",
         },
@@ -127,10 +124,6 @@ SPECS: Mapping[str, PatternSpec] = {
             _K.EVALUATION_FEEDBACK, _K.REFINEMENT_FEEDBACK, _K.REFINEMENT_COUNT,
             _K.PREVIOUS_OUTPUT,
         ),
-        refused={
-            "evaluation_fn": "evaluator_optimizer takes no evaluation_fn: register the function as a tool "
-            "and name it, Agent('evaluator_optimizer', tools=registry, evaluator='NAME') (agents.host_tools)"
-        },
     ),
     "plan_execute": PatternSpec(
         run_outputs=_keys(
