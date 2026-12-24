@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import (
     CompletionRequest,
     LLMResponseError,
@@ -140,7 +141,7 @@ class TestNoObserverAndScope:
         recorder = _Recorder()
         outer = obs.install_observer(recorder)
         inner = obs.install_observer(None)
-        assert obs.begin_send({"model": "m"}, call_type="x") is None
+        assert run_sync(obs.abegin_send({"model": "m"}, call_type="x")) is None
         obs.reset_observer(inner)
-        assert obs.begin_send({"model": "m"}, call_type="x") is not None
+        assert run_sync(obs.abegin_send({"model": "m"}, call_type="x")) is not None
         obs.reset_observer(outer)

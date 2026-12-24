@@ -39,7 +39,7 @@ finally:
         os.environ.pop("LITELLM_MODE", None)
 del _LITELLM_MODE_PREVIOUS
 
-from fsm_llm.aio import acall, aiterate, iterate_sync, run_sync
+from fsm_llm.aio import SYNC, acall, aiterate, iterate_sync, run_sync
 from fsm_llm.constants import (
     DEFAULT_TEMPERATURE,
     RESERVED_LLM_CALL_KWARGS,
@@ -535,33 +535,26 @@ class LiteLLMInterface(
             raise LLMResponseError(error_msg) from e
 
     def _send(self, call_params: dict[str, Any], *, call_type: str) -> Any:
-        """Send one built request to the provider: the one ``completion`` call.
+        """The sync form of ``_asend``: its body, stepped with no event loop."""
+        # The class body, never `self._asend`: a subclass that overrides the twin alone really suspends.
+        return run_sync(LiteLLMInterface._asend(self, call_params, call_type=call_type))
+
+    async def _asend(self, call_params: dict[str, Any], *, call_type: str) -> Any:
+        """Send one built request to the provider: the one provider call.
 
         Returns the raw provider reply (a stream iterator when streaming); errors
         propagate unchanged. The request is counted once on the usage meter under
         the kind of ``call_type`` (``stream`` for a streamed call): a raising one as a
         call and an error, a streamed one as a call with usage missing.
         """
-        kind, meter, token = self._begin_send(call_params, call_type)
-        try:
-            response = completion(**call_params)
-        except Exception as exc:
-            # Broad catch is intentional: count the failed request, re-raise
-            # it unchanged for the caller's own error boundary.
-            self._failed_send(meter, kind, token, exc)
-            raise
-        return self._finished_send(meter, kind, token, call_params, call_type, response)
-
-    async def _asend(self, call_params: dict[str, Any], *, call_type: str) -> Any:
-        """The async twin of ``_send``: the one ``acompletion`` call.
-
-        It feeds the meter and the observer through the same helpers in the same
-        order, so a request counts once and is logged once on either transport.
-        """
-        # Two transports, one send family: `acompletion` uses the same builder and send helpers; never write a second send path or count in a public method.
+        # One send body, two transports (`completion` in sync mode); never write a second send path or count in a public method.
         kind, meter, token = await self._abegin_send(call_params, call_type)
         try:
-            response = await acompletion(**call_params)
+            response = (
+                completion(**call_params)
+                if SYNC.get()
+                else await acompletion(**call_params)
+            )
         except (Exception, asyncio.CancelledError) as exc:
             # This arm also catches the cancel: a cancelled request was already sent, so it is recorded as failed before the cancel goes on; never narrow or swallow it.
             self._failed_send(meter, kind, token, exc)

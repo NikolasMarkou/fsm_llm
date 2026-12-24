@@ -1,6 +1,6 @@
 """The request observer seam of the ``llm`` layer.
 
-``LiteLLMInterface._send`` and ``_asend`` call the helpers below around the one provider
+``LiteLLMInterface._asend`` calls the helpers below around the one provider
 call, so a consumer above this layer (the event log of ``fsm_llm.runtime``) can see the
 exact provider request. ``llm`` never imports ``runtime``: the consumer installs an object
 that implements ``RequestObserver``.
@@ -77,26 +77,14 @@ def _allowed(call_params: dict[str, Any]) -> dict[str, Any]:
     return {key: call_params[key] for key in OBSERVED_CALL_KEYS if key in call_params}
 
 
-def begin_send(call_params: dict[str, Any], *, call_type: str) -> SendHandle | None:
-    """Tell the active observer a request is about to be sent; propagate its refusal.
-
-    Returns ``None`` without an observer (nothing is built), else a ``SendHandle``.
-    """
-    observer = _ACTIVE.get()
-    if observer is None:
-        return None
-    return SendHandle(
-        observer, observer.begin_send(_allowed(call_params), call_type=call_type)
-    )
-
-
 async def abegin_send(
     call_params: dict[str, Any], *, call_type: str
 ) -> SendHandle | None:
-    """The async twin of ``begin_send``.
+    """Tell the active observer a request is about to be sent; propagate its refusal.
 
-    Awaits the observer's ``abegin_send`` when its CLASS defines one, else calls its
-    sync ``begin_send`` inline.
+    Returns ``None`` without an observer (nothing is built), else a ``SendHandle``. Awaits
+    the observer's ``abegin_send`` when its CLASS defines one, else calls its sync
+    ``begin_send`` inline.
     """
     observer = _ACTIVE.get()
     if observer is None:
@@ -108,18 +96,9 @@ async def abegin_send(
     return SendHandle(observer, await twin(observer, call, call_type=call_type))
 
 
-def end_send(handle: SendHandle | None, response: Any) -> None:
-    """Hand the provider reply (a stream iterator when streaming) to the observer."""
-    if handle is None:
-        return
-    try:
-        handle.observer.end_send(handle.token, response)
-    except Exception as e:
-        logger.warning(f"Request observer end_send failed: {type(e).__name__}")
-
-
 async def aend_send(handle: SendHandle | None, response: Any) -> None:
-    """The async twin of ``end_send`` (the observer's ``aend_send`` when its class has one)."""
+    """Hand the provider reply (a stream iterator when streaming) to the observer: its
+    ``aend_send`` when its class has one, else its ``end_send``."""
     if handle is None:
         return
     try:
