@@ -6,14 +6,9 @@ config validation and false-positive fixes."""
 
 import pytest
 
-from fsm_llm.meta.builders.fsm import _FsmDocument
 from fsm_llm.meta.exceptions import BuilderError
 
 # ---- _FsmDocument Edge Cases -------------------------------------------
-
-
-class TestFSMBuilderToDict:
-    """Fix false positive: verify to_dict produces correct field values."""
 
 
 class TestExceptionAttributes:
@@ -86,22 +81,3 @@ class TestMetaBuilderConfigValidators:
 
 
 # ---- Summary Detail Levels Content Assertions ------------------------
-
-
-class TestSummaryContentAssertions:
-    """Replace fragile length-based test with content assertions."""
-
-
-class _NoSuperFSMBuilder(_FsmDocument):
-    """A subclass that skips ``super().__init__()``."""
-
-    def __init__(self) -> None:
-        self.name = None
-        self.description = None
-        self.persona = None
-        self.initial_state = None
-        self.states = {}
-
-
-class TestLazyWarnings:
-    """``_warnings`` exists for a builder subclass that skips ``__init__``."""

@@ -36,17 +36,6 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 
-#: The sha256 of every request of the SECOND run of two runs on one store (``test_the_second_run_...``), recorded
-#: on the commit that still bound the memory hooks of the run: the recalled block sits in the task of the context.
-_SECOND_RUN = (
-    "a8e02bda546806f3743d9cbbd737b8e2457dacd9e68d98db7b4422735ac91d15",
-    "0ce078f3558d74a2b8e85353e62b7d725bdc3cf95e836b34cf93ff64ab6c7e05",
-    "e64019cd3ce477cb8cf3ce45d4aff7dd39cca22c5262475d4d61e8205efb825c",
-    "3775266fba88ea5132d0335cfc108606d164d68495fadadb652356d4edc89cfc",
-    "5151189f860c8dc6739016a8c8e84eb849528b3100a63762254ec655312b2b1f",
-    "ae1b7c6f0b5c86f7fb01512ecdd88801e836bea8ac5f133a61087170f936f54a",
-    "4aa35c28d7a8f19de742e83036a6e44e839aba4f12979da6806a5450bae69bb3",
-)
 _FACT = "My name is Ada. Remember it."
 
 
@@ -123,10 +112,6 @@ class TestTheForms:
 
         with pytest.raises(NameCollisionError, match=RECALL_TOOL):
             _agent(_Memory(), tools=tools).run(runs._TASK)
-
-
-class TestARevisitedRecallStateGivesTheTextOfTheFirstVisit:
-    """``recall`` entered a second and a third time (an edge from ``think``) searches again and writes the same text."""
 
 
 class TestAStoreThatFailsChangesNothingOfTheRun:

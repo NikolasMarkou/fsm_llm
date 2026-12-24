@@ -29,7 +29,6 @@ from fsm_llm.core.verify.check import (
 )
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.roles import catalog_findings, read_facts
-from tests.test_fsm_llm import kind_corpus as kc
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -461,14 +460,6 @@ def _doc(fsm: dict[str, Any], **header: Any) -> dict[str, Any]:
     }
 
 
-def _exec_fsm(roles: dict[str, Any]) -> dict[str, Any]:
-    fsm = kc._fsm(
-        "Mini", "a", kc._state("a", transitions=[kc._go("b")], role="r"), kc._state("b")
-    )
-    fsm["roles"] = roles
-    return fsm
-
-
 class TestEnvelopeRequiresToolsCoversRoleTools:
     """V3: a role that holds a tool needs it in ``requires.tools``, every origin."""
 
@@ -493,20 +484,6 @@ class TestEnvelopeRequiresToolsCoversRoleTools:
         assert [e for e in result.errors if e.startswith("[names]")] == [
             "[names] role tools 'mail' are not in requires.tools"
         ]
-
-
-class TestEnvelopeRoleTextIsUnderTheTextKeys:
-    """V4: a role's ``persona`` and ``instructions`` are text a model reads, so a caller input
-    or a free-text hole may not put text there; the keys are the ones the scan already has."""
-
-    @staticmethod
-    def _pattern() -> dict[str, Any]:
-        from tests.test_fsm_llm.test_pattern_verify import _doc as pattern_doc
-
-        doc = pattern_doc()
-        doc["body"]["options_schema"]["properties"]["text"] = {"type": "string"}
-        doc["body"]["options"]["text"] = "hello"
-        return doc
 
 
 class TestCheckExecutableCatalog:

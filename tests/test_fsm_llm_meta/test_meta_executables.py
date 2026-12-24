@@ -675,11 +675,6 @@ class TestTheCliWithTheRealAgent:
         assert code == 1 and len(err) == 1 and "'react'" in err[0]
 
 
-class TestACompiledWorkflowPassesTheRegistrysOwnStructureCheck:
-    """Step 20.1 (D-078): a save checks the document with the registry's own structure check; this
-    pins that each shape the compile writes passes it."""
-
-
 class TestAStepIdIsAnIdentifierNotModelText:
     """Step 20.1 (D-077, review of iteration 2, concern 9): a step id reaches the label `Result of
     step <id>` of a later step's input, so it has the `safe_name` grammar; free text is refused

@@ -13,10 +13,8 @@ from typing import Any
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.core.codes import Status
-from fsm_llm.core.definitions import State
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from tests import rewoo_rows as rows
-from tests.agent_reads import fsm_for_run
 
 CUT_ANSWER = (
     "The plan was cut off at max_tokens before it was complete, so no tool ran. "
@@ -127,15 +125,3 @@ class TestCancelAndBudgetAroundACutPlan:
 
         assert (result.status, result.reason.value) == (Status.ABORTED, "budget_spent")
         assert model.log == []
-
-
-class TestThePlanCutState:
-    def _state(self) -> State:
-        agent = Agent(
-            "rewoo",
-            rows.tools([]),
-            model="mock-model",
-            llm_interface=rows.PlanModel([]),
-        )
-        fsm = fsm_for_run(agent, rows.TASK, {})
-        return State(**fsm["states"]["plan_cut"])

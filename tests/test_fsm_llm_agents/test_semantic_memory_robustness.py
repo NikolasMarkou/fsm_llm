@@ -190,10 +190,6 @@ class TestPersistPathLoadOnInit:
         assert "model-A" in joined and "model-B" in joined
 
 
-class TestUnembeddedEntriesSearchable:
-    """MEM-02: entries whose embedding failed stay reachable by substring."""
-
-
 class TestMaxEntriesRoundTrip:
     """MEM-03: ``max_entries`` survives to_dict/from_dict, save/load and init load."""
 
@@ -240,14 +236,3 @@ class TestCosineDimensionMismatch:
         results = store.search("coding", k=2)
         assert results[0][0] == "python code"
         assert results[1][1] == 0.0
-
-
-class TestSearchWithANonPositiveK:
-    """``k < 1`` asks for no result; a slice with a negative end would give
-    all but the last ones."""
-
-    def _store(self) -> SemanticMemoryStore:
-        store = SemanticMemoryStore(embed_fn=_fake_embed)
-        for text in ("aa", "bbb", "cccc"):
-            store.add(text)
-        return store

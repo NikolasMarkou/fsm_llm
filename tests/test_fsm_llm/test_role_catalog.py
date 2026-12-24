@@ -30,7 +30,6 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolAnnotations, ToolRegistry
 
 _REPO = Path(__file__).resolve().parents[2]
-_ROLES_SOURCE = _REPO / "src" / "fsm_llm" / "engine" / "roles.py"
 _SECRET = "sk-secret-credential-0123456789"
 
 

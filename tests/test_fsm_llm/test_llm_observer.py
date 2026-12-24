@@ -23,8 +23,6 @@ from fsm_llm.llm import observer as obs
 from tests.test_fsm_llm.event_log_support import _reply
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
-_LITELLM = _SRC / "llm" / "providers" / "litellm.py"
-_SEND = _SRC / "llm" / "providers" / "send.py"
 _SECRETS = {
     "api_key": "sk-SECRET",
     "api_base": "http://secret-host:1",

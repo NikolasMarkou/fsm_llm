@@ -39,17 +39,6 @@ DefinitionHook = Callable[[dict[str, Any]], None]
 ApiHook = Callable[[Any], None]
 
 
-def settings_of(**settings: Any) -> Any:
-    """The resolved settings an ``Agent`` holds (``agent.config``) for the keywords given, with a model set:
-    The type is the agent's own; a row reads fields only."""
-    from fsm_llm.tools import ToolRegistry
-
-    tools = ToolRegistry()
-    tools.register_function(lambda params: "ok", name="t", description="a tool")
-    settings.setdefault("model", "mock/model")
-    return Agent("react", tools, **settings).config
-
-
 def trace_of(*tool_names: str, total_iterations: int = 1) -> Any:
     """A trace in the shape the outcome rule reads: ``tool_calls`` (one ``ToolCall`` per name) and
     ``total_iterations``."""

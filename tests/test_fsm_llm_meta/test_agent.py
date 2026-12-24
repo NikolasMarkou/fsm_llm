@@ -82,10 +82,6 @@ class TestMetaAgentLifecycle:
             agent.get_result()
 
 
-class TestBuildTrigger:
-    """Test that build trigger phrases are detected."""
-
-
 class TestInternalState:
     def test_initial_state(self):
         agent = MetaBuilderAgent()
@@ -93,21 +89,6 @@ class TestInternalState:
         assert state["phase"] == "collecting"
         assert state["turn_count"] == 0
         assert state["builder_summary"] is None
-
-
-class TestBuildResult:
-    """The result is read from the conversation's context (D-029 18.3)."""
-
-
-@pytest.mark.usefixtures("offline_llm")
-class TestStartSendFlow:
-    """Test the turn-by-turn conversation flow."""
-
-
-class TestFewShotFSMExample:
-    """Step 25 (META-06): the FSM few-shot example in the extraction prompt is
-    a valid FSM. A model that copies it must get a loadable definition with
-    its transition kept (the example once pointed at an undeclared state)."""
 
 
 class TestLlmCallProviderFailure:
@@ -167,17 +148,6 @@ class TestLlmCallProviderFailure:
         assert not agent.is_complete()
 
 
-class TestWorkflowRunEnum:
-    """The response format constrains ``run`` to the
-    ids of the allow-list (the grammar that steers a small model off an id that is not allowed),
-    and the enum survives into the ``response_format`` that is actually sent (and into Ollama's
-    ``format`` grammar)."""
-
-    @staticmethod
-    def _run_prop(schema: dict) -> dict:
-        return schema["properties"]["steps"]["items"]["properties"]["run"]
-
-
 _FSM_SPEC = json.dumps(
     {
         "name": "Bot",
@@ -234,10 +204,6 @@ class TestMetaBuilderConstruction:
         agent = MetaBuilderAgent(config=MetaBuilderConfig(model="m"))
         agent.start()
         agent.send("a chatbot")
-
-
-class TestTriggersTolerateTrailingPunctuation:
-    """F-AM-01: "Done." builds as "done" does."""
 
 
 class TestMetaBuilderAgentPackageLayout:

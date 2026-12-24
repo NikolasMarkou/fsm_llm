@@ -394,12 +394,6 @@ class TestAUserStrategyIsChosenAndKeepsItsAnswer:
         assert context[ContextKeys.CALL_RESULT]["target"] == "reasoning.analytical"
 
 
-class TestAStrategyMapCannotWriteAnOrchestratorKey:
-    """D-044 (1), review iter1 concern 3: the output map of a user strategy is merged by the
-    pop, and the orchestrator's handler-only keys are never a merge target (the loader refuses
-    them for a declared `returns`)."""
-
-
 class TestNoTargetIsResolvedByAStringImport:
     def test_the_selection_module_names_no_string_import(self) -> None:
         tree = ast.parse(Path(selection_module.__file__).read_text(encoding="utf-8"))

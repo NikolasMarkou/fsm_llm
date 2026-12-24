@@ -88,10 +88,6 @@ def _frame_ids(api_instance: API, conversation_id: str) -> list[str]:
         ]
 
 
-class TestPopPushRace:
-    """SC-1: a forced pop/push interleaving must not strand the ended frame."""
-
-
 class TestPopKeepsTheFrameWhenTheEndIsRefused:
     """A3 (engine audit 2.1, D-050 and D-053 of plan 8a03483a): ``FSMManager.end_conversation``
     refuses with ``ConversationBusyError`` while a turn holds the child's lock, and tears nothing
@@ -286,48 +282,6 @@ class TestAnInterruptedEndIsJudgedByTheInstance:
         assert not any(_marks_of(api, child_id).values())
 
 
-class _AfterReleaseLock:
-    """The ``_stack_lock`` of an ``API``, calling *hook* right after every release: a test forces
-    another push or pop into the exact gap between two holds of one operation."""
-
-    def __init__(self, inner, hook):
-        self._inner, self._hook = inner, hook
-
-    def __enter__(self):
-        self._inner.acquire()
-        return self
-
-    def __exit__(self, *exc):
-        self._inner.release()
-        self._hook()
-
-    def acquire(self, *args, **kwargs):
-        return self._inner.acquire(*args, **kwargs)
-
-    def release(self):
-        self._inner.release()
-
-
-class TestPushAndPopRecordTheDepthOfTheirOwnHold:
-    """A3 (engine audit 2.6): the depth an event carries is read in the SAME hold that changes the
-    stack. A second push or pop landing between two holds made the first one log the other's."""
-
-    @staticmethod
-    def _depths(api, monkeypatch, name, at):
-        """Record ``(child id, depth)`` of every ``name`` event."""
-        events = []
-        monkeypatch.setattr(
-            f"fsm_llm.engine.api.stack.{name}",
-            lambda *args, **kwargs: events.append((args[2], args[at])),
-        )
-        return events
-
-
-class TestPushFsmAcceptsAPath:
-    """A6 (engine audit 4.3): ``push_fsm`` hands its definition to ``process_fsm_definition``,
-    which takes a path; the annotation must say so, as ``API.__init__`` and the builders do."""
-
-
 class TestSingleThreadedStackNonRegression:
     """Ordinary, uncontended push/pop behaviour must be completely unchanged."""
 
@@ -508,8 +462,6 @@ class TestPushRegisterAppendRace:
 # T2 — cleanup_stale_conversations must not evict actively-driven conversations
 # ==========================================================================================
 
-MAX_IDLE = 0.05
-
 
 class _FakeClock:
     """Stand-in for the `time` module inside `fsm_llm.engine.api` only.
@@ -543,20 +495,6 @@ def clock(monkeypatch):
     return fake
 
 
-class TestStaleCleanupRespectsNonConverseActivity:
-    """SC-3: a conversation driven ONLY through push_fsm/get_data/update_context is active.
-
-    `_last_accessed` used to be written exclusively by start_conversation/converse/
-    converse_stream, so a caller using the documented stacking + polling APIs was force-ended
-    by the documented periodic-maintenance API, after which `converse` raised
-    `ValueError: Unknown conversation ID` forever.
-    """
-
-
-class TestStaleCleanupStillEvicts:
-    """SC-4: the inverse. Without these, a fix of `return []` would pass every test above."""
-
-
 class TestStaleCleanupBookkeeping:
     """Edge cases the refresh must not break."""
 
@@ -582,55 +520,6 @@ class TestStaleCleanupBookkeeping:
 
         with api._stack_lock:
             assert api._last_accessed[conv_id] == clock.now
-
-
-def _child_fsm() -> dict:
-    """A one-state sub-FSM whose only state id does not exist in the root."""
-    return {
-        "name": "ChildBot",
-        "description": "sub-FSM for the stacked-save seam",
-        "version": "4.1",
-        "initial_state": "child_only",
-        "persona": "x",
-        "states": {
-            "child_only": {
-                "id": "child_only",
-                "description": "child state",
-                "conversation": {
-                    "purpose": "child work",
-                    "response_instructions": "Reply briefly.",
-                },
-                "transitions": [
-                    {
-                        "target_state": "child_done",
-                        "description": "sentinel, never true",
-                        "priority": 10,
-                        "conditions": [
-                            {
-                                "description": "sentinel",
-                                "requires_context_keys": ["__never__"],
-                                "logic": {"==": [{"var": "__never__"}, 1]},
-                            }
-                        ],
-                    },
-                    {
-                        "target_state": "child_only",
-                        "description": "stay",
-                        "priority": 100,
-                    },
-                ],
-            },
-            "child_done": {
-                "id": "child_done",
-                "description": "end",
-                "conversation": {
-                    "purpose": "end",
-                    "response_instructions": "Bye.",
-                },
-                "transitions": [],
-            },
-        },
-    }
 
 
 class TestStep7StackFrameNarrowing:

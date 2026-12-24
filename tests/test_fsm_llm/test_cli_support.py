@@ -48,21 +48,6 @@ def _run(func: Any, *argv: str) -> int:
     return cli_support.run_cli(_parser(func), list(argv), prog="t", errors=(_Boom,))
 
 
-def _max_seconds_types(mod: Any) -> list[Any]:
-    """The ``type`` of every ``--max-seconds`` option of *mod*'s parser."""
-    subs = [
-        a
-        for a in mod._build_parser()._actions
-        if isinstance(a, argparse._SubParsersAction)
-    ]
-    return [
-        action.type
-        for sub in subs[0].choices.values()
-        for action in sub._actions
-        if "--max-seconds" in action.option_strings
-    ]
-
-
 class TestRunCli:
     def test_hostile_error_text_stays_one_short_line(
         self, capsys: pytest.CaptureFixture[str]

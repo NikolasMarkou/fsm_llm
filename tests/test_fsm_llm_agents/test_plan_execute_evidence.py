@@ -14,8 +14,6 @@ REAL tool execution via ``ContextKeys.TOOL_STATUS == "success"`` (written by
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.outcome import completion_is_real
-from fsm_llm.core.definitions import FieldExtractionResponse, ResponseGenerationResponse
-from fsm_llm.llm import LLMInterface
 from tests.agent_reads import trace_of
 
 
@@ -35,42 +33,3 @@ class TestPlanExecuteEvidenceGuard:
         assert completion_is_real(
             {ContextKeys.DRAFT_OUTPUT: "answer"}, _trace(), [ContextKeys.DRAFT_OUTPUT]
         )
-
-
-class _StepToolLLM(LLMInterface):
-    """Plan of ``n`` steps; on each execute_step turn the model selects the
-    working ``add`` tool with this step's own input (``a`` = step number, read
-    from the ``current_step_description`` its typed field prompt shows)."""
-
-    def __init__(self, n_steps: int) -> None:
-        self.model = "mock-model"
-        self.n_steps = n_steps
-
-    def extract_field(self, request):
-        desc = str((request.context or {}).get("current_step_description", ""))
-        k = int(desc.split("/")[0].removeprefix("Step ")) if desc else 0
-        values = {
-            ContextKeys.PLAN_STEPS: [f"Add step {i + 1}" for i in range(self.n_steps)],
-            "step_result": f"sum {k}" if k else None,
-            ContextKeys.TOOL_NAME: "add" if k else None,
-            ContextKeys.TOOL_INPUT: {"a": k, "b": 10} if k else None,
-        }
-        value = values.get(request.field_name)
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=1.0 if value is not None else 0.0,
-            reasoning="mock",
-            is_valid=value is not None,
-        )
-
-    def generate_response(self, request):
-        return ResponseGenerationResponse(message="done", reasoning="mock")
-
-
-class TestPlanExecuteRecordsTheRealToolOutcome:
-    """Each step's tool runs
-    with the tool selection extracted for THAT step, and ``check_result``
-    records that call's outcome. At 37b38f0 the executor ran on execute_step
-    entry (before the step's selection was extracted, so step 1 never called a
-    tool and step k ran step k-1's input) and every entry recorded failure."""

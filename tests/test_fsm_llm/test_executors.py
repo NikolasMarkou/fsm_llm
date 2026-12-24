@@ -16,7 +16,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
@@ -25,7 +24,6 @@ from fsm_llm.aio import run_sync
 from fsm_llm.engine import kinds
 from fsm_llm.engine.kinds import registry as ex
 from fsm_llm.testing import ScriptedLLM
-from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import _plain_state
 from tests.test_fsm_llm.test_llm_state import _tool_fsm
 
@@ -45,26 +43,6 @@ _KINDS_FILES = tuple(
         for p in (_SRC / "engine" / "kinds").rglob("*.py")
     )
 )
-# Every module of the API package (step 81 split the old api.py), found on disk.
-_API_FILES = tuple(
-    sorted(
-        p.relative_to(_SRC).as_posix() for p in (_SRC / "engine" / "api").glob("*.py")
-    )
-)
-_ENGINE_FILES = (
-    *_TURN_FILES,
-    # the kind executors package, except the completion executor, which IS the completion
-    # kind's code (the conversation machinery was under this ban while it sat in engine/turn/)
-    *(name for name in _KINDS_FILES if name != "engine/kinds/llm.py"),
-    *_API_FILES,
-    "engine/fsm/helpers.py",
-    "engine/fsm/manager.py",
-    "engine/fsm/snapshots.py",
-    "engine/fsm/starts.py",
-    "engine/fsm/turns.py",
-    "core/verify/flow.py",
-    "synthesis/dryrun.py",
-)
 _BANNED_ATTRIBUTES = {"llm", "synthesize"}
 _BANNED_NAMES = {"LLMStateConfig", "SynthesizeConfig"}
 
@@ -81,9 +59,6 @@ def _kind_config_mentions(source: str) -> list[str]:
         elif isinstance(node, ast.alias) and node.name in _BANNED_NAMES:
             found.append(f"import {node.name}")
     return found
-
-
-_COMPLETION = {"tools": [{"type": "function", "function": {"name": "f"}}]}
 
 
 class TestNoKindBranchInTheEngine:
@@ -135,7 +110,6 @@ _CONVERSATION_PASS_1 = frozenset(
         "_handler_only_keys",
     }
 )
-_CONVERSATION_DIR = "engine/kinds/conversation/"
 _EXTRACTION_CONFIG = {
     "field_extractions",
     "classification_extractions",
@@ -265,33 +239,6 @@ class TestCompletionExecutorNeedsACompletionConfig:
                 assert [
                     n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)
                 ] == []
-
-
-def _completion_into_a_field_extracting_conversation_state() -> dict[str, Any]:
-    fsm = _tool_fsm()
-    fsm["states"]["done"] = raw_state(
-        {
-            **fsm["states"]["done"],
-            "purpose": "say it",
-            "response_instructions": "Tell the user the answer.",
-            "field_extractions": [
-                {
-                    "field_name": "city",
-                    "field_type": "str",
-                    "extraction_instructions": "The city the user lives in",
-                }
-            ],
-        }
-    )
-    return fsm
-
-
-class TestPostTransitionExtractionBelongsToTheTargetKind:
-    """Review gate 1, concern 14: ``after_transition`` is the TARGET state's
-    executor's. A completion state that transitions into a conversation state
-    hands the same user message to that state's extraction; dispatching by the
-    SOURCE state's executor (the completion one, a no-op here) would leave
-    ``city`` unset while 500 other tests still pass."""
 
 
 def test_a_record_kind_refuses_a_state_with_no_config_in_its_own_words() -> None:

@@ -122,22 +122,6 @@ class TestALedgerStopIsDecidedByIdentity:
 
 
 @pytest.mark.usefixtures("no_model")
-class TestTheReasoningRunnersReadTheLedgerByIdentity:
-    """17.1 for the reasoning solve and its executable."""
-
-
-class TestTheOfferOfAnEndedFrameIsNoStep:
-    """17.2: `step_hook` used as a caller's `before_step` charges the step a run takes, never the
-    offer of an ended pushed frame nobody pops (D-015). One rule for every use of the hook."""
-
-
-class TestTheMetaBuilderRefusesAContext:
-    """17.3: `MetaBuilderAgent` is not a `Agent` and a run of it is not under a context in this
-    release, so `context=` is refused by name at construction, not swallowed into the `API`s it
-    builds later (partial adoption: a set token refused `start()`, the ledger was never charged)."""
-
-
-@pytest.mark.usefixtures("no_model")
 class TestCreateAgentReadsTheInterfaceOfTheContext:
     """17.5b: `create_agent(instructions=..., context=ctx)` builds the default config it needs for
     the instructions from the interface of the context, as `Agent` did; with no `LLM_MODEL` it

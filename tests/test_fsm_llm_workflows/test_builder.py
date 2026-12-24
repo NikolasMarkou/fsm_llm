@@ -2,22 +2,15 @@
 
 from __future__ import annotations
 
-from enum import Enum
 from typing import Any
 
 import pytest
 
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import ResponseGenerationResponse
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.workflows.builder import END, FAILED, Workflow
 from fsm_llm.workflows.exceptions import WorkflowDefinitionError
-from tests import pattern_runs as runs
-
-
-class _Order(str, Enum):
-    ASC = "asc"
 
 
 def _total(order_id: str) -> dict[str, Any]:
@@ -68,38 +61,7 @@ def test_a_step_that_returns_no_declared_key_fails() -> None:
     assert (result.status, result.reason) == (Status.FAILED, Reason.RETURN_KEYS_MISSING)
 
 
-class _Desk(runs.ScriptedModel):
-    """One model for two agents: it answers by the instructions of the one that asks."""
-
-    def __init__(self, routes: list[str]) -> None:
-        super().__init__()
-        self.routes, self.asked = list(routes), []
-
-    def generate_response(self, request: Any) -> ResponseGenerationResponse:
-        member = "billing" if "You do billing" in request.system_prompt else "triage"
-        self.asked.append(member)
-        message = "refunded" if member == "billing" else self.routes.pop(0)
-        return ResponseGenerationResponse(message=message, reasoning="m")
-
-
 # -- the review round of plan f5f132be (step 6.1) -----------------------------------------
-
-
-def _ext_tools() -> Any:
-    from fsm_llm.tools import ToolRegistry
-
-    tools = ToolRegistry()
-    tools.register_function(
-        lambda q: {"r": q * 2},
-        name="ext_tool",
-        description="an external tool",
-        parameter_schema={
-            "type": "object",
-            "properties": {"q": {}},
-            "required": ["q"],
-        },
-    )
-    return tools
 
 
 def test_a_failed_wave_reports_the_reason_of_its_parallel_state() -> None:
@@ -115,24 +77,6 @@ def test_a_failed_wave_reports_the_reason_of_its_parallel_state() -> None:
     result = flow.run()
 
     assert (result.status, result.reason) == (Status.FAILED, Reason.BRANCH_FAILED)
-
-
-def _wave_step_named(name: str) -> Workflow:
-    return (
-        Workflow("d")
-        .step("x", lambda: {"z": 1}, gives=["z"])
-        .step("a", lambda: {"a1": 1}, gives=["a1"], after=["x"])
-        .step("b", lambda: {"b1": 1}, gives=["b1"], after=["x"])
-        .step(name, lambda: {"mine": 1}, gives=["mine"], after=["a", "b"])
-    )
-
-
-def _merge_state_named(name: str) -> Workflow:
-    return (
-        Workflow("e")
-        .parallel("p", [("a", lambda: {"x": 1}, [], ["x"])])
-        .assign(name, {"q": 1})
-    )
 
 
 def test_a_parallel_part_has_a_time_limit_of_its_own() -> None:
@@ -190,23 +134,6 @@ def test_a_wave_keeps_the_timeout_of_a_function_step() -> None:
         .step("b", lambda: {"y": 1}, gives=["y"], after=["s0"])
     )  # fmt: skip
     assert flow.run().status is Status.FAILED
-
-
-def _fails_on_pass_two() -> Workflow:
-    calls = {"a": 0}
-
-    def a() -> dict[str, Any]:
-        calls["a"] += 1
-        if calls["a"] == 2:
-            raise RuntimeError("a fails on its second pass")
-        return {"x": calls["a"]}
-
-    return (
-        Workflow("loop")
-        .step("a", a, gives=["x"])
-        # b gives nothing it declared, goes back to a, which fails the second time
-        .step("b", lambda x: {}, takes=["x"], gives=["y"], on_error="a")
-    )
 
 
 def test_a_failed_greeting_of_a_frame_is_a_result_not_a_raise() -> None:

@@ -97,15 +97,6 @@ def _run(agent: Agent) -> Any:
         return agent.run(runs._TASK)
 
 
-def _tasks(model: ScriptedModel) -> list[str]:
-    """The ``task`` of the context of every ``tool_name`` extraction the model was asked."""
-    return [
-        req["context"]["task"]
-        for call, req in model.log
-        if req.get("field_name") == "tool_name"
-    ]
-
-
 class TestTheBody:
     @staticmethod
     def _step(verifier: Any, **context: Any) -> dict[str, Any]:
@@ -434,9 +425,6 @@ class _Store:
 
     def search(self, query: str, k: int = 3) -> list[Any]:
         return [("the user likes tea", 1.0, {})]
-
-
-_RECALLED = "[Relevant things you remember]\n- the user likes tea\n\n"
 
 
 def _memory_and_verify(verifier: Any, store: _Store, **kw: Any) -> Agent:

@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import copy
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -50,10 +50,6 @@ def _run_once(fsm: dict[str, Any], reply: Any, **context: Any) -> tuple[API, str
     _to_call_model(api, conv_id)
     api.advance(conv_id)
     return api, conv_id
-
-
-class TestAnLlmStateRuns:
-    """Bare ``API`` over ``ScriptedLLM``: no handler but the consumer's tool runner."""
 
 
 class TestTheOldFieldName:
@@ -105,30 +101,3 @@ class TestTheUniformRecord:
     def test_an_empty_text_is_kept_and_is_not_none(self):
         api, conv_id = _run_once(_tool_fsm(), final_reply(""))
         assert api.get_data(conv_id)[_RESULT]["value"]["text"] == ""
-
-
-class TestIdentity:
-    _PLAIN: ClassVar[dict[str, Any]] = {
-        "name": "Plain",
-        "description": "plain",
-        "initial_state": "a",
-        "states": {
-            "a": {
-                "id": "a",
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                    "response_instructions": "hi",
-                },
-                "transitions": [{"target_state": "b", "description": "go"}],
-            },
-            "b": {
-                "id": "b",
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                    "response_instructions": "bye",
-                },
-            },
-        },
-    }

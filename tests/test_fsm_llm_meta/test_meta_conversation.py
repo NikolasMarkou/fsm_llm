@@ -91,15 +91,6 @@ _FSM_SPEC: dict[str, Any] = {
     ],
 }
 
-_WORKFLOW_SPEC: dict[str, Any] = {
-    "name": "Notes pipeline",
-    "description": "Analyses a text, criticises the analysis, then proposes ideas",
-    "steps": [
-        {"id": "think", "run": "reasoning.analytical", "reads": "input"},
-        {"id": "critique", "run": "reasoning.critical", "reads": "think"},
-        {"id": "ideas", "run": "reasoning.creative", "reads": "critique"},
-    ],
-}
 
 _AGENT_SPEC: dict[str, Any] = {
     "name": "Researcher",
@@ -501,22 +492,6 @@ class TestCollectReplyEndsWithTheBuildPrompt:
         assert done.startswith("Build complete!")
         assert done.endswith("The artifact JSON has been generated.")
         assert _SENTENCE not in done
-
-
-_QUIZ_SPEC: dict[str, Any] = {
-    "name": "Quiz",
-    "description": "Asks one question and ends",
-    "states": [
-        {"state_id": "q1", "description": "Ask", "purpose": "Ask a question"},
-        {"state_id": "end", "description": "End", "purpose": "Say goodbye"},
-    ],
-    "transitions": [
-        {"from_state": "q1", "target_state": "end", "description": "Answered"}
-    ],
-}
-
-
-_GOOD_JSON = json.dumps(_QUIZ_SPEC)
 
 
 def _assemble(text: str) -> tuple[str, list[str]]:

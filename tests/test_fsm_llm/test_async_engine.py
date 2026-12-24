@@ -16,7 +16,6 @@ import gc
 import json
 import time
 from collections.abc import Callable
-from functools import partial
 from types import SimpleNamespace
 from typing import Any, NamedTuple
 from unittest.mock import patch
@@ -187,27 +186,10 @@ def _seen(bound, outcome) -> dict[str, Any]:
     }
 
 
-async def _parity(name: str, sync_work, async_work) -> int:
-    """Run the work sync on a plain double and async on a suspending one and compare; prove
-    every model call of the async run went through its ``a`` twin. Returns the suspensions."""
-    want, got = _bind(name, ScriptedLLM), _bind(name, _Suspending)
-    expected = _seen(want, sync_work(want))
-    assert _seen(got, await async_work(got)) == expected
-    assert got.llm.suspensions == len(got.llm.call_history) - got.calls0
-    return got.llm.suspensions
-
-
 def _outcome(call, show=lambda value: value):
     """``show(call())``, or the type of the error it raised (a message names the double)."""
     try:
         return show(call())
-    except Exception as exc:
-        return type(exc).__name__
-
-
-async def _aoutcome(awaitable, show=lambda value: value):
-    try:
-        return show(await awaitable)
     except Exception as exc:
         return type(exc).__name__
 
@@ -233,20 +215,6 @@ def _play(bound):
     out.append(
         _outcome(lambda: run_sync(pipeline.agenerate_initial_response(instance, cid)))
     )
-    return out
-
-
-async def _aplay(bound):
-    """The same work through ``aprocess``, ``aadvance`` and ``agenerate_initial_response``."""
-    pipeline, instance, cid = bound.pipeline, bound.instance, bound.cid
-    out = []
-    for message in bound.turns:
-        if message is None:
-            out.append(await _aoutcome(pipeline.aadvance(instance, cid), repr))
-            continue
-        instance.context.conversation.add_user_message(message)
-        out.append(await _aoutcome(pipeline.aprocess(instance, message, cid)))
-    out.append(await _aoutcome(pipeline.agenerate_initial_response(instance, cid)))
     return out
 
 
@@ -298,48 +266,6 @@ def _events(log: EventLog) -> list[tuple]:
         )
         for e in log.read(_CID)
     ]
-
-
-def _build_api(name: str, cls: type[ScriptedLLM], **api_kwargs):
-    scenario = _SCENARIOS[name]
-    llm = scenario.llm(cls)
-    api = API.from_definition(scenario.fsm(), llm_interface=llm, **api_kwargs)
-    return api, llm, scenario
-
-
-def _sync_work(api, scenario):
-    cid, greeting = api.start_conversation(scenario.context, _conversation_id=_CID)
-    out = [greeting]
-    for message in scenario.turns:
-        call = (
-            partial(api.advance, cid)
-            if message is None
-            else partial(api.converse, message, cid)
-        )
-        out.append(_outcome(call, repr))
-    return out
-
-
-async def _async_work(api, scenario):
-    cid, greeting = await api.astart_conversation(
-        scenario.context, _conversation_id=_CID
-    )
-    out = [greeting]
-    for message in scenario.turns:
-        call = api.aadvance(cid) if message is None else api.aconverse(message, cid)
-        out.append(await _aoutcome(call, repr))
-    return out
-
-
-def _api_seen(api, llm, out):
-    return {
-        "out": out,
-        "data": api.get_data(_CID),
-        "history": api.get_conversation_history(_CID),
-        "state": api.get_current_state(_CID),
-        "requests": _requests(llm),
-        "usage": llm.usage(),
-    }
 
 
 class TestApiEntries:

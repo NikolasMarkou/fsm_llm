@@ -34,25 +34,6 @@ CHAT = (
     "inductive",
 )
 PROBLEM = ["problem_statement", "problem_components", "constraints", "problem_type"]
-#: how many states back a state reads, per hybrid state in file order (D-048): the refinement loop
-#: re-enters the first one, which also reads the evaluation it was sent back with.
-#: keys a state reads BEYOND its window because its own instruction text names them (D-080 of plan
-#: 276ef57a, step 20.1: "the main claims", "the arguments", "relationships"), after the window keys.
-#: A scan of the eight files by instruction text finds no other (`test_no_instruction_names_an_unread_key`).
-EXTRA_READS = {
-    ("analytical", "integrate_findings"): ["relationships"],
-    ("critical", "consider_alternatives"): ["claims", "arguments"],
-    ("critical", "form_judgment"): ["claims", "arguments"],
-}
-HYBRID_WINDOWS = {
-    "identify_components": 0,
-    "apply_analytical": 1,
-    "apply_logical": 2,
-    "apply_creative": 2,
-    "critical_evaluation": 3,
-    "integrate_solution": 4,
-    "finalize_hybrid": 1,
-}
 
 
 def _keys(state: dict[str, Any]) -> list[str]:

@@ -175,12 +175,6 @@ class TestLoadFsmDefinition:
 # ==================================================================
 
 
-class TestRedactingJsonDefault:
-    """The one `default=` hook for every writer that emits context values out
-    of the process: disk, LLM prompt, dashboard websocket.
-    """
-
-
 class TestExtractJsonFencedNonDictAndDepth:
     def test_deep_array_does_not_raise(self):
         from fsm_llm.llm.json_extraction import extract_json_from_text

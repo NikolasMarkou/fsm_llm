@@ -597,30 +597,6 @@ CRYPTO_KEY_SAFE_KEYS: tuple[str, ...] = (
 # the fail-closed default cannot drift silently in either direction.
 # Populated from the measurement, not from intent -- see D-014.
 # --------------------------------------------------------------------------
-CRYPTO_KEY_KNOWN_OVER_STRIPPED: frozenset[str] = frozenset(
-    {
-        # ACCEPTED GAP G8 (`constants.py`, D-009); pass-3 concern 11, open
-        # across two plans and pinned here for the first time.
-        #
-        # `metric_key: "svc.checkout.latency.p99.eu-central-1"`. A dotted
-        # metrics path clears the 24-character floor with a mixed character
-        # class and enough entropy to read as generated -- it IS generated; it
-        # is not secret. The D-003 identifier-noun carve-out cannot rescue it
-        # because that carve-out only fires under a UUID/ULID-shaped value.
-        #
-        # This set was EMPTY until step 9, which meant the key arm shipped
-        # claiming zero disclosed over-strip cost. That was never true; it was
-        # unmeasured. The class is real and its siblings on the token arm
-        # (`trace_token`, `correlation_token`) are pinned in
-        # `TOKEN_KNOWN_OVER_STRIPPED` for the same reason.
-        #
-        # DISCLOSED, NOT FIXED, and the direction is the argument: this is
-        # OVER-strip, the axis with headroom (3.4% slice-total against a 15%
-        # bound), whereas widening the carve-out to non-UUID shapes would hand
-        # the FAIL-OPEN axis a class no value test can separate (plan A-2).
-        "metric_key",
-    }
-)
 
 
 # ==========================================================================
@@ -894,15 +870,6 @@ TOKEN_SAFE_KEYS: tuple[str, ...] = (
 #     named for in their most common real formats. That is the honest limit of
 #     the D-003 result, and it now costs two visible entries instead of none.
 # --------------------------------------------------------------------------
-TOKEN_KNOWN_OVER_STRIPPED: frozenset[str] = frozenset(
-    {
-        "bookmark_token",
-        "seek_token",
-        "max_output_tokens_str",
-        "trace_token",
-        "correlation_token",
-    }
-)
 
 
 # ==========================================================================
@@ -1814,43 +1781,5 @@ CARVE_OUT_KNOWN_FAIL_OPEN: frozenset[str] = frozenset(
         "scheme_oauth2/credential",
         "scheme_protocol/credential",
         "scheme_degenerate/credential",
-    }
-)
-
-CARVE_OUT_KNOWN_OVER_STRIPPED: frozenset[str] = frozenset(
-    {
-        # All four are the honest, deliberate cost of a rule that is doing its
-        # job, not defects. Each is the safe side of a shape whose credential
-        # side the same rule catches.
-        # A published certificate wears the same armour as a private key.
-        "pem/safe",
-        # A cache namespace that happens to begin `sk-`.
-        "vendor_prefix/safe",
-        # D-021 splits on the last colon and judges the tail; an ordinary
-        # high-entropy cursor tail looks exactly like an Asana PAT tail.
-        "id_secret_composite/safe",
-        # The token arm is fail-CLOSED for non-str, non-numeric values (S-2),
-        # so a list-valued `*_token` is stripped.
-        "non_str/safe",
-        # --- ADDED BY STEP 10: the unlisted-identifier-noun class, COUNTED --
-        # Nine ordinary eventing/workflow/storage identifiers holding a
-        # canonical UUID, none carrying a noun in the 17-word
-        # `_IDENTIFIER_NOUN_VOCABULARY`. All nine are destroyed. This is the
-        # measured cost of step 4's fail-CLOSED polarity, on the axis D-003
-        # correctly said it would land on -- see the block above them for the
-        # 89.7% (26/29) figure from the independent probe, and D-010 for where
-        # the over-strip rate lands once they are counted.
-        #
-        # These are NOT "defects to fix by adding nouns". Every noun added is
-        # one more member of a class named member-by-member (`LESSONS [I:5]`).
-        "unlisted_noun_message/safe",
-        "unlisted_noun_event/safe",
-        "unlisted_noun_transaction/safe",
-        "unlisted_noun_workflow/safe",
-        "unlisted_noun_snapshot/safe",
-        "unlisted_noun_document/safe",
-        "unlisted_noun_ledger/safe",
-        "unlisted_noun_conversation/safe",
-        "unlisted_noun_thread/safe",
     }
 )

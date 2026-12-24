@@ -881,12 +881,6 @@ def _reply_of(entry: str) -> str:
 
 
 _LONG_BODY = "\n".join(f"line {i:04d} " + "x" * 60 for i in range(200))
-_PAGED_IDS = [
-    "a/b12",
-    "d/" + "n" * 78,
-    "d/" + "n" * 188,
-    "area/" + "s" * 60 + "/" + "t" * 60 + "/" + "u" * 50,
-]
 
 
 class TestObservationWrapper:
@@ -934,12 +928,6 @@ class TestObservationWrapper:
 # --------------------------------------------------------------
 
 _REASON = "I need to read the next page of this concept to answer the question "
-_ECHO_CASES = {
-    "reason-80": lambda c, o: {"id": c, "offset": o, "reason": _REASON[:80]},
-    "reason-250": lambda c, o: {"id": c, "offset": o, "reason": "r" * 250},
-    "id-echoed": lambda c, o: {"offset": o, "id": c, "query": c, "concept": c},
-    "reason-x3": lambda c, o: {"id": c, "offset": o, "reason": _REASON * 3},
-}
 
 
 def _long_registry(cid: str) -> ToolRegistry:
@@ -1080,29 +1068,6 @@ def _stopped(*concepts: OKFConcept, code: str = "load-deadline") -> OKFBundle:
     return OKFBundle(concepts, issues=[issue])
 
 
-def _stopped_calls(
-    stem: str, n: int
-) -> tuple[OKFBundle, list[tuple[str, dict[str, Any]]]]:
-    concepts = [
-        _concept(
-            f"{stem}/n{i:03d}",
-            type="T" * 80,
-            title="Needle " + "w" * 150,
-            body=f"see [x](/{stem}/n{(i + 1) % 40:03d}.md)",
-        )
-        for i in range(40)
-    ]
-    calls: list[tuple[str, dict[str, Any]]] = [
-        ("okf_list", {"prefix": stem, "type": "T" * 80}),
-        ("okf_list", {"prefix": stem, "offset": 25}),
-        ("okf_search", {"query": "needle " + "w" * n, "limit": 10}),
-        ("okf_links", {"id": concepts[0].id}),
-        ("okf_read", {"id": concepts[0].id}),
-        ("okf_read", {"id": "z" * n}),
-    ]
-    return _stopped(*concepts), calls
-
-
 class TestIncompleteBundleSignal:
     def test_list_search_read_and_links_carry_the_note_right_after_the_label(self):
         registry = create_okf_tools(_stopped(_concept("d/a", title="Alpha", body="x")))
@@ -1227,7 +1192,3 @@ class TestOKFBackendStoreOutage:
         up["ok"] = False
         hits = backend.search(question)
         assert [h[2]["id"] for h in hits][:1] == ["docs/zephyr"]
-
-
-class TestOKFBoolOffset:
-    """F-AI-10 (OKF side): a bool offset is 0, as in the skill tools."""

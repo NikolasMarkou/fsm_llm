@@ -82,18 +82,6 @@ def _seen(api, cid) -> dict[str, Any]:
     }
 
 
-def _dirty(api, cid):
-    """Writes into every restorable place, as the commits of a handler would."""
-    context = api.fsm_manager.instances[cid].context
-
-    def write() -> None:
-        context.data["junk"] = 1
-        context.metadata["junk"] = 1
-        context.working_memory.set("scratch", "junk", 1)
-
-    return write
-
-
 def _attach_memory(api, cid) -> None:
     api.fsm_manager.instances[cid].context.working_memory = WorkingMemory()
 
@@ -138,24 +126,6 @@ async def _prepare(name, turn, log_dir=None, **api_kwargs):
 #: classification, the extraction after a transition and Pass 2 (plain); an AMBIGUOUS
 #: classifier tie; a completion state; message-free steps.
 _SWEPT = [("plain", 0), ("plain", 1), ("tie", 0), ("completion", 0), ("steps", 1)]
-
-
-class TestTheSweep:
-    @staticmethod
-    def _the_log_shows_a_rolled_back_turn(api, cid, before) -> None:
-        events = list(api.event_log.read(_CID))
-        kinds = [e["type"] for e in events]
-        assert [e["outcome"] for e in events if e["type"] == "turn/end"][-1] == (
-            "rolled_back"
-        )
-        assert kinds.count("llm/request") == (
-            kinds.count("llm/response") + kinds.count("provider/error")
-        )
-        assert kinds.count("provider/error") >= 1
-        folded = fold_root(events, api.event_log.get_json)
-        assert folded is not None
-        assert folded.current_state == before["state"]
-        assert folded.conversation_history == before["history"]
 
 
 class TestWhatElseACancelLeaves:
@@ -404,14 +374,6 @@ async def _step_until_parked(coro, llm: _Parking) -> None:
         else:  # a future the loop will resolve (an event log lane job)
             waited._asyncio_future_blocking = False
             await asyncio.wait({waited}, timeout=_BOUND)
-
-
-class TestAClosedTurn:
-    """``coro.close()`` on a suspended ``aconverse`` (what garbage collection does to the
-    coroutine of a task abandoned with its loop) throws ``GeneratorExit`` into the non-stream
-    turn. It yields nothing, so there is no partial reply to keep: the turn is rolled back
-    whole, as for a cancel. Before the fix the user message stayed with no reply and, from
-    the second model await on, so did the Pass 1 transition."""
 
 
 class TestAClosedTurnAtALogWrite:

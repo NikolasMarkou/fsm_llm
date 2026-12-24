@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Iterator
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -36,7 +35,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.llm import LiteLLMInterface, LLMInterface
+from fsm_llm.llm import LLMInterface
 from tests.test_fsm_llm.support import _fake_response, _greeter_fsm, _stream_chunk
 
 # Hard bound on every generator consumption loop: the FSM under test yields at
@@ -181,46 +180,6 @@ class TestMidStreamBackendError:
         assert {"system": "Hello world"} in history
         # The failed turn left nothing behind: exactly one user turn total.
         assert sum(1 for e in history if "user" in e) == 1
-
-
-class TestClientAbandonment:
-    """SC-6: the ``GeneratorExit`` contract (``engine/fsm/turns.py``, ``_open_locked_stream``) is unchanged.
-
-    This is the guard against over-broadening the D-015 fix: if
-    ``except BaseException`` had been written before ``except GeneratorExit``,
-    the partial would no longer be persisted and this class would fail.
-    """
-
-
-class TestSuccessfulStreamUnchanged:
-    """Non-regression: the happy path still records the full reply."""
-
-
-class _ThinkingStreamLLM(_ScriptedStreamLLM):
-    """Pass 1 stays mocked; Pass 2 runs the REAL `LiteLLMInterface` stream code.
-
-    ``self.chunks`` is reinterpreted as the sequence of ``delta.thinking`` values
-    for a stream whose every ``delta.content`` is ``""`` — the shape that used to
-    reach the user as a completely silent reply.
-    """
-
-    def generate_response_stream(self, request: ResponseGenerationRequest):
-        self.stream_calls += 1
-        raw = [
-            SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="", thinking=t))]
-            )
-            for t in self.chunks
-        ]
-        real = LiteLLMInterface(model="test-model")
-        with (
-            patch("fsm_llm.llm.providers.litellm.completion", return_value=iter(raw)),
-            patch(
-                "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-                return_value=[],
-            ),
-        ):
-            yield from real.generate_response_stream(request)
 
 
 class TestEmptyStreamIsNotPersisted:

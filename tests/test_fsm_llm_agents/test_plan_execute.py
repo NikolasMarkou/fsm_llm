@@ -20,7 +20,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_plan_execute_fsm
-from tests.pattern_seams import result_checker
 from tests.test_fsm_llm_agents.support import _make_registry
 
 # ---------------------------------------------------------------------------
@@ -119,10 +118,6 @@ class TestPlanExecuteFSM:
 # ---------------------------------------------------------------------------
 
 
-class TestPlanExecuteConstants:
-    """Tests for Plan-Execute specific constants."""
-
-
 # ---------------------------------------------------------------------------
 # LV4-01 / D-036: the plan is extracted, not skipped as "already set"
 # ---------------------------------------------------------------------------
@@ -215,11 +210,6 @@ class TestUnplannableTaskEndsAsAFailedResult:
 # ---------------------------------------------------------------------------
 
 
-class TestPlanHandlers:
-    def _checker(self, **kwargs):
-        return result_checker(Agent("plan_execute", **kwargs))
-
-
 # ---------------------------------------------------------------------------
 # F-AR-01 / F-AR-02 (plan 5ed71cf2, D-011): the default max_iterations
 # ---------------------------------------------------------------------------
@@ -273,12 +263,6 @@ def _work_registry(ran: list[int]) -> ToolRegistry:
     registry.register_function(work, parameter_schema=schema)
     registry.register_function(flaky, parameter_schema=schema)
     return registry
-
-
-class TestPlanExecuteNormalPlan:
-    """F-AR-01: at the DEFAULT ``max_iterations`` (10) a plan of 4 or more
-    steps ran into the limiter, which flagged the run as forced-stopped and
-    made every later tool skip. The existing loop tests use 20 and hid it."""
 
 
 class TestPlanExecuteReplanCap:

@@ -957,13 +957,6 @@ class TestTranscriptPairingIsExact:
         )
 
 
-class TestTranscriptIsDeepCopied:
-    """Review area 2, concern 7: removing the transcript deep copy left the
-    suite green (the old test mutated only a top-level ``content``, which
-    pydantic copies anyway). An interface that mutates a nested tool call
-    must not rewrite the context transcript."""
-
-
 class TestToolTurnNeedsAUserMessage:
     """Pass 8 warning 1: only a fully empty transcript was refused, so a tool
     exchange rebuilt after a restore (no task) was sent and its answer to

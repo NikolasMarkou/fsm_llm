@@ -20,110 +20,20 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
-    FieldExtractionResponse,
-    ResponseGenerationRequest,
-    ResponseGenerationResponse,
 )
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import run_outcome, trace_of
-from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm_agents.support import (
     _registry,
 )
 from tests.test_fsm_llm_agents.test_grounded_patterns import (
-    _passing_evaluation,
     _rewoo_registry,
-    _TurnAwareLLM,
 )
-
-# What core ships for a reply cut inside a JSON envelope (llm/parsing.py, D-024).
-_CUT_OFF_MESSAGE = (
-    "I'm sorry, my answer was cut off before it was finished. "
-    "Please try again or ask for a shorter answer."
-)
-
-
-def _cut_in_states(
-    out: ResponseGenerationResponse,
-    request: ResponseGenerationRequest,
-    cut_states: tuple[str, ...],
-) -> ResponseGenerationResponse:
-    """``out`` as a cut-off reply when the request is for one of ``cut_states``."""
-    if not any(f"<current_state>{s}<" in request.system_prompt for s in cut_states):
-        return out
-    return out.model_copy(update={"message": _CUT_OFF_MESSAGE, "truncated": True})
-
-
-class _CutReplyLLM(PromptGroundedLLM):
-    """Grounded fake whose reply in ``cut_states`` comes back cut off."""
-
-    def __init__(self, *args: Any, cut_states: tuple[str, ...] = (), **kw: Any):
-        super().__init__(*args, **kw)
-        self.cut_states = cut_states
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return _cut_in_states(
-            super().generate_response(request), request, self.cut_states
-        )
-
-
-class _CutTurnAwareLLM(_TurnAwareLLM):
-    """``_TurnAwareLLM`` whose reply in ``cut_states`` comes back cut off."""
-
-    def __init__(self, derived: dict, *, cut_states: tuple[str, ...], **kw: Any):
-        super().__init__(derived, **kw)
-        self.cut_states = cut_states
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return _cut_in_states(
-            super().generate_response(request), request, self.cut_states
-        )
-
-
-class _CutFirstToolNameLLM(PromptGroundedLLM):
-    """The first ``tool_name`` extraction comes back cut off; later ones are whole."""
-
-    cut_calls = 0
-
-    def extract_field(self, request: Any) -> FieldExtractionResponse:
-        if request.field_name == ContextKeys.TOOL_NAME and not self.cut_calls:
-            self.cut_calls += 1
-            self.requests.append(("extract_field", request))
-            return FieldExtractionResponse(
-                field_name=request.field_name,
-                value=None,
-                confidence=0.0,
-                is_valid=False,
-                truncated=True,
-            )
-        return super().extract_field(request)
 
 
 def _react(llm: PromptGroundedLLM, runs: list[str]) -> Any:
     return Agent("react", tools=_registry(runs), llm_interface=llm)
-
-
-class _CutPlanLLM(PromptGroundedLLM):
-    """The ``plan_blueprint`` extraction comes back cut off (no usable value)."""
-
-    def extract_field(self, request: Any) -> FieldExtractionResponse:
-        if request.field_name != ContextKeys.PLAN_BLUEPRINT:
-            return super().extract_field(request)
-        self.requests.append(("extract_field", request))
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=None,
-            confidence=0.0,
-            reasoning="cut",
-            is_valid=False,
-            validation_error="Extraction produced no usable value",
-            truncated=True,
-        )
 
 
 _REWOO_TASK = "What is the capital of France?"
@@ -144,31 +54,6 @@ class TestRewooCutPlan:
             StopReason.NO_RESULT,
         )
         assert result.answer == "I have planned the tool executions."
-
-
-class TestTheAnswerSourceDecidesTruncation:
-    """Step 12.33 (D-027): a cut reply that is not the answer is not a truncated
-    run. EvalOpt, MakerChecker, ADaPT and PromptChain read their answer from a
-    context key; only the unused closing reply was cut (review pass 3, WARNING 1)."""
-
-    def _evalopt(self, llm: PromptGroundedLLM):
-        return Agent(
-            "evaluator_optimizer",
-            max_iterations=10,
-            **with_evaluator(_passing_evaluation),
-            max_refinements=1,
-            llm_interface=llm,
-        )
-
-    def _maker_checker(self, llm: PromptGroundedLLM):
-        return Agent(
-            "maker_checker",
-            max_iterations=10,
-            maker_instructions="Write a haiku.",
-            checker_instructions="Review the haiku.",
-            max_revisions=1,
-            llm_interface=llm,
-        )
 
 
 class TestAnswerWasCutOffSeam:

@@ -84,7 +84,3 @@ class TestOTELThreadSafety:
             t.join()
 
         assert len(errors) == 0, f"Thread errors: {errors}"
-
-
-class TestOTELExporter:
-    """Tests for OTELExporter."""

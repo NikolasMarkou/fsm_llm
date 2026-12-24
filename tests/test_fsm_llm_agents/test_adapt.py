@@ -3,7 +3,6 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.adapt module."""
 
 from typing import Any
-from unittest.mock import MagicMock
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
@@ -19,10 +18,8 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
-from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_adapt_fsm
-from tests.test_fsm_llm_agents.support import _Out
 
 
 def _dummy_tool(params):
@@ -98,36 +95,6 @@ class TestADaPTJSONLeakFix:
 # D-002 sibling sweep: assess and decompose must not BLOCK when their gating
 # key never extracts (no PRE_TRANSITION limiter runs on a BLOCKED turn).
 # -------------------------------------------------------------------------
-
-
-class _SilentKeysLLM(LLMInterface):
-    """Mock LLM that never extracts ``silent`` keys; ``values`` overrides the
-    plain-string value every other field gets."""
-
-    def __init__(self, silent: set[str], values: dict[str, Any] | None = None):
-        self.model = "mock-model"
-        self.silent = silent
-        self.values = values or {}
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        silent = request.field_name in self.silent
-        value = None if silent else self.values.get(request.field_name, "some text")
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=0.0 if silent else 0.9,
-            reasoning="mock",
-            is_valid=not silent,
-        )
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(message="final answer", reasoning="mock")
-
-
-class TestADaPTLoopStatesNeverBlock:
-    """Plan plan-2026-09-24T045559-3e4eb3e5 step 2.1 (review concern 4)."""
 
 
 # -------------------------------------------------------------------------
@@ -219,10 +186,6 @@ def _adapt(llm: LLMInterface, max_depth: int = 1) -> Agent:
     )
 
 
-class TestADaPTBudgetErrorsPropagate:
-    """A subtask's budget/timeout error ends the whole run (D-014 holder)."""
-
-
 class TestADaPTDecomposedOutcome:
     def test_all_subtasks_failed_is_not_success(self):
         llm = _DecomposeScriptLLM(
@@ -292,94 +255,6 @@ class TestShortAnswer:
 # -------------------------------------------------------------------------
 
 
-def _marker_registry(calls: list[Any]) -> ToolRegistry:
-    def zzz_marker_tool(params):
-        calls.append(params)
-        return "marker result"
-
-    registry = ToolRegistry()
-    registry.register_function(
-        zzz_marker_tool, name="zzz_marker_tool", description="Marker tool"
-    )
-    return registry
-
-
-def _instruction_strings(node: Any) -> list[str]:
-    """Every string in the built FSM dict (instructions, purposes, fields)."""
-    if isinstance(node, str):
-        return [node]
-    if isinstance(node, dict):
-        return [s for v in node.values() for s in _instruction_strings(v)]
-    if isinstance(node, (list, tuple)):
-        return [s for v in node for s in _instruction_strings(v)]
-    return []
-
-
-def _make_mock_classifier(schema, **kwargs):
-    classifier_instance = MagicMock()
-    first_intent = schema.intents[0].name if schema.intents else "unknown"
-
-    def _classify(msg, context=None):
-        result = MagicMock()
-        result.intent = first_intent
-        result.confidence = 0.9
-        result.reasoning = "mock"
-        result.entities = {}
-        return result
-
-    classifier_instance.classify.side_effect = _classify
-    return classifier_instance
-
-
-class TestADaPTSubtaskExecution:
-    """The ``run_subtasks`` state applies the private primitive ``adapt_subtasks``: once when the
-    attempt failed and decomposed, never when it succeeded."""
-
-    @staticmethod
-    def _spy(monkeypatch) -> list[dict[str, Any]]:
-        import fsm_llm.agents.pattern_primitives as primitives
-
-        seen: list[dict[str, Any]] = []
-        real = primitives.adapt_subtasks
-
-        def spy(context, run_subtask, max_depth, holder):
-            seen.append({"context": dict(context), "max_depth": max_depth})
-            return real(context, run_subtask, max_depth, holder)
-
-        monkeypatch.setattr(primitives, "adapt_subtasks", spy)
-        return seen
-
-
-class TestADaPTStructuredOutputAndLifecycle:
-    """F-AP-02: ADaPT honours ``output_schema`` and registers lifecycle handlers."""
-
-    def _run(self, monkeypatch, **extra):
-        calls: list[str] = []
-        original = Agent._setup_run
-
-        def spy(self, api, agent_type, **kwargs):
-            calls.append(agent_type)
-            return original(self, api, agent_type, **kwargs)
-
-        monkeypatch.setattr(Agent, "_setup_run", spy)
-        llm = PromptGroundedLLM(
-            facts={
-                "attempt_result": ('{"answer": "x"}', "Plan the trip"),
-                "attempt_succeeded": (True, '{"answer": "x"}'),
-            }
-        )
-        agent = Agent(
-            "adapt",
-            max_iterations=10,
-            output_schema=_Out,
-            max_depth=1,
-            llm_interface=llm,
-            **extra,
-        )
-        result = agent.run("Plan the trip")
-        return result, agent.parsed(result), calls
-
-
 class _AdaptLLM(LLMInterface):
     """The attempt of the root task fails, it decomposes into a succeeding
     and a failing subtask, and the model answers ``operator`` AND."""
@@ -414,12 +289,6 @@ class _AdaptLLM(LLMInterface):
             message="Combined reply of the run, long enough.",
             reasoning="m",
         )
-
-
-class TestAdaptOperatorIsARunOutput:
-    """RED on the parent: a caller-seeded ``operator`` "OR" was kept, core
-    never asked the model, the failing subtask never ran and the run
-    reported ``(True, "evidence")`` (``probe_adapt.py``)."""
 
 
 class TestADaPTRequestDifferences:

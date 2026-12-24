@@ -7,8 +7,7 @@ and the three prompt builders: DataExtraction, ResponseGeneration, Transition.
 
 from __future__ import annotations
 
-import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import ValidationError
@@ -34,11 +33,8 @@ from fsm_llm.engine.api.conversation import API
 from tests.test_fsm_llm.support import (
     _a6_last_prompt,
     _declared_secret_fsm,
-    _fake_response,
-    _greeter_fsm,
     _mock_llm,
     _Prov,
-    _stream_chunk,
 )
 
 # ============================================================================
@@ -289,17 +285,9 @@ class TestHistoryManagement:
 # ============================================================================
 
 
-class TestPromptOutputFormat:
-    """Tests that prompt output has expected structural sections."""
-
-
 # ============================================================================
 # Additional edge-case and security tests
 # ============================================================================
-
-
-class TestSecurityFiltering:
-    """Tests for context security filtering."""
 
 
 class TestHumanizeKey:
@@ -318,26 +306,6 @@ class TestEscapeCdata:
         result = builder._escape_cdata("data]]>more")
         assert "]]>" not in result
         assert "]]&gt;" in result
-
-
-class TestFieldPromptHasNoSpecialUserMessage:
-    """No user message text is special to the per-field prompt: a user who
-    types ``Continue.`` gets the same prompt as any other message."""
-
-    def _build(self, user_message: str) -> str:
-        builder = FieldExtractionPromptBuilder()
-        instance = _make_instance(current_state="plan")
-        field_config = FieldExtractionConfig(
-            field_name="plan_steps",
-            field_type="any",
-            extraction_instructions="Extract the list of plan steps.",
-        )
-        return builder.build_field_extraction_prompt(
-            instance=instance,
-            field_config=field_config,
-            user_message=user_message,
-            dynamic_context={"task": "compute the sum of 2 and 3"},
-        )
 
 
 # ============================================================================
@@ -680,61 +648,7 @@ class TestResponsePromptWithoutUserMessage:
         assert "No user message was sent" not in prompt
 
 
-HIDDEN = "HIDDEN-VALUE-7431"
-
-
-SHOWN = "SHOWN-VALUE-2208"
-
-
 SECRET = "SECRET-TOKEN-9917"
-
-
-def _scoped_fsm(read_keys: list[str] | None, with_scope: bool = True) -> dict:
-    fsm = _greeter_fsm(False)
-    if with_scope:
-        fsm["states"]["chat"]["context_scope"] = {"read_keys": read_keys}
-    return fsm
-
-
-class _ScopeHarness:
-    """Capture the Pass-2 system prompt at the sync, stream and greeting sites."""
-
-    def __init__(self, fsm: dict, context: dict | None = None):
-        self.fsm = fsm
-        self.context = context if context is not None else {}
-        self.calls: list[dict] = []
-
-    def _fake(self, **kwargs):
-        self.calls.append(kwargs)
-        if kwargs.get("stream"):
-            return iter([_stream_chunk("ok")])
-        return _fake_response(json.dumps({"message": "ok", "reasoning": ""}))
-
-    def _patches(self):
-        return (
-            patch("fsm_llm.llm.providers.litellm.completion", side_effect=self._fake),
-            patch(
-                "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-                return_value=["response_format"],
-            ),
-        )
-
-    def prompt(self, site: str) -> str:
-        p1, p2 = self._patches()
-        with p1, p2:
-            api = API.from_definition(self.fsm, model="gpt-4o", api_key="test")
-            cid, _ = api.start_conversation(initial_context=dict(self.context))
-            greeting = self.calls[-1]["messages"][0]["content"]
-            if site == "greeting":
-                return greeting
-            self.calls.clear()
-            if site == "stream":
-                list(api.converse_stream("Hi there", cid))
-                matching = [c for c in self.calls if c.get("stream")]
-            else:
-                api.converse("Hi there", cid)
-                matching = [c for c in self.calls if not c.get("stream")]
-            return matching[-1]["messages"][0]["content"]
 
 
 _SITES = ["sync", "stream", "greeting"]
@@ -778,12 +692,6 @@ class TestExtractedDataSectionIsFiltered:
         # ... but it is not echoed into the response-generation prompt
         assert p.pass2_prompts
         assert all("S3CRET-hunter2" not in s for s in p.pass2_prompts)
-
-
-class TestStep03_1:
-    """A3 completion: an extraction's ``context_keys`` can only narrow what
-    the state's ``read_keys`` already exposes, and every classifier history
-    line is capped like the field-extraction history."""
 
 
 def _a6_fsm() -> FSMDefinition:
@@ -916,11 +824,3 @@ def _instance(exchanges: list[dict[str, str]]) -> FSMInstance:
 _FIELD = FieldExtractionConfig(
     field_name="x", field_type="str", extraction_instructions="get x"
 )
-
-
-class TestFieldPromptContextGuard:
-    """F-SU-04: an unserialisable context value drops the section, not the turn."""
-
-
-class TestOneHistoryRoleRule:
-    """F-SU-16: the three history renderers share one role rule."""

@@ -16,8 +16,6 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.results import RunResult
 from tests import pattern_runs as runs
 
-_REFLECTION = "[Reflection] Pause and assess"
-
 
 def _result(answer: str = "ok", ok: bool = True) -> RunResult:
     return RunResult(

@@ -18,13 +18,11 @@ lifted here by a seam in agent-side code, and no operator, form, core rule or sh
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-import fsm_llm
 from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.agents.pattern_graph import (
     GRAPH_STEP_MARGIN,
@@ -36,8 +34,6 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.support import _plain_doc
-
-_SHIPPED = Path(fsm_llm.__file__).parent
 
 
 def _react_doc(**agent: Any) -> dict[str, Any]:
@@ -375,14 +371,6 @@ class TestAnEmptyRegistry:
 
 
 # ---- D7: the derived options are not offered to a builder ----------------------------------------
-
-
-class _Registry:
-    def __init__(self, *executables: Any) -> None:
-        self._executables = executables
-
-    def list(self, kind: str | None = None) -> list[Any]:
-        return list(self._executables)
 
 
 def _executable(doc: dict[str, Any]) -> Any:

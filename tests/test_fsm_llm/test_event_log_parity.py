@@ -40,16 +40,6 @@ from tests.test_fsm_llm.event_log_support import tree_bytes, tree_files
 
 LEVELS = ("off", "values", "shape")
 GOLDEN = json.loads(cells.GOLDEN_PATH.read_text(encoding="utf-8"))
-#: the event types each cell's logged run must hold, besides the turn plumbing
-_MUST = {
-    "greeting": {"llm/request", "llm/response", "turn/start", "turn/end", "stack/push",
-                 "stack/pop", "context/record", "transition"},
-    "tool": {"tool/call", "tool/result", "context/record", "llm/request", "turn/end"},
-    "react": {"tool/call", "tool/result", "extraction", "llm/request"},
-    "approval": {"approval/request", "approval/outcome", "tool/call", "tool/result",
-                 "extraction"},
-    "call": {"executable/resolve", "stack/push", "stack/pop", "llm/request"},
-}  # fmt: skip
 #: the types the product writes; the one declared type nothing writes yet
 PRODUCED_FINAL = frozenset(
     {
@@ -117,10 +107,6 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str, str],
 
 def _scrubbed(received: list[dict[str, Any]]) -> list[Any]:
     return [cells.scrub(kwargs) for kwargs in received]
-
-
-def _every() -> list[Any]:
-    return [pytest.param(n, m, id=f"{n}-{m}") for n in cells.CELLS for m in cells.MODES]
 
 
 class TestLogOnEqualsLogOff:

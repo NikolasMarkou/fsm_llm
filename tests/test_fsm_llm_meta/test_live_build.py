@@ -131,7 +131,6 @@ GUARD_SECONDS = 100  # a build over this is UNVERIFIED (a shared server), retrie
 # quiet server and 517 s or more on a shared one, so the old 420 s read as `aborted/budget_spent` on a
 # workflow that was running fine. `LIVE_RUN_SECONDS` overrides it.
 RUN_SECONDS = int(os.environ.get("LIVE_RUN_SECONDS", "900"))
-EXEC_REPAIR_ROUNDS = 2
 
 _COMPLAINT = (
     "Hello, my order 4417 arrived two weeks late and the box was crushed. I paid for "

@@ -9,10 +9,6 @@ from fsm_llm.agents.constants import (
 )
 
 
-class TestContextKeys:
-    """Tests for ContextKeys constants."""
-
-
 class TestDefaults:
     """Tests for Defaults constants."""
 

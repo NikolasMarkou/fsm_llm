@@ -19,17 +19,13 @@ from unittest.mock import patch
 import pytest
 
 from fsm_llm import API
-from fsm_llm.core.definitions import FSMDefinition, FSMError
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions import RunBudgetExceededError as Spent
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import tree_bytes
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_fsm_lock_order import (
-    _FSM,
-    _RecLock,
-)
 
 _NEVER = [
     {
@@ -383,10 +379,6 @@ class TestSeconds:
         assert refused.value.budget == "seconds"
 
 
-_BAD_STEPS = [0, -1, True, 1.5, "3"]
-_BAD_SECONDS = [0, -1.0, True, float("nan"), "5"]
-
-
 class TestSurface:
     def test_the_constructor_limits_are_the_defaults_of_a_conversation(self) -> None:
         api = API(
@@ -495,24 +487,6 @@ class TestEventLog:
             second.converse("r2", cid)
             with pytest.raises(Spent):
                 second.converse("r3", cid)
-
-
-class TestLockSequence:
-    @staticmethod
-    def _manager(**budget: Any) -> tuple[FSMManager, str, list[tuple[str, str, int]]]:
-        llm = ScriptedLLM(
-            responses={"chat": "ok", "done": "bye"}, stream_chunks=["o", "k"]
-        )
-        manager = FSMManager(
-            fsm_loader=lambda fsm_id: FSMDefinition(**_FSM), llm_interface=llm
-        )
-        cid, _ = manager.start_conversation("fsm", **budget)
-        events: list[tuple[str, str, int]] = []
-        manager._lock = _RecLock("lock", manager._lock, events)  # type: ignore[assignment]
-        manager._conversation_locks[cid] = _RecLock(  # type: ignore[assignment]
-            "conv", manager._conversation_locks[cid], events
-        )
-        return manager, cid, events
 
 
 class TestRuns:

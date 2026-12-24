@@ -37,7 +37,7 @@ from fsm_llm.engine.executables import (
     ExecutableRegistry,
     GraphExecutable,
 )
-from fsm_llm.runtime import EventLog, LogWriteError, canonical_json
+from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing import ScriptedLLM
@@ -339,12 +339,6 @@ class TestTheRunPair:
         assert end is not None and (end["status"], end["reason"]) == ("failed", None)
 
 
-class TestAStopOfAHeldRunLeavesItOpen:
-    """Review R3 (D-039): a stop (the token, a spent budget, a provider failure) stops the LEG
-    and not the run: its log holds a consistent continuation (the engine rolled the turn back),
-    so the run is detached with its handle and a later leg continues it."""
-
-
 # ---- Executable.resume (plan 9ee64bbc step 7, D-026) ----------------------------------------
 
 
@@ -372,27 +366,6 @@ def _named(**kw: Any) -> ScriptedLLM:
 
 def _log_bytes(path: Path) -> bytes:
     return b"".join(p.read_bytes() for p in sorted((path / "logs").glob("*.jsonl")))
-
-
-def _rewrite(path: Path, handle: str, pick: Any, edit: Any) -> None:
-    """Rewrite the first event *pick* accepts in the log of *handle* (a forged log)."""
-    file = path / "logs" / f"{handle}.jsonl"
-    lines = file.read_bytes().splitlines(keepends=True)
-    for index, line in enumerate(lines):
-        event = json.loads(line)
-        if pick(event):
-            lines[index] = canonical_json(edit(event)) + b"\n"
-            file.write_bytes(b"".join(lines))
-            return
-    raise AssertionError("no such event in the log")
-
-
-def _drop_last(path: Path, handle: str) -> dict[str, Any]:
-    """Cut the last event of the log of *handle* (a run killed before it) and return it."""
-    file = path / "logs" / f"{handle}.jsonl"
-    lines = file.read_bytes().splitlines(keepends=True)
-    file.write_bytes(b"".join(lines[:-1]))
-    return json.loads(lines[-1])
 
 
 class TestResume:

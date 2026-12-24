@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Tests for fsm_llm.agents.tools module."""
 
-import collections.abc
 import functools
 import sys
 import threading
@@ -12,7 +11,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from pydantic import BaseModel
 
 from fsm_llm.agents.tools import normalize_tool_input, register_agent
 from fsm_llm.core.codes import Status
@@ -30,11 +28,6 @@ from fsm_llm.tools import (
 def _add(params):
     """Add two numbers."""
     return params["a"] + params["b"]
-
-
-def _greet():
-    """Greet the user."""
-    return "Hello!"
 
 
 def _failing_tool(params):
@@ -106,10 +99,6 @@ class TestToolDecorator:
             return True
 
         assert delete_file._tool_definition.requires_approval is True
-
-
-class TestToolDecoratorBare:
-    """Tests for bare @tool decorator with auto-schema inference."""
 
 
 class TestRegisterAgent:
@@ -530,30 +519,6 @@ class TestListToolInput:
     )
 
 
-_AB_SCHEMA = {"properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}}
-
-
-def _run_ab(fn, schema=None):
-    registry = ToolRegistry()
-    registry.register_function(fn, name="t", parameter_schema=schema or _AB_SCHEMA)
-    return registry.execute(ToolCall(tool_name="t", parameters={"a": 2, "b": 3}))
-
-
-class TestDictParamToolDetection:
-    """A single-``params``-dict
-    tool must be called with its dict also when the annotation is a ``dict[...]``
-    generic or a string (``from __future__ import annotations``, as in this
-    file). Keyword tools and a dict-typed parameter that the schema names keep
-    their existing calling convention."""
-
-
-class TestKwargsOnlyTool:
-    """A tool whose
-    only parameter is ``**kwargs`` (a zero-argument MCP tool's ``execute``, the
-    monitor's stub tools) is called with keyword arguments, not with the
-    parameters dict as one positional argument."""
-
-
 class TestToolArgumentBinding:
     """TOOL-01/02/03 (plan-2026-09-29T103145-06a5ec0a step 7): arguments are
     bound against the signature before the call, a tool runs at most once per
@@ -675,132 +640,12 @@ class TestToolArgumentBinding:
         assert seen == [{"input": "x"}]
 
 
-class _RuleModel(BaseModel):
-    x: int
-
-
-class _Point(typing.TypedDict):
-    x: int
-
-
 def _real(fn, **annotations):
     """Give ``fn`` real (not string) annotations: this module uses
     ``from __future__ import annotations``, and a string ``"dict"`` takes a
     different branch of the dispatch than the object ``dict``."""
     fn.__annotations__ = annotations
     return fn
-
-
-def _positional_bare(seen):
-    def f(payload: dict) -> str:
-        seen.append(payload)
-        return "ok"
-
-    return _real(f, payload=dict)
-
-
-def _positional_default(seen):
-    def f(payload: dict = None) -> str:
-        seen.append(payload)
-        return "ok"
-
-    return _real(f, payload=dict)
-
-
-def _positional_only(seen):
-    def f(payload: dict, /) -> str:
-        seen.append(payload)
-        return "ok"
-
-    return _real(f, payload=dict)
-
-
-def _positional_star(seen):
-    def f(*args: dict) -> str:
-        seen.append(args[0])
-        return "ok"
-
-    return _real(f, args=dict)
-
-
-def _signature_cases():
-    """(id, function) pairs: each signature in a different shape."""
-
-    def dict_bare(p: dict) -> str: ...
-
-    def dict_generic(p: dict[str, Any]) -> str: ...
-
-    def one_int_kwargs(a: int, **kw) -> str: ...
-
-    def kwonly_dict(*, payload: dict[str, Any]) -> str: ...
-
-    def kwonly_dict_bare(*, payload: dict) -> str: ...
-
-    def kwonly_dict_default(*, payload: dict = None) -> str: ...
-
-    _real(kwonly_dict_bare, payload=dict)
-    _real(kwonly_dict_default, payload=dict)
-
-    def dict_beside_int(n: int, p: dict[str, Any]) -> str: ...
-
-    def dict_beside_unannotated(p: dict[str, Any], q) -> str: ...
-
-    def kwonly_optional_dict(*, p: dict[str, Any] | None = None) -> str: ...
-
-    def kwonly_mapping(*, p: collections.abc.Mapping[str, Any]) -> str: ...
-
-    def kwonly_mutable_mapping(
-        *, p: collections.abc.MutableMapping[str, Any]
-    ) -> str: ...
-
-    def kwonly_typeddict(*, p: _Point) -> str: ...
-
-    def mapping_beside_int(n: int, p: typing.Mapping[str, int]) -> str: ...
-
-    _real(kwonly_mapping, p=collections.abc.Mapping[str, Any])
-    _real(kwonly_mutable_mapping, p=collections.abc.MutableMapping[str, Any])
-    _real(kwonly_typeddict, p=_Point)
-    _real(mapping_beside_int, n=int, p=typing.Mapping[str, int])
-
-    def lone_kwargs(**kwargs: Any) -> str: ...
-
-    def lone_args(*args) -> str: ...
-
-    def int_and_args(a: int, *args: int) -> str: ...
-
-    def optional_and_default(a: int | None = None, b: str = "x") -> str: ...
-
-    def list_int(items: list[int]) -> str: ...
-
-    def pydantic_model(m: _RuleModel) -> str: ...
-
-    return [
-        ("dict", dict_bare),
-        ("dict-generic", dict_generic),
-        ("kwonly-dict", kwonly_dict),
-        ("kwonly-dict-bare", kwonly_dict_bare),
-        ("kwonly-dict-default", kwonly_dict_default),
-        ("dict-beside-int", dict_beside_int),
-        ("dict-beside-unannotated", dict_beside_unannotated),
-        ("kwonly-optional-dict", kwonly_optional_dict),
-        ("kwonly-mapping", kwonly_mapping),
-        ("kwonly-mutable-mapping", kwonly_mutable_mapping),
-        ("kwonly-typeddict", kwonly_typeddict),
-        ("mapping-beside-int", mapping_beside_int),
-        ("int-and-kwargs", one_int_kwargs),
-        ("lone-kwargs", lone_kwargs),
-        ("lone-args", lone_args),
-        ("int-and-args", int_and_args),
-        ("optional-and-default", optional_and_default),
-        ("list-int", list_int),
-        ("pydantic-model", pydantic_model),
-    ]
-
-
-def _registered(fn):
-    registry = ToolRegistry()
-    registry.register_function(fn, name="t")
-    return registry.get("t")
 
 
 class TestOneSchemaRule:

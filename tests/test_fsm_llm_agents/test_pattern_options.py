@@ -64,14 +64,6 @@ def _verified(registry: ExecutableRegistry, doc_id: str, calls: list[str], **kw:
     )
 
 
-class TestAFileDefaultReachesTheHooks:
-    """The probe of the review (p4): a preset default and the same value passed by the caller agree."""
-
-
-class TestTheDefaultsEqualTheOldPythonConstants:
-    """A file default that equals the constant a factory used to fall back to changes nothing."""
-
-
 class TestOptionsAreCheckedAtConstruction:
     def _doc(self) -> dict[str, Any]:
         # a user file over the shipped preset
@@ -113,24 +105,3 @@ class TestOptionsAreCheckedAtConstruction:
                         memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
                         llm_interface=runs.ScriptedModel("lookup"),
                     )
-
-
-class TestTheAgentConfigOptionsKeepTheirPrecedence:
-    """``temperature`` and ``max_iterations`` of a preset live in the CONFIG (D-033): the resolved
-    options must not shadow the host's explicit config with the file default."""
-
-
-class TestInstructionsKeepThePresetDefaults:
-    """``system_prompt=`` (now ``instructions=``) rebuilt the settings through a helper that passed every field, so every
-    field looked host-set and a preset's ``temperature`` and ``max_iterations`` defaults never applied
-    (the p3 probe of the review: 0.3 and 5 became 0.5 and 10)."""
-
-    @staticmethod
-    def _agent(**kw: Any) -> Any:
-        return create_agent(
-            "code-review",
-            [lookup],
-            registry=_registry(),
-            llm_interface=runs.ScriptedModel("lookup"),
-            **kw,
-        )

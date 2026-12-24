@@ -25,10 +25,6 @@ def _codes(data: Any, policy: SynthesisPolicy | None = None) -> list[str]:
     return [f.code for f in check_policy(data, policy or SynthesisPolicy())]
 
 
-class TestCharacterizeNameOnlySecretCall:
-    """`is_forbidden_context_entry(name, "")` is the name-only call G5 uses."""
-
-
 class TestSynthesisPolicyLimits:
     def test_defaults(self):
         p = SynthesisPolicy()
@@ -126,23 +122,6 @@ def _put(d: dict[str, Any], where: str, name: str) -> None:
         ask["synthesize"] = block
     else:  # pragma: no cover
         raise AssertionError(where)
-
-
-WHERES = [
-    "field",
-    "field_context_keys",
-    "classification",
-    "classification_context_keys",
-    "required",
-    "requires",
-    "var",
-    "read_keys",
-    "write_keys",
-    "handler_only",
-    "synth_inputs",
-    "synth_return_keys",
-    "synth_result_key",
-]
 
 
 class TestCheckPolicyOneHostileCasePerCode:
@@ -691,29 +670,6 @@ class TestEveryModelOriginFieldIsClassified:
         ), result.errors
 
 
-_PRIORITY_CODES: list[tuple[Any, str | None]] = [
-    (0, "priority-reserved"),
-    (-5, "priority-reserved"),
-    (0.0, "priority-type"),
-    (-0.0, "priority-type"),
-    ("0", "priority-type"),
-    ("00", "priority-type"),
-    (False, "priority-type"),
-    (True, "priority-type"),
-    (1.0, "priority-type"),
-    ("5", "priority-type"),
-    (None, "priority-type"),
-    (1, None),
-    (2, None),
-    (1000, None),
-]  # a list: 0, 0.0, False (and 1, 1.0, True) are equal dict keys
-
-
-class TestPriorityMustBeARealInt:
-    """G1's lax load coerces 0.0, "0" and False to 0 (a priority G5
-    refuses); G5 reads the raw value, so it must not accept those shapes."""
-
-
 class TestNoModelAuthoredRegex:
     """A model-written pattern runs on user text in the child: ReDoS."""
 
@@ -746,18 +702,6 @@ class TestNestedSynthesizeNames:
         d = _good()
         d["states"]["ask"]["synthesize"] = ["x"]
         assert "bad-shape" in _codes(d, self.DEEP)
-
-
-class TestCompletionKeyNames:
-    """``messages_key`` and ``response_format_key`` are internal by design, so
-    only a reserved or secret-looking name is refused there."""
-
-    def _with(self, **fields: Any) -> dict[str, Any]:
-        d = _good()
-        ask = d["states"]["ask"]
-        del ask["conversation"]["field_extractions"]
-        ask["llm"] = {"response_format_key": "_fmt", **fields}
-        return d
 
 
 class TestACompileMayCallAnExecutableThePolicyLists:

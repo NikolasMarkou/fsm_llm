@@ -9,7 +9,6 @@ behaviour of the files under a real Windows file system (the lock and ``O_BINARY
 
 from __future__ import annotations
 
-import ast
 import copy
 import json
 from pathlib import Path
@@ -313,33 +312,6 @@ class TestBlobs:
                 log.get_json(log._blobs.put(deep))
 
 
-def _reads_every_file(source: str) -> list[int]:
-    """Line numbers of comprehensions that read file content over ``rglob("*")``."""
-
-    def calls(node: ast.AST, attrs: set[str]) -> list[ast.Call]:
-        return [
-            n
-            for n in ast.walk(node)
-            if isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Attribute)
-            and n.func.attr in attrs
-        ]
-
-    found: list[int] = []
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
-            continue
-        every = [
-            c
-            for gen in node.generators
-            for c in calls(gen.iter, {"rglob"})
-            if c.args and isinstance(c.args[0], ast.Constant) and c.args[0].value == "*"
-        ]
-        if every and calls(node.elt, {"read_bytes", "read_text"}):
-            found.append(node.lineno)
-    return found
-
-
 class TestTheTestsNeverReadALockFile:
     """Windows refuses a read of a byte-range-locked file, even in the process that holds the
     lock (CI run 44121497599: nine tests failed on it), so a test reads a log tree through
@@ -375,13 +347,6 @@ def _nest(depth: int) -> dict[str, Any]:
     for _ in range(depth):
         value = {"a": value}
     return value  # type: ignore[no-any-return]
-
-
-def _depth_and_leaf(value: Any) -> tuple[int, Any]:
-    depth = 0
-    while isinstance(value, dict):
-        depth, value = depth + 1, value["a"]
-    return depth, value
 
 
 class TestAHookThatDeepensToolArguments:

@@ -464,15 +464,3 @@ def _run(ask: dict[str, Any], mode: str, message: str | None) -> _TaggedProvider
         else:
             api.converse(message, cid)
     return provider
-
-
-class TestEmptyMessageSitesSendThePlaceholder:
-    """RED under M3 (field), M4 (bulk), M6 (streaming Pass 2): the request
-    carried ``None`` for ``converse("")`` and the provider got the neutral
-    instruction."""
-
-
-class TestNoMessageSitesSendTheNeutralTurn:
-    """The reverse mutation (``None`` sent as ``""``) at the same three
-    sites: a message-free step would tell the model the user sent an empty
-    message."""

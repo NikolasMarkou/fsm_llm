@@ -18,33 +18,6 @@ from fsm_llm.reasoning.strategy_files import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
-STRATEGIES_DIR = REPO / "src" / "fsm_llm" / "reasoning" / "strategies"
-
-#: The order of the former ``ALL_REASONING_FSMS`` and of the former ``STRATEGIES``, written out.
-_FSM_ORDER = [
-    "orchestrator",
-    "classifier",
-    "simple_calculator",
-    "analytical",
-    "deductive",
-    "inductive",
-    "creative",
-    "critical",
-    "abductive",
-    "analogical",
-    "hybrid",
-]
-_STRATEGY_ORDER = [
-    "simple_calculator",
-    "analytical",
-    "deductive",
-    "inductive",
-    "creative",
-    "critical",
-    "hybrid",
-    "abductive",
-    "analogical",
-]
 
 
 def test_the_module_under_test_is_this_checkout() -> None:
@@ -56,8 +29,3 @@ class TestTheAnchorMoved:
     def test_the_handler_only_keys_it_guards_are_in_the_file(self) -> None:
         keys = load_fsm("orchestrator")["handler_only_keys"]
         assert list(constants.ORCHESTRATOR_HANDLER_ONLY_KEYS) == keys
-
-
-class TestTheSolveRunTakesNoSeam:
-    """Plan f2de25c6 step 1.1: ``reasoning.solve`` runs through ``asolve``, so the three seams of
-    ``FsmInstance.arun`` are refused there, never silently ignored."""

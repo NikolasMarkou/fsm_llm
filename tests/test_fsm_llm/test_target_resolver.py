@@ -19,18 +19,13 @@ from typing import Any
 import pytest
 
 from fsm_llm import API, FSMManager
-from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FSMDefinition, MissingExecutorError
 from fsm_llm.core.definitions.executable import (
-    Capability,
-    Contract,
     InstantiationError,
 )
-from fsm_llm.core.results import RunResult
 from fsm_llm.core.state_kinds import CALL, KINDS
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
 from fsm_llm.engine.kinds.targets import (
     TARGET_MODE_FRAME,
     ResolvedTarget,
@@ -49,22 +44,6 @@ def _call_definition() -> dict[str, Any]:
 
 def _child() -> dict[str, Any]:
     return copy.deepcopy(_fsm())
-
-
-class _Pattern(CodeBackedExecutable):
-    """A code-backed ``pattern`` executable: it has no FSM body to push."""
-
-    def __init__(self, kind: str = "pattern") -> None:
-        super().__init__(
-            id="probe.pattern",
-            kind=kind,
-            impl="tests.probe.Pattern",
-            contract=Contract(inputs=["task"]),
-            capabilities=[Capability.CONVERSATIONAL],
-        )
-
-    async def execute(self, inputs, objects, context, identity) -> RunResult:
-        return RunResult(status=Status.OK, answer="done", identity=identity)
 
 
 class _Fixed:

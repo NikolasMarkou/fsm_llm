@@ -5,7 +5,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from fsm_llm.context.layout import BasePromptBuilder
-from fsm_llm.core.definitions import FSMDefinition, State
 from fsm_llm.core.expressions import (
     evaluate_logic,
     greater,
@@ -13,21 +12,6 @@ from fsm_llm.core.expressions import (
     less,
     less_or_equal,
 )
-
-
-def _frame_definition(name: str) -> FSMDefinition:
-    """A minimal one-state frame definition; these tests never read its states."""
-    only = State(
-        id="s",
-        description="d",
-        conversation={
-            "purpose": "p",
-        },
-    )
-    return FSMDefinition(
-        name=name, description="d", initial_state="s", states={"s": only}
-    )
-
 
 # ── VB1: evaluate_logic silently ignores extra keys ────
 

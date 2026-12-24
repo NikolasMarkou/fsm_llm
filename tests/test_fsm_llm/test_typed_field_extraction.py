@@ -9,10 +9,8 @@ log line of an extraction or classification carries a secret value.
 from __future__ import annotations
 
 import contextlib
-import json
 from collections.abc import Iterator
 from typing import ClassVar, get_args
-from unittest.mock import patch
 
 import pytest
 from loguru import logger
@@ -20,17 +18,14 @@ from loguru import logger
 from fsm_llm import API, FieldExtractionConfig, typed_field_extraction
 from fsm_llm.constants import EXTRACTION_ENVELOPE_KEYS
 from fsm_llm.core.definitions import (
-    CompletionResponse,
     FieldExtractionRequest,
     TypedFieldType,
 )
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.llm import LiteLLMInterface
-from fsm_llm.testing import MockLLM2Interface, PromptGroundedLLM
-from tests.test_fsm_llm.support import _color_fsm, _fake_response
+from fsm_llm.testing import MockLLM2Interface
 
 _NOTE = "Trip note: the client flies to Lyon on Friday."
-_HIDDEN = "UNLISTED-MARKER-4411"
 
 
 class TestShape:
@@ -120,49 +115,6 @@ def _trip_fsm(field: dict) -> dict:
             },
         },
     }
-
-
-class TestNarrowingThroughApi:
-    def _run(self, context_keys: list[str]) -> tuple[PromptGroundedLLM, dict]:
-        llm = PromptGroundedLLM(facts={"city": ("Lyon", "flies to Lyon")})
-        field = typed_field_extraction(
-            "city", "str", "Name the city.", context_keys=context_keys
-        )
-        api = API.from_definition(_trip_fsm(field), llm_interface=llm)
-        conv_id, _ = api.start_conversation({"trip_note": _NOTE, "unlisted": _HIDDEN})
-        api.advance(conv_id)  # intro -> collect
-        api.advance(conv_id)  # collect: per-field call
-        return llm, api.get_data(conv_id)
-
-
-class TestDictValueForStrFieldIsRejected:
-    """A dict-wrapped answer for a str field is not stored and does not gate."""
-
-    @staticmethod
-    def _completion(field_payload: str):
-        def fake(**kwargs):
-            fmt = kwargs.get("response_format")
-            if fmt is not None:
-                return _fake_response(field_payload)
-            return _fake_response(json.dumps({"message": "ok", "reasoning": ""}))
-
-        return fake
-
-    def _converse(self, field_payload: str):
-        with (
-            patch(
-                "fsm_llm.llm.providers.litellm.completion",
-                side_effect=self._completion(field_payload),
-            ),
-            patch(
-                "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-                return_value=["response_format"],
-            ),
-        ):
-            api = API.from_definition(_color_fsm(), model="gpt-4o", api_key="test")
-            cid, _ = api.start_conversation()
-            api.converse("My favorite color is blue.", cid)
-            return api.get_data(cid), api.get_current_state(cid)
 
 
 class TestStrictBoolCoercion:
@@ -314,18 +266,6 @@ def _field_line(log: str, name: str) -> str:
     """The result line of ``name`` (a retried field repeats it, byte equal)."""
     (line,) = {x for x in log.splitlines() if f"Field '{name}': value=" in x}
     return line
-
-
-class _Reasoner(MockLLM2Interface):
-    """Also classifies: always ``c``, with a secret quoted in the reasoning."""
-
-    def complete(self, request):
-        reply = {
-            "reasoning": "the user gave tok-LEAK-reasoning",
-            "intent": "c",
-            "confidence": 0.9,
-        }
-        return CompletionResponse(kind="final", text=json.dumps(reply))
 
 
 class TestSecretValuesStayOutOfTheLog:

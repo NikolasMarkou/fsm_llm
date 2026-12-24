@@ -594,12 +594,6 @@ class TestTheFoldNeverMovesOnAToolResult:
         )
 
 
-class TestTheKilledChild:
-    """Row 1.3 done-when: a process killed INSIDE a registry tool body leaves ``tool/call`` on
-    disk (fsynced before the body), no ``tool/result``; ``API.resume`` reports it ``unknown``
-    and never runs the tool again."""
-
-
 class TestTheLayerStaysClean:
     """``tools`` and ``policy`` reach the log only through ``core.tool_observer`` (D-005)."""
 

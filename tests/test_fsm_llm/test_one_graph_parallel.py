@@ -444,36 +444,3 @@ class TestEachBranchValueIsBoundedBeforeTheJoin:
         assert (
             len(json.dumps(hits, separators=(",", ":"))) <= MAX_PRIMITIVE_RETURN_CHARS
         )
-
-
-class TestApprovalIsJudgedOnTheToolThatRuns:
-    """Plan e2f26d0e completion fix 9.4b (review-iter-1-pass2 concern 2): a mount in ``targets=``
-    and ``tools=`` may hold two tools of one name. The flag of the mounted one used to clear the
-    flagged one that ``tools=`` really runs."""
-
-    @staticmethod
-    def _split(*, flagged_in: str) -> tuple[Any, ToolRegistry]:
-        """The mount of ``targets=`` and the ``tools=`` registry, one of them flagged."""
-        from fsm_llm.engine.executables import ExecutableRegistry
-
-        def search(query: str) -> str:
-            """Search."""
-            CALLS.append(f"search:{query}")
-            return "ok"
-
-        mounted, explicit = ToolRegistry(), ToolRegistry()
-        mounted.register_function(
-            search,
-            name="search",
-            description="search",
-            requires_approval=flagged_in == "mount",
-        )
-        explicit.register_function(
-            search,
-            name="search",
-            description="search",
-            requires_approval=flagged_in == "tools",
-        )
-        resolver = ExecutableRegistry()
-        resolver.mount_tools(mounted)
-        return resolver, explicit

@@ -71,12 +71,6 @@ def _has_httpx():
     return importlib.util.find_spec("httpx") is not None
 
 
-def _has_fastapi():
-    import importlib.util
-
-    return importlib.util.find_spec("fastapi") is not None
-
-
 class TestRemoteAgentTool:
     """Tests for RemoteAgentTool."""
 
@@ -94,7 +88,3 @@ class TestRemoteAgentTool:
             description="Unreachable agent",
         )
         assert not tool.health_check()
-
-
-class TestAgentServer:
-    """Tests for AgentServer."""

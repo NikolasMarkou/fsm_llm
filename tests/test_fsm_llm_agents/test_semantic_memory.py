@@ -102,20 +102,6 @@ def provider(monkeypatch) -> _EmbeddingProvider:
     return fake
 
 
-class TestLegacyFileWithoutModel:
-    """Plan 0068b055 step 0 (D-015): a file written before ``embedding_model``
-    was stored loads with the current default embedder; a stored name wins."""
-
-
-def _saved_store(path: str, model: str) -> None:
-    """A persisted store whose file records ``model`` (stub embedder, 3-wide)."""
-    store = SemanticMemoryStore(
-        embedding_model=model, persist_path=path, embed_fn=_fake_embed
-    )
-    store.add("My cat sleeps all day")
-    store.add("Paris is my favourite travel spot")
-
-
 class TestConstructorAdoptsRecordedModel:
     """Plan 0068b055 D-018 (pass-2 concern 3): ``embedding_model`` defaults to
     ``None``; a persisted store reopened through its constructor keeps the model
@@ -133,11 +119,6 @@ class TestConstructorAdoptsRecordedModel:
         with pytest.raises(ValueError, match=r"mem\.json"):
             SemanticMemoryStore(persist_path=str(target), embed_fn=_fake_embed)
         assert target.read_text(encoding="utf-8") == "[1, 2, 3]"
-
-
-class TestDefaultEmbedder:
-    """Plan 944e2692 step 8 (D-005): with no ``embed_fn`` the store embeds
-    through core's ``LiteLLMEmbedder`` (its meter counts every request)."""
 
 
 class TestSemanticStoreLoaders:

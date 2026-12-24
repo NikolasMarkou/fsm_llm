@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import re
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -31,7 +30,6 @@ from fsm_llm import FSMDefinition
 
 ROOT = Path(__file__).resolve().parents[2]
 README = ROOT / "README.md"
-SITE_URL = "https://nikolasmarkou.github.io/fsm_llm/"
 REPO_URL = "https://github.com/NikolasMarkou/fsm_llm"
 
 #: A fenced block, indented or not (the Installation steps nest theirs in a list).
@@ -116,26 +114,6 @@ def readme() -> str:
     return README.read_text(encoding="utf-8")
 
 
-def _unknown_strategies(text: str) -> set[str]:
-    """Backticked snake_case names after "reasoning strategies" that `ReasoningType` lacks.
-
-    The README may name none (it names none today); a name it gives must be a member value.
-    """
-    from fsm_llm.reasoning import ReasoningType
-
-    values = {member.value for member in ReasoningType}
-    named: set[str] = set()
-    for line in _outside_fences(text).splitlines():
-        if "reasoning strateg" in line:
-            tail = line.split("reasoning strateg", 1)[1]
-            named |= set(re.findall(r"`([a-z_]+)`", tail))
-    return named - values
-
-
-class TestTheReadmeNamesAreTrue:
-    """Every name the showcase README gives is checked against the code; no number is asserted."""
-
-
 class TestDefectsAreCaught:
     """Each rule fires on a copy of the real README that breaks it (and only on that)."""
 
@@ -174,10 +152,6 @@ class TestDefectsAreCaught:
         assert any("not in images/" in p for p in _readme_problems(mutated))
 
 
-def _links(text: str) -> list[str]:
-    return [m.group(1) for m in _INLINE_LINK.finditer(_outside_fences(text))]
-
-
 # ---------------------------------------------------------------------------
 # Install from PyPI (step 114 of plan d454fd62, roadmap row 0.1, D-020)
 # ---------------------------------------------------------------------------
@@ -186,84 +160,3 @@ def _links(text: str) -> list[str]:
 # project. A reader installs with `pip install llm-fsm`, never from a clone (a clone is for
 # contributors and is described in CONTRIBUTING.md only). The rules are pure functions of a text,
 # so a permanent mutant (an edited copy of the real README) proves each rule fires.
-
-#: Files a reader meets before they have the package: the README and every `docs/` guide and
-#: package README, except the dated roadmap (history, quotes the clone install on purpose).
-_INSTALL_DOC_SKIP = ("docs/2026_roadmap.md",)
-
-#: Emoji ranges: pictographs, symbols and dingbats, the few misc-technical and star emoji, and
-#: the variation selector and joiner. Arrows (U+2190..21FF) and box drawing are NOT emoji.
-_EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿⭐⭕⌚⌛⏩-⏳⏸-⏺️‍]")
-_CLONE_INSTALL = re.compile(
-    r"pip\s+install\s+(?:-\S+\s+)*-e\b|install\s+from\s+a\s+clone|from\s+a\s+clone\s*:",
-    re.IGNORECASE,
-)
-#: A relative link of the root files that render on GitHub and PyPI (`docs/` is relative inside
-#: the site, so it is judged elsewhere).
-_RELATIVE_ROOT_LINK = re.compile(r"\]\((?:docs/|\./|\.\./)")
-
-
-def _project_extras() -> dict[str, list[str]]:
-    """`extra -> [third-party distribution names]` from `[project.optional-dependencies]`."""
-    data = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
-    own = data["name"]
-    out: dict[str, list[str]] = {}
-    for extra, reqs in data["optional-dependencies"].items():
-        names = [re.split(r"[\[<>=!~ ;]", r, maxsplit=1)[0] for r in reqs]
-        out[extra] = [n for n in names if n != own]
-    return out
-
-
-def _install_problems(text: str, extras: dict[str, list[str]]) -> list[str]:
-    """What the README Installation must say. `[]` when it says all of it.
-
-    Contract: `text` is the README, `extras` maps each real extra to its third-party
-    distribution names (`dev` is named but its tools are not listed). Never raises.
-    """
-    problems: list[str] = []
-    blocks = [
-        body
-        for _info, body in ((m.group(1), m.group(2)) for m in _FENCE.finditer(text))
-    ]
-    code = "\n".join(blocks)
-    if "pip install llm-fsm" not in code:
-        problems.append("no `pip install llm-fsm` line in a code block")
-    if not re.search(r'pip install "llm-fsm\[[a-z0-9_,-]+\]"', code):
-        problems.append('no `pip install "llm-fsm[extra]"` line in a code block')
-    if "pip uninstall fsm-llm" not in text:
-        problems.append(
-            "no `pip uninstall fsm-llm` note for a reader of the other project"
-        )
-    if not re.search(r"fsm-llm`? on PyPI is a different", text):
-        problems.append("does not say `fsm-llm` on PyPI is a different project")
-    if "Python 3.11" not in text:
-        problems.append("does not state the Python floor 3.11")
-    for extra, deps in extras.items():
-        if f"`{extra}`" not in text:
-            problems.append(f"extra {extra!r} is not named in backticks")
-        if extra != "dev":
-            for dep in deps:
-                if dep not in text:
-                    problems.append(f"extra {extra!r} dependency {dep!r} is not named")
-    for line in text.splitlines():
-        if _CLONE_INSTALL.search(line) or re.search(r"git\s+clone\b", line):
-            problems.append(f"a clone-install instruction: {line.strip()[:80]!r}")
-    return problems
-
-
-def _emoji_in(text: str) -> list[str]:
-    return sorted(set(_EMOJI.findall(text)))
-
-
-def _install_doc_files() -> list[Path]:
-    docs = [
-        p
-        for p in sorted((ROOT / "docs").rglob("*.md"))
-        if p.relative_to(ROOT).as_posix() not in _INSTALL_DOC_SKIP
-    ]
-    pkg = sorted((ROOT / "src" / "fsm_llm").rglob("README.md"))
-    return [README, *docs, *pkg]
-
-
-class TestInstallDefectsAreCaught:
-    """Each install rule fires on an edited copy of the real README."""

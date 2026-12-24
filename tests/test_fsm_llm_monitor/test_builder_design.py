@@ -199,11 +199,6 @@ class TestStartFromTheLibrary:
         assert bogus.status_code == 422
 
 
-class TestStartWithAnArtifactType:
-    """``artifact_type`` is the profile of the session, a keyword of ``start``: its first
-    positional is the first user message."""
-
-
 # --------------------------------------------------------------------------- (b) send
 
 

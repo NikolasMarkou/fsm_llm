@@ -22,26 +22,9 @@ from starlette.requests import Request
 import fsm_llm_monitor.server.application as server_module
 from fsm_llm.agents.remote import AgentServer
 
-KEYS = ["s3cr3t", "a", "k" * 300, "\xe9", "s\xe9cret"]
-
 
 def _request(headers: list[tuple[bytes, bytes]]) -> Request:
     return Request(scope={"type": "http", "headers": headers})
-
-
-def _oracle_token(headers: list[tuple[bytes, bytes]]) -> str | None:
-    """The documented rule: Bearer wins, else X-API-Key (latin-1 header decode)."""
-    named = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in headers}
-    auth = named.get("authorization", "")
-    if auth.lower().startswith("bearer "):
-        return auth[len("bearer ") :].strip()
-    return named.get("x-api-key")
-
-
-def _accepts(token: str | None, key: str) -> bool:
-    return token is not None and token.encode("utf-8", "surrogateescape") == key.encode(
-        "utf-8", "surrogateescape"
-    )
 
 
 def _outcome(call) -> str:
@@ -53,32 +36,6 @@ def _outcome(call) -> str:
     except Exception as exc:  # pragma: no cover - the point of the test
         return f"error:{type(exc).__name__}"
     return "accept"
-
-
-def _header_sets(key: str) -> list[list[tuple[bytes, bytes]]]:
-    raws: list[bytes] = [
-        key.encode("utf-8"),  # utf-8 on the wire: equal only for an ASCII key
-        key[:-1].encode("utf-8"),  # shorter
-        (key + "x").encode("utf-8"),  # longer
-        b"",  # empty
-        key.upper().encode("utf-8"),
-        b" " + key.encode("utf-8") + b" ",  # padded
-        b"\x80\xff\xfe",  # undecodable as utf-8
-    ]
-    try:
-        raws.append(key.encode("latin-1"))  # equal after latin-1 decoding
-    except UnicodeEncodeError:
-        pass
-    sets: list[list[tuple[bytes, bytes]]] = [[]]  # no header at all
-    for raw in raws:
-        sets.append([(b"x-api-key", raw)])
-        sets.append([(b"authorization", b"Bearer " + raw)])
-        sets.append([(b"authorization", b"bearer " + raw)])
-        sets.append([(b"authorization", b"Basic " + raw)])
-        # a wrong bearer shadows a right x-api-key
-        sets.append([(b"authorization", b"Bearer nope"), (b"x-api-key", raw)])
-    sets.append([(b"authorization", b"Bearer ")])
-    return sets
 
 
 @pytest.fixture(autouse=True)

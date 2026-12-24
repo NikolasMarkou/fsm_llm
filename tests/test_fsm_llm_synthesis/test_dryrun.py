@@ -668,13 +668,6 @@ class TestAWiderPoolNeverFalselyRejects:
         assert [bad for seed in seeds for bad in _fuzz_false_rejects(seed)] == []
 
 
-class TestALiteralAFloatCannotStepBeyond:
-    """D-042: a finding is never a false reject. A float absorbs ``x + 1`` from
-    2**53 up and an ``int`` past float range cannot become a float at all."""
-
-    LITERALS: ClassVar[list[Any]] = [2**53, 10**17, 1.7e18, 1e300, 1.7e308, 10**400]
-
-
 class TestEdgeWitnesses:
     def test_the_witness_is_the_first_assignment_that_opens_the_edge(self):
         one = {"in": [_var("k"), ["billing", "sales"]]}

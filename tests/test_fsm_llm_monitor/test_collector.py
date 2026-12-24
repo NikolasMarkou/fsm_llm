@@ -24,18 +24,6 @@ class TestEventCollector:
         assert metrics.total_events == 2
 
 
-class TestLogSinkNoEventDouble:
-    """Verify that the loguru sink only records a LogRecord, not a MonitorEvent."""
-
-
-class TestMetricsTimestamp:
-    """Verify that get_metrics returns UTC-aware timestamps."""
-
-
-class TestLogSinkTimestamp:
-    """Verify that the loguru sink preserves timezone info."""
-
-
 class TestLogLevelFiltering:
     """Additional log level filter edge cases."""
 
@@ -74,7 +62,3 @@ class TestLogLevelFiltering:
             collector.record_log(LogRecord(level="INFO", message=f"msg-{i}"))
         logs = collector.get_logs(limit=3)
         assert len(logs) == 3
-
-
-class TestCollectorExtendedMetrics:
-    """Tests for agent metric counters."""

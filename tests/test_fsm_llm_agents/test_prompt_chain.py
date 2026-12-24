@@ -13,12 +13,7 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.core.definitions import (
     AgentError,
-    FieldExtractionRequest,
-    FieldExtractionResponse,
-    ResponseGenerationRequest,
-    ResponseGenerationResponse,
 )
-from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_prompt_chain_fsm
 
 
@@ -165,31 +160,6 @@ class TestPromptChainAnswer:
         agent = Agent("prompt_chain", chain=chain)
         answer = agent._extract_answer({}, ["", ""])
         assert "could not" in answer.lower()
-
-
-class _ShortChainLLM(LLMInterface):
-    """Every extraction is ``value``; every reply is a long prose sentence."""
-
-    def __init__(self, value: str) -> None:
-        self.model = "mock-model"
-        self.value = value
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=self.value,
-            confidence=1.0,
-            reasoning="mock",
-            is_valid=True,
-        )
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="A long closing sentence that is not the chain result.",
-            reasoning="mock",
-        )
 
 
 class TestShortAnswer:

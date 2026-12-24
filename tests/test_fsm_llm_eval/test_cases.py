@@ -291,18 +291,6 @@ class TestUnsentTurns:
         ]
 
 
-class TestStopHook:
-    """``run_case_trial(stop=...)`` (plan D-060, D-073): a caller-owned bound read
-    before every turn."""
-
-    @staticmethod
-    def _stuck(turns: int = 3) -> ConversationCase:
-        return _case(
-            turns=[f"turn {i}" for i in range(turns)],
-            expect={"final_state": "start"},
-        )
-
-
 class TestChecksHook:
     def test_custom_check_failures_are_recorded(self, tmp_path: Path):
         def short_greeting(trial: TrialResult) -> list[str]:

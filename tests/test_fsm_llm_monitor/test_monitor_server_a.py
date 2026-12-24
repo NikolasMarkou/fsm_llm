@@ -9,14 +9,11 @@ Doubles only: no model, no network, no real thread of an agent.
 
 from __future__ import annotations
 
-import json
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from fsm_llm.meta.builders.executables import compile_agent
 from fsm_llm_monitor.definitions import StubToolConfig
 from fsm_llm_monitor.instance_manager import agent as agent_mod
 from fsm_llm_monitor.instance_manager import lifecycle as lifecycle_mod
@@ -93,14 +90,3 @@ class TestTeardownErrors:
         mgr.close()
         assert set(calls) == {first.instance_id, second.instance_id}
         assert second.cancel.cancelled
-
-
-class TestAttachLibraryAloneServesItsExecutables:
-    def _saved(self, lib: Path) -> str:
-        doc = compile_agent("Helper", "plans a task", "plan_execute", "{request}", {})
-        target = lib / "executables"
-        target.mkdir(parents=True)
-        (target / "helper.json").write_text(
-            json.dumps({**doc, "id": "helper"}), encoding="utf-8"
-        )
-        return "helper"

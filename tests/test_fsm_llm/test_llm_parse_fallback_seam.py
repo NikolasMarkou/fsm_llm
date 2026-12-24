@@ -86,10 +86,6 @@ def field_request() -> FieldExtractionRequest:
     )
 
 
-class TestCapDriftGuard:
-    """The shared cap is what the response model declares (one definition)."""
-
-
 class TestResponseGenerationLadderNeverRaises:
     """SC-7: no ValidationError escapes ``_parse_response_generation_response``."""
 
@@ -254,127 +250,9 @@ class TestFieldExtractionLadderNeverRaises:
         assert result.value is None
         assert result.validation_error
 
-
-class TestTerminalRungNeverEmitsARawEnvelope:
-    """SC-14 (D-020): the user must never READ the serialized payload.
-
-    ``TestResponseGenerationLadderNeverRaises`` above asserts only that the
-    ladder RETURNS.  A raw-JSON dump satisfies that while being strictly worse
-    than the exception it replaced, which is exactly how the D-016 regression
-    shipped.  These tests assert the *user-visible string*.
-    """
-
     # Each case pairs a payload with the human text that MUST survive it.
     # ``None`` means "no human text is recoverable, so a generic apology is the
     # only acceptable answer".
-
-
-class TestEndToEndUserVisibleString:
-    """W5: at least one assertion driven through the REAL response path.
-
-    Every other test in this file calls a private ``_parse_*`` method directly.
-    That is precisely why the D-016 raw-JSON regression went unnoticed: 40 tests
-    asserted "did not raise" and none asserted what the end user reads.  These
-    drive ``API.converse`` / ``API.start_conversation`` end-to-end, with only
-    ``LiteLLMInterface._make_llm_call`` (the litellm network boundary) faked.
-    """
-
-    @staticmethod
-    def _fsm_dict() -> dict:
-        return {
-            "name": "parse_seam_e2e",
-            "description": "FSM for end-to-end parse-ladder assertions",
-            "initial_state": "start",
-            "persona": "Test bot",
-            "states": {
-                "start": {
-                    "id": "start",
-                    "description": "Start state",
-                    "conversation": {
-                        "purpose": "Begin conversation",
-                        "response_instructions": "Say something",
-                    },
-                    "transitions": [
-                        {
-                            "target_state": "end",
-                            "description": "Move to end",
-                            "conditions": [
-                                {"description": "Never fires", "logic": {"==": [1, 2]}}
-                            ],
-                        }
-                    ],
-                },
-                "end": {
-                    "id": "end",
-                    "description": "End state",
-                    "conversation": {
-                        "purpose": "Finish",
-                        "response_instructions": "Say goodbye",
-                    },
-                    "transitions": [],
-                },
-            },
-        }
-
-    def _api_returning(self, payload: str) -> tuple[API, str]:
-        llm = LiteLLMInterface(model="test", api_key="test")
-        # Fake ONLY the network boundary; the real parse ladder still runs.
-        llm._make_llm_call = lambda *a, **kw: _FakeResponse(payload)  # type: ignore[method-assign]
-        api = API(fsm_definition=self._fsm_dict(), llm_interface=llm)
-        conv_id, _ = api.start_conversation()
-        return api, conv_id
-
-    # ---------------------------------------------------------------
-    # C2: the field-extraction half of the ladder, end to end.
-    #
-    # Everything above drives ``_parse_response_generation_response``.
-    # ``_parse_field_extraction_response`` had NO end-to-end anchor at all: its
-    # failures land in the conversation CONTEXT rather than in the reply string,
-    # so a rung-level unit test cannot show what the next turn's prompt (or a
-    # transition condition reading that key) actually sees.
-    # ---------------------------------------------------------------
-
-    @staticmethod
-    def _extracting_fsm_dict() -> dict:
-        """Same shape as ``_fsm_dict`` plus an explicit ``field_extractions``
-        entry, which the pipeline turns into an ``extract_field`` call.
-
-        ``field_type`` must be declared ``str`` explicitly: auto-generating the
-        config from ``required_context_keys`` yields ``field_type='any'``, and
-        the D-016 envelope guard is scoped to ``str`` on purpose (for
-        ``dict``/``list``/``any`` a JSON payload is the legitimately expected
-        value). A test built on the auto-generated config silently misses the
-        rung entirely — this was caught by the guard-removal probe, not by
-        reading.
-        """
-        fsm = TestEndToEndUserVisibleString._fsm_dict()
-        fsm["name"] = "extract_seam_e2e"
-        fsm["states"]["start"]["conversation"]["extraction_instructions"] = (
-            "Extract the destination"
-        )
-        fsm["states"]["start"]["conversation"]["field_extractions"] = [
-            {
-                "field_name": "destination",
-                "field_type": "str",
-                "extraction_instructions": "The city the user wants to travel to",
-            }
-        ]
-        return fsm
-
-    def _api_extracting(self, field_payload: str) -> tuple[API, str]:
-        """As ``_api_returning``, but only the FIELD-EXTRACTION call gets the
-        payload under test; every other call gets a clean envelope, so an
-        assertion failure can only be about the field-extraction rung."""
-        clean = json.dumps({"message": "Noted.", "reasoning": "ok"})
-        llm = LiteLLMInterface(model="test", api_key="test")
-        llm._make_llm_call = (  # type: ignore[method-assign]
-            lambda messages, call_type, *a, **kw: _FakeResponse(
-                field_payload if call_type == "field_extraction" else clean
-            )
-        )
-        api = API(fsm_definition=self._extracting_fsm_dict(), llm_interface=llm)
-        conv_id, _ = api.start_conversation()
-        return api, conv_id
 
 
 class TestNormalResponsesUnchanged:
@@ -397,98 +275,19 @@ class TestNormalResponsesUnchanged:
         assert result.value == "Paris"
 
 
-# Deliberate reuse: the end-to-end FSM dict + `_make_llm_call` fake below are the
-# ones `TestEndToEndUserVisibleString` already owns. Copying a second 40-line FSM
-# dict into this file would be a second source of truth for the same fixture.
-_e2e = TestEndToEndUserVisibleString()
-
-# A schema-MISMATCHED envelope: carries neither `message` nor `reasoning`, which
-# is the only way the terminal raw-text rung is reached with the envelope still
-# intact (`extract_json_from_text` recovers those two keys even from malformed
-# JSON). See findings/a-class-decisions.md § A5.
-_MISMATCHED = '{"note": "Your booking is confirmed.", "status": "ok"}'
-
-_LEAK_SHAPES = {
-    "prose-prefixed": f"Here you go: {_MISMATCHED}",
-    "prose-suffixed": f"{_MISMATCHED} Let me know if anything else is needed!",
-    "markdown-fenced": f"```json\n{_MISMATCHED}\n```",
-}
-
 # Prose a real assistant emits that CONTAINS a valid, non-empty JSON object.
 # This list is the whole point of D-022. Every entry is a reply that a user is
 # entitled to read verbatim, and every entry was DESTROYED (replaced by
 # `_GENERIC_FALLBACK_MESSAGE`) by the D-016 `is_envelope` widening, which fired
 # on "any parseable non-empty JSON object appears anywhere in the text".
 #
-# Note the first entry against `_MISMATCHED` above: they are the same string
-# shape. That is the structural reason no text-shape discriminator can work
-# here, and the reason the widening was reverted rather than narrowed.
-_PROSE_CONTAINING_VALID_JSON = [
-    'The server returned {"error": "not_found"} which means the record does not exist.',
-    "Sure! To create a user, POST to /api/users with a body like "
-    '{"name": "Alice", "role": "admin"}.',
-    'In Python you would write d = {"key": "value"} and then access d["key"].',
-    'Here is the JSON you asked me to write: ```json\n{"order_id": 123}\n```',
-]
-
-# The four adversarial negatives from findings/a-class-decisions.md § A5. Kept,
-# but they are NOT sufficient on their own: not one of them contains a valid
-# non-empty JSON object (`{1, 2, 3}` is a set literal, `config = {}` is empty,
-# `{a: 1}` has an unquoted key, the fourth has no braces), so they were green
-# throughout the D-016 regression. `_PROSE_CONTAINING_VALID_JSON` above is the
-# list that actually probes the boundary. Do not delete either list.
-_LEGITIMATE_PROSE = [
-    "The variance is minimal: {1, 2, 3} are all valid outcomes here.",
-    "You can define it like this: config = {} and then populate it later.",
-    "If x = {a: 1}, then increment a by one to get the next state.",
-    "Your booking is confirmed for tomorrow at 3pm. See you then!",
-]
 
 
-class TestLegitimateProseIsNeverEatenByTheEnvelopeGuard:
-    """D-022: the terminal rung must not destroy replies that contain JSON.
-
-    The guard here is `_looks_like_json`, which requires the text to BOTH start
-    and end with a brace. Any widening of it that keys on "is there JSON in
-    here" over-fires on ordinary assistant prose, and an over-firing guard is
-    strictly worse than the leak it closes: it silently replaces correct replies
-    with a generic apology, where the leak merely shows something obviously
-    wrong.
-
-    These tests are the regression pin. If a future change makes them fail,
-    that change is destroying real user-visible answers -- read D-022 before
-    touching them.
-    """
-
-
-class TestFieldExtractionRungAcceptsProseContainingJson:
-    """The twin rung, same trade-off, worse blast radius.
-
-    ``_parse_field_extraction_response``'s ``str`` branch returns the raw text.
-    D-016 nulled it whenever the text contained JSON; that is reverted, because
-    a ``None`` field value never lands in context, so a state naming the key in
-    ``required_context_keys`` never satisfies and the conversation silently
-    loops re-asking. A free-text ``complaint`` / ``error_message`` field -- the
-    canonical victim.
-    """
-
-    @staticmethod
-    def _extract(llm, payload: str):
-        llm._make_llm_call = lambda *a, **kw: _FakeResponse(payload)  # type: ignore[method-assign]
-        return llm.extract_field(
-            FieldExtractionRequest(
-                system_prompt="extract the field",
-                user_message="some user text",
-                field_name="complaint",
-                field_type="str",
-            )
-        )
-
-    # The markdown-fenced entry is excluded on purpose. This rung strips code
-    # fences up front (`_parse_field_extraction_response`, the two `re.sub`
-    # calls), so a fenced value never survives byte-for-byte here -- and that is
-    # PRE-EXISTING behavior, older than D-016 and unrelated to it. Asserting
-    # byte-equality on it would pin the fence stripper, not the envelope guard.
+# The markdown-fenced entry is excluded on purpose. This rung strips code
+# fences up front (`_parse_field_extraction_response`, the two `re.sub`
+# calls), so a fenced value never survives byte-for-byte here -- and that is
+# PRE-EXISTING behavior, older than D-016 and unrelated to it. Asserting
+# byte-equality on it would pin the fence stripper, not the envelope guard.
 
 
 # ``reasoning`` text in which the model drafts an answer, reconsiders, and then
@@ -582,97 +381,10 @@ class TestCutOffFieldEnvelopeIsUnwrapped:
         assert result.is_valid is False
 
 
-class TestEnvelopeSalvageIsLosslessAndVisible:
-    """D-056 (plan 06a5ec0a, fix 20.2): the D-050 salvage never loses a
-    complete reply and never passes a cut-off value off as whole.
-
-    At the parent commit a complete envelope whose string value held an escape
-    JSON does not define (``\\d`` in a regex, ``C:\\Users``) returned ``None``
-    (the key never lands, D-022's class); a cut between the halves of a
-    surrogate pair returned a lone surrogate that no UTF-8 writer can encode;
-    and a cut-off value came back at the same confidence 0.5 as a whole one.
-    """
-
-    @staticmethod
-    def _parse(llm, content: str, field_type: str = "str"):
-        return TestCutOffFieldEnvelopeIsUnwrapped._parse(llm, content, field_type)
-
-
-# The corpora below were captured from the ORIGINAL regex implementations, so
-# they pin behavior equality across the rewrite, EXCEPT the six `_STRIP_CORPUS`
-# rows annotated `D-030` and the one annotated `D-048`: those pin the D-030 semantics (only a fence at the
-# START of the reply is stripped; a fence inside prose is kept). The `[1, 2]`
-# fenced-list row is deliberately absent: step 11 changes that contract (dict-only) on purpose.
-_STRIP_CORPUS: list[tuple[str, str]] = [
-    ('```json\n{"a": 1}\n```', '{"a": 1}'),
-    ('```\n{"a": 1}\n```', '{"a": 1}'),
-    ('```json{"a": 1}```', '{"a": 1}'),
-    ('  ```json  \n\n {"a": 1}  \n```  \n', '{"a": 1}'),
-    # D-048 trade-off: was '{"a": 1}' (a stray closing fence without a leading
-    # fence is now kept; extract_json_from_text still recovers the object)
-    ('{"a": 1}\n```', '{"a": 1}\n```'),
-    ('```json\n{"a": 1}', '{"a": 1}'),
-    ('<think>reason {"x":2}</think>{"a": 1}', '{"a": 1}'),
-    ('<think>a</think>b<think>c</think>{"a": 1}', 'b{"a": 1}'),
-    ('<think>a<think>b</think>c</think>{"a": 1}', 'c</think>{"a": 1}'),
-    ('<think>unterminated {"a": 1}', '<think>unterminated {"a": 1}'),
-    ('{"a": 1}<think>unterminated', '{"a": 1}<think>unterminated'),
-    ('<think>a</think>\n```json\n{"a": 1}\n```', '{"a": 1}'),
-    # D-030: was '{"a": 1}'
-    ('```\n```json\n{"a": 1}\n```\n```', '```json\n{"a": 1}\n```'),
-    # D-030: was 'text\n{"a": 1}\nmore'
-    ('text\n```json\n{"a": 1}\n```\nmore', 'text\n```json\n{"a": 1}\n```\nmore'),
-    ('```json\r\n{"a": 1}\r\n```\r\n', '{"a": 1}'),
-    ("````\nx\n````", "`\nx\n`"),
-    ("```jsonx\ny```", "x\ny"),
-    # D-030: was '{}'
-    ("```json\n\n\n```json\n{}\n```", "```json\n{}"),
-    ("<think></think>```json```", ""),
-    ("", ""),
-    ("```", ""),
-    ("\n```\n", ""),
-    # D-030: was 'a\nb'
-    ("a\n```\n\n```\nb", "a\n```\n\n```\nb"),
-    # D-030: was '{"z":1}'
-    ('```json\n```\n```json\n{"z":1}\n```', '```\n```json\n{"z":1}'),
-    ('<think>a</think></think>{"a": 1}', '</think>{"a": 1}'),
-    ('<THINK>a</THINK>{"a":1}', '<THINK>a</THINK>{"a":1}'),
-    ("```json ```", ""),
-    # D-030: was 'x```json\n{"a":1}\ny'
-    ('x```json\n{"a":1}\n```y', 'x```json\n{"a":1}\n```y'),
-    ('  \n```json\n{"a":1}\n```\n\n\n', '{"a":1}'),
-    ('``` \xa0 \n{"a":1}\u2003```', '{"a":1}'),
-]
-
-
-_EXTRACT_CORPUS: list[tuple[str, dict[str, Any] | None]] = [
-    ('```json\n{"a": 1}\n```', {"a": 1}),
-    ('Here:\n```json\n{"a": 1}\n```\nThanks', {"a": 1}),
-    ('```{"a": 1}```', {"a": 1}),
-    ('```json{"a":1}```', {"a": 1}),
-    ('```jsonx{"a":1}```', {"a": 1}),
-    ('```json\n{"a": 1}', {"a": 1}),
-    ('```\nnot json\n``` then {"b": 2}', {"b": 2}),
-    ('```json\n{"a": 1}\n``` and ```json\n{"b": 2}\n```', {"a": 1}),
-    ('```json\n{bad}\n``` {"c": 3}', {"c": 3}),
-    ('````\n{"a":1}\n````', {"a": 1}),
-    ('```\n```{"a":1}', {"a": 1}),
-    ('no fence {"a": 1} here', {"a": 1}),
-    ('```json   \n  \n {"a": 1} \n  \n```', {"a": 1}),
-    ('``` {"k": "v"} ```', {"k": "v"}),
-]
-
-
 _LINEAR_N = 50_000
 
 
 _LINEAR_BUDGET_S = 1.0
-
-
-def _elapsed(fn, arg: str) -> float:
-    with cpu_timer() as timer:
-        fn(arg)
-    return timer.elapsed
 
 
 class TestLinearFenceAndThink:
@@ -741,35 +453,6 @@ class TestDictOnlyJsonContract:
                 ):
                     result = llm.extract_bulk_data(request)
                 assert result.extracted_data == {}
-
-
-_ANIMAL_SCHEMA = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "Answer",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "animal": {"type": "string"},
-                "fun_fact": {"type": "string"},
-            },
-            "required": ["animal", "fun_fact"],
-        },
-    },
-}
-
-
-_MESSAGE_SCHEMA = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "Answer",
-        "schema": {
-            "type": "object",
-            "properties": {"message": {"type": "string"}, "mood": {"type": "string"}},
-            "required": ["message"],
-        },
-    },
-}
 
 
 _APOLOGY = "I'm sorry, I couldn't generate a proper response. Please try again."
@@ -885,9 +568,6 @@ class _ReplyProv:
         return reply
 
 
-_ANIMAL_JSON = {"animal": "otters", "fun_fact": "Otters hold hands when they sleep."}
-
-
 _EMPTY = json.dumps({"message": "", "reasoning": ""})
 
 
@@ -932,12 +612,6 @@ class TestEmptyReplyIsRetriedOnce:
         assert greeting == _APOLOGY
 
 
-_STRUCTURED_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {"name": "reply", "schema": {"type": "object"}},
-}
-
-
 def _generate(content: str, response_format=None):
     req = ResponseGenerationRequest(
         system_prompt="s",
@@ -955,9 +629,6 @@ def _generate(content: str, response_format=None):
         mock_comp.return_value = _fake_response(content)
         out = LiteLLMInterface(model="gpt-4o", api_key="k").generate_response(req)
     return out.message
-
-
-_PROSE_WITH_FENCE = "Use:\n```python\nprint(1)\n```\nok"
 
 
 def _generate_counted(content: str):
@@ -1005,46 +676,6 @@ class TestClosingFenceNeedsALeadingFence:
 
         text = "Two blocks:\n```py\na\n```\nand\n```py\nb\n```"
         assert strip_think_and_fences(text).count("```") == 4
-
-
-class _D1Message:
-    def __init__(self, content: Any) -> None:
-        self.content = content
-
-
-class _D1Choice:
-    def __init__(self, content: Any) -> None:
-        self.message = _D1Message(content)
-
-
-class _D1Response:
-    """Minimal litellm completion envelope (``choices[0].message.content``)."""
-
-    def __init__(self, content: Any) -> None:
-        self.choices = [_D1Choice(content)]
-
-
-# Credential-shaped values per D5 name (numeric where real systems store one).
-_D5_CREDENTIALS: dict[str, Any] = {
-    "passwd": "Tr0ub4dor&3xq",
-    "pwd": "Tr0ub4dor&3xq",
-    "pass": "Tr0ub4dor&3xq",
-    "passcode": 482913,
-    "passphrase": "correct horse battery staple",
-    "pin": 4821,
-    "otp": "492817",
-    "mfa_code": "731904",
-    "cvv": "123",
-    "ssn": "123-45-6789",
-    "credit_card": "4111 1111 1111 1111",
-    "card_number": "4111111111111111",
-    "cookie": "sessionid=9f8e7d6c5b4a39281706f5e4d3c2b1a0",
-    "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXZhbHVl",
-    "bearer": "9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2a",
-    "authorization": "Bearer 9dR2pQ7xL4mZ8vN3bK6tY1wJ5hG0sF2a",
-    "auth_header": "Basic dXNlcjpodW50ZXIy",
-    "recovery_codes": ["8f3k-2m9q", "7x1p-4n6r"],
-}
 
 
 class TestStep08D1D5:
@@ -1165,12 +796,6 @@ def _d8_classifier(*names: str) -> Classifier:
         fallback_intent=names[-1],
     )
     return Classifier(schema, model="gpt-4o")
-
-
-def _d9_sanitize(text: str) -> str:
-    from fsm_llm.context.layout import BasePromptBuilder
-
-    return BasePromptBuilder()._sanitize_text_for_prompt(text)
 
 
 class TestStep15D6D12B8:
@@ -1298,46 +923,3 @@ class TestEnvelopeSalvageIsEscapeAware:
         with cpu_timer() as timer:
             assert extract_json_from_text(text) is None
         assert timer.elapsed < _LINEAR_BUDGET_S * timing_factor
-
-
-class TestBulkExtractionTakesNoEnvelopeSalvage:
-    """B4: bulk extraction keys are free, so keys read out of an unparseable reply
-    by the chat envelope salvage are not an extraction. The call raises."""
-
-    @staticmethod
-    def _extract(content: str):
-        llm = LiteLLMInterface(model=OLLAMA_MODEL)
-        request = BulkExtractionRequest(system_prompt="extract", user_message="hi")
-        with patch(
-            "fsm_llm.llm.providers.litellm.completion",
-            return_value=_fake_response(content),
-        ):
-            return llm.extract_bulk_data(request)
-
-
-def _stream_out(parts: list[str]) -> list[str]:
-    llm = LiteLLMInterface(model="gpt-4o", api_key="k")
-    request = ResponseGenerationRequest(system_prompt="s", user_message="u")
-    with patch(
-        "fsm_llm.llm.providers.litellm.completion",
-        return_value=iter(_stream_chunks(parts)),
-    ):
-        return list(llm.generate_response_stream(request))
-
-
-class TestStreamStripsLeadingThinkBlocks:
-    """B2: a streamed reply strips the inline ``<think>`` blocks in front of it, as the
-    non-stream reply does; the tags may be split across chunks anywhere."""
-
-    _TEXTS = (
-        "<think>plan it</think>Hello there",
-        "<think>plan\nit</think>\n\nHello there",
-        "  <think>a</think> <think>b</think>Hello",
-        "<think></think>Hi",
-        "<think>only</think>",
-        "<think>a</think>  ",
-        "<think>unterminated plan",
-        "<think>a</think><think>unterminated",
-        "<thi",
-        "<thinking is hard> yes",
-    )

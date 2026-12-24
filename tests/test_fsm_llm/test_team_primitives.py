@@ -7,7 +7,6 @@ Runner on scripted doubles (no network, no model). Each row names the mutant it 
 
 from __future__ import annotations
 
-import gc
 import json
 import time
 from pathlib import Path
@@ -15,8 +14,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import API, RoleCatalog
-from fsm_llm.agents import create_aggregation_tools
+from fsm_llm import RoleCatalog
 from fsm_llm.constants import RUN_UNTRUSTED_LABEL
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
@@ -45,18 +43,6 @@ from tests.test_fsm_llm.spawn_support import (
 )
 
 CALL = {"var": "call_result.status"}
-TEAM = (
-    "team_cancel",
-    "team_claim",
-    "team_forget",
-    "team_list_memories",
-    "team_notify",
-    "team_publish",
-    "team_recall",
-    "team_remember",
-    "team_status",
-    "team_update_if",
-)
 
 
 # --------------------------------------------------------------------------------------
@@ -416,21 +402,6 @@ class TestStatusAndCancel:
             runner.close()
 
 
-class TestATreeWithNoNamedMember:
-    """No run was spawned with ``as``, so the roster buffer was never created. Kills: a roster
-    read that raises ``KeyError`` on the absent buffer."""
-
-
-class TestWhatTheRunnerKeeps:
-    """A long-lived Runner keeps the tree roots and the team memories of the runs it still
-    serves and nothing of the trees that ended."""
-
-    @staticmethod
-    def _kept(runner: Runner) -> tuple[int, int]:
-        gc.collect()
-        return len(runner._tree._roots), len(runner._tree._trees)
-
-
 class TestTheDefinition:
     def test_recall_into_a_role_with_a_side_effecting_tool_is_a_taint_note(
         self, crewed: Any
@@ -462,53 +433,3 @@ class TestTheDefinition:
 
 
 # --------------------------------------------------------------------------------------
-def _vote_definition(aggregate: str) -> dict[str, Any]:
-    status = {"var": "parallel_result.status"}
-    branches = [
-        {"target": "say", "inputs": {"word": word}} for word in ("no", "yes", "yes")
-    ]
-    fan = kc._state(
-        "fan",
-        parallel={
-            "branches": branches,
-            "aggregate": aggregate,
-            "returns": {"out": "aggregate"},
-            "on_failure": "failed",
-        },
-        transitions=[
-            kc._go(
-                "done",
-                priority=1,
-                conditions=kc._when("parallel_result", {"==": [status, "ok"]}),
-            ),
-            kc._go(
-                "failed",
-                priority=2,
-                conditions=kc._when(
-                    "parallel_result", {"in": [status, ["failed", "aborted"]]}
-                ),
-            ),
-        ],
-    )
-    return kc._fsm("Vote", "fan", fan, *_endings())
-
-
-class TestAggregation:
-    def _run(self, aggregate: str) -> Any:
-        tools = ToolRegistry()
-
-        def say(word: str) -> str:
-            """Say a word."""
-            return word
-
-        tools.register_function(say, name="say", description="say")
-        for definition in create_aggregation_tools():
-            tools.register(definition)
-        api = API.from_definition(
-            _vote_definition(aggregate),
-            llm_interface=ScriptedLLM(default_response="r"),
-            tools=tools,
-        )
-        cid, _ = api.start_conversation()
-        api.advance(cid)
-        return api.get_data(cid)["out"]

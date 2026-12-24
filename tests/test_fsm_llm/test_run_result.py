@@ -6,16 +6,12 @@ rows (``test_run_result_envelope.py``); no producer exists in this module's scop
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from pydantic import ValidationError
 
 from fsm_llm.core import results
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import Identity, RunResult
-
-_PATH = Path(results.__file__)
 
 
 class TestIdentity:
@@ -67,10 +63,6 @@ class TestRunResult:
         result = RunResult(status=Status.ABORTED, reason=Reason.CANCELLED)
         assert not result.success
         assert result.reason == "cancelled"
-
-
-class TestSource:
-    """``core/results.py`` sits in core: it imports the kernel, the codes and pydantic only."""
 
 
 class TestAsRunResult:

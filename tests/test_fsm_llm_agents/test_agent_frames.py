@@ -7,23 +7,18 @@ send the same model requests.
 
 from __future__ import annotations
 
-import itertools
 import threading
 from collections.abc import Callable
-from functools import partial
 from typing import Any
 
 import pytest
 from pydantic import BaseModel
 
 from fsm_llm import API, CompletionResponse, ModelToolCall
-from fsm_llm.agents import Agent, SemanticMemoryStore
-from fsm_llm.core.codes import Status
+from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import AgentError, FSMError
-from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.turn.transitions import TransitionsMixin
-from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 
@@ -121,29 +116,6 @@ def _direct(
     return result, _requests(model), model.__dict__.get("edges", [])
 
 
-def _framed(
-    build: Callable[[Any], Agent], case: runs.Case
-) -> tuple[Any, list[Any], list[Any]]:
-    model = _model(case)
-    with runs._frozen_today():
-        _, _, data = _host(build(model), model, case.task)
-    return data, _requests(model), model.__dict__.get("edges", [])
-
-
-def _assert_same(build: Callable[[Any], Agent], case: runs.Case) -> None:
-    result, direct_requests, direct_edges = _direct(build, case)
-    data, frame_requests, frame_edges = _framed(build, case)
-    record = data["call_result"]
-    assert isinstance(result, RunResult)
-    assert record["status"] == result.status.value
-    assert record["reason"] == (result.reason and result.reason.value)
-    assert record.get("value") == result.answer
-    if result.status is Status.OK:
-        assert data["reply"] == result.answer
-    assert direct_edges and frame_edges == direct_edges
-    assert frame_requests == direct_requests
-
-
 class _Native(runs.ScriptedModel):
     """One tool turn, then the answer, over the completion call of the native loop."""
 
@@ -172,56 +144,6 @@ def _native(schema: bool, force: bool) -> runs.Case:
         return Agent("native_fc", runs._tools(many=True), **kwargs)
 
     return runs.Case(build, native=True)
-
-
-def _simple(
-    pattern: str, script: dict[str, Any] | None = None, **kwargs: Any
-) -> runs.Case:
-    def build(model: Any) -> Agent:
-        extra = dict(kwargs)
-        if "tools" in extra:
-            extra["tools"] = extra["tools"]()
-        if extra.get("hitl"):
-            extra["hitl"] = runs._hitl()
-        return Agent(pattern, llm_interface=model, **extra)
-
-    return runs.Case(build, script=script or {})
-
-
-class _Verdict(BaseModel):
-    answer: str = ""
-
-
-def _variant_rows() -> dict[str, runs.Case]:
-    never = {"terminate_at": None, "pass_at": None}
-    flagged = partial(runs._tools, flagged=True)
-    many = partial(runs._tools, many=True)
-    out: dict[str, runs.Case] = {}
-    for schema, force in itertools.product((False, True), repeat=2):
-        out[f"native_fc-{int(schema)}{int(force)}"] = _native(schema, force)
-    for approval, schema in itertools.product((False, True), repeat=2):
-        kwargs: dict[str, Any] = {
-            "tools": flagged if approval else many,
-            "max_iterations": 4,
-        }
-        if approval:
-            kwargs["hitl"] = True
-        if schema:
-            kwargs["output_schema"] = _Verdict
-        out[f"reflexion-{int(approval)}{int(schema)}"] = _simple("reflexion", **kwargs)
-    for cap in (False, True):
-        out[f"maker_checker-cap{int(cap)}"] = _simple(
-            "maker_checker",
-            never,
-            maker_instructions="make it",
-            checker_instructions="check it",
-            options={"cap": cap, "max_revisions": 2},
-            max_iterations=4,
-        )
-    out["parallel_react-schema"] = _simple(
-        "parallel_react", tools=many, output_schema=_Verdict, max_iterations=4
-    )
-    return out
 
 
 def _graph_case(name: str) -> runs.Case:
@@ -253,36 +175,6 @@ def _rows() -> dict[str, runs.Case]:
 
 
 # -- every combination of the variants of `react` ----------------------------------------
-
-_REACT_SWITCHES = ("approval", "classification", "structured", "reflect")
-_REACT_STEPS = ("none", "memory", "verify", "memory_verify")
-
-
-def _react_build(
-    approval: bool, classification: bool, structured: bool, reflect: bool, steps: str
-) -> Callable[[Any], Agent]:
-    class Report(BaseModel):
-        answer: str = ""
-
-    def build(model: Any) -> Agent:
-        kwargs: dict[str, Any] = {"llm_interface": model, "max_iterations": 4}
-        if approval:
-            kwargs["hitl"] = runs._hitl()
-        if classification:
-            kwargs["classification"] = True
-        if structured:
-            kwargs["output_schema"] = Report
-        if reflect:
-            kwargs["reflect_every_n"] = 1
-        if "verify" in steps:
-            kwargs["verification_fn"] = runs._rejecting(2)
-        pattern = "react"
-        if "memory" in steps:
-            pattern = "auto_memory"
-            kwargs["memory"] = SemanticMemoryStore(embed_fn=hash_embed(8))
-        return Agent(pattern, runs._tools(flagged=approval, many=True), **kwargs)
-
-    return build
 
 
 # -- what a frame refuses, and what it does when it cannot finish -------------------------
@@ -473,18 +365,3 @@ def test_a_call_that_passes_more_than_the_declared_inputs_is_refused() -> None:
     api.run_until_terminal(conversation_id, max_steps=5)
     assert _record(api.get_data(conversation_id)) == ("failed", "push_failed")
     assert model.log == []
-
-
-class _Changing:
-    """A registry that is reloaded between the turn and the push: the first answer is a
-    plain document target, every later one the agent."""
-
-    def __init__(self, registry: ExecutableRegistry, document: Any) -> None:
-        self.registry = registry
-        self.document: Any = document
-
-    def resolve_target(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> Any:
-        first, self.document = self.document, None
-        return first or self.registry.resolve_target(target_id)

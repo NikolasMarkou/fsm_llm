@@ -11,8 +11,6 @@ Doubles only: no model, no network.
 
 from __future__ import annotations
 
-import asyncio
-import json
 from typing import Any
 
 import pytest
@@ -20,15 +18,12 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from fsm_llm.runtime import EventLog
-from fsm_llm_monitor.collector import EventCollector
 from fsm_llm_monitor.definitions import (
     BuilderStartRequest,
     LaunchAgentRequest,
     LaunchFSMRequest,
-    MonitorEvent,
     StubToolConfig,
 )
-from fsm_llm_monitor.instance_manager.managed import ManagedAgent
 from fsm_llm_monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 
@@ -104,55 +99,6 @@ class TestNextSeqIsHonest:
 
 # --- (e) the /ws tick ---------------------------------------------------------------------
 
-_PROGRESS_KEYS = (
-    "status",
-    "current_state",
-    "iteration_count",
-    "last_tool_call",
-    "transition_count",
-)
-
-
-class _GuardedLog(list):
-    """A conversation log that only answers ``len`` and indexing: a copy or an iteration raises."""
-
-    def __iter__(self):  # type: ignore[no-untyped-def]
-        raise AssertionError("the conversation log was iterated")
-
-    def __reversed__(self):  # type: ignore[no-untyped-def]
-        raise AssertionError("the conversation log was iterated")
-
-    def copy(self):  # type: ignore[no-untyped-def]
-        raise AssertionError("the conversation log was copied")
-
-    def __getitem__(self, index):  # type: ignore[no-untyped-def]
-        if isinstance(index, slice):
-            raise AssertionError("the conversation log was sliced")
-        return super().__getitem__(index)
-
-
-def _with_agent(mgr, instance_id: str, *, status: str, log: list | None = None):
-    inst = ManagedAgent(instance_id=instance_id, agent_type="react", task="t")
-    inst.status = status
-    if log is not None:
-        inst.conversation_log = log
-    collector = EventCollector()
-    for target in ("think", "act", "think"):
-        collector.record_event(
-            MonitorEvent(event_type="state_transition", target_state=target)
-        )
-    with mgr._lock:
-        mgr._instances[instance_id] = inst
-        mgr._collectors[instance_id] = collector
-    return inst
-
-
-def _shipped(status: dict[str, Any]) -> dict[str, Any]:
-    return {
-        **{k: status[k] for k in _PROGRESS_KEYS if k in status},
-        "log_entries": len(status["conversation_log"]),
-    }
-
 
 class TestAgentProgress:
     def _entries(self) -> list[dict[str, Any]]:
@@ -165,41 +111,3 @@ class TestAgentProgress:
     def test_an_unknown_id_is_a_key_error(self):
         with pytest.raises(KeyError):
             _manager().agent_progress("nope")
-
-
-class TestTickRunsOffTheLoop:
-    def _client(self):
-        mgr = _manager(refresh_interval=0.5)
-        _with_agent(
-            mgr,
-            "ag1",
-            status="running",
-            log=[{"type": "start"}, {"type": "context", "data": {}}],
-        )
-        configure(manager=mgr)
-        return TestClient(app), mgr
-
-    def _first_tick(self, client):
-        with client.websocket_connect("/ws") as ws:
-            ws.send_text(json.dumps({"type": "auth", "api_key": ""}))
-            return ws.receive_json()
-
-    def _loop_flags(self, names) -> dict[str, bool]:
-        client, mgr = self._client()
-        on_loop: dict[str, bool] = {}
-
-        def probe(name: str, real):
-            def wrapper(*a, **k):
-                try:
-                    asyncio.get_running_loop()
-                    on_loop[name] = True
-                except RuntimeError:
-                    on_loop[name] = False
-                return real(*a, **k)
-
-            return wrapper
-
-        for name in names:
-            setattr(mgr, name, probe(name, getattr(mgr, name)))
-        self._first_tick(client)
-        return on_loop

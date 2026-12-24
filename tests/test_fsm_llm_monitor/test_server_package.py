@@ -17,41 +17,17 @@ from __future__ import annotations
 
 import ast
 import os
-from pathlib import Path
 from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 from loguru import logger
 
-import fsm_llm_monitor
 import fsm_llm_monitor.server as facade
 from fsm_llm_monitor.definitions import MonitorConfig
 from fsm_llm_monitor.instance_manager import InstanceManager
 from fsm_llm_monitor.server import application, configure
 from tests.test_fsm_llm_monitor.support import server_modules
-
-# The monitor package directory as the INSTALLED package reports it: independent
-# of where any module of the server sits.
-MONITOR = Path(fsm_llm_monitor.__file__).resolve().parent
-
-_ROUTE_MODULES = (
-    "routes_monitoring",
-    "routes_fsm",
-    "routes_agent",
-    "routes_visualize",
-    "routes_builder",
-    "routes_knowledge",
-    "websocket",
-)
-_ALL_MODULES = (
-    "application",
-    "support",
-    "design_wire",
-    "builder_sessions",
-    *_ROUTE_MODULES,
-)
-
 
 _FSM = {
     "name": "T",
@@ -85,16 +61,6 @@ def _client(api_key: str | None = None, manager=None) -> TestClient:
 # --------------------------------------------------------------------------
 # The directories the server module itself uses (silent failure guard)
 # --------------------------------------------------------------------------
-
-
-class TestStaticAndTemplateDirectories:
-    """``STATIC_DIR`` and ``TEMPLATE_DIR`` count one directory up from the module
-    that defines them. A wrong depth is loud for the static mount (``StaticFiles``
-    checks its directory) and SILENT for the template (a 500 on ``/``). These
-    tests resolve the directories the server
-    really uses (the mounted app, the Jinja loader, the constants) and compare
-    them with the package's own ``static/`` and ``templates/``, never with a
-    constant a test module computes for itself."""
 
 
 # --------------------------------------------------------------------------
@@ -195,16 +161,6 @@ _ROUTE_HOMES = (
 )
 
 
-def _route_key(route) -> tuple[str, str]:
-    kind = type(route).__name__
-    if kind == "APIRoute":
-        (method,) = route.methods
-        return method, route.path
-    if kind == "APIWebSocketRoute":
-        return "WebSocket", route.path
-    return kind, route.path
-
-
 class TestRegistrationOrder:
     """FastAPI matches routes in registration order and ``app.openapi()`` lists
     paths in it; middleware wraps in the reverse of its registration order. The
@@ -226,20 +182,6 @@ class TestRegistrationOrder:
 # --------------------------------------------------------------------------
 # One home for each piece of shared state
 # --------------------------------------------------------------------------
-
-_STATE_HOMES = {
-    # rebound by configure() or by a route: read ONLY in the defining module
-    "_manager": "application",
-    "_api_key": "application",
-    "_requests_processed": "application",
-    "_tick_pool": "application",  # made on the first tick, dropped by _lifespan (D-018)
-    "_preset_cache": "routes_visualize",
-    # mutated in place: still one object, so one binding
-    "_CORS_ORIGINS": "application",
-    "_TRUSTED_HOSTS": "application",
-    # the session table, its busy ids, its lock and its background tasks
-    "_builder_store": "builder_sessions",
-}
 
 
 def _module_level_names(tree: ast.Module) -> set[str]:
@@ -270,20 +212,6 @@ class TestSharedStateHasOneHome:
 # --------------------------------------------------------------------------
 # Layout
 # --------------------------------------------------------------------------
-
-_SIBLING_IMPORTS = {
-    "application": set(),
-    "support": {"application"},
-    "design_wire": set(),
-    "builder_sessions": set(),
-    "routes_monitoring": {"application", "support"},
-    "routes_fsm": {"application", "support", "design_wire"},
-    "routes_agent": {"application", "support"},
-    "routes_visualize": {"application", "support"},
-    "routes_builder": {"application", "support", "design_wire", "builder_sessions"},
-    "routes_knowledge": {"application", "support"},
-    "websocket": {"application", "routes_builder"},
-}
 
 
 class TestServerPackageLayout:

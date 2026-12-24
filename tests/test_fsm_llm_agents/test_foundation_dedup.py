@@ -170,10 +170,6 @@ class TestTimedApprovalRunsLikeATimedTool:
             HumanInTheLoop(approval_timeout=value)
 
 
-class TestFromFunctionsWithoutAName:
-    """F-AB-07: a partial has no ``__name__``; the skip warning must not crash."""
-
-
 class TestOneToolNormaliser:
     """F-AB-06 / F-AP-14: ``create_agent`` takes a tool in every form."""
 

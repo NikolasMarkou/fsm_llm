@@ -248,30 +248,3 @@ class TestValidate:
     def test_an_fsm_with_a_workflow_kind_is_refused(self, client):
         resp = self._check(client, kind="workflow", fsm_json=_good())
         assert resp.status_code == 400
-
-
-class TestTheGate:
-    """Every executable branch of a gated route needs the API key."""
-
-    def _calls(self, client, headers=None):
-        return [
-            client.get("/api/library", headers=headers),
-            client.post(
-                "/api/library",
-                json={"name": "x", "kind": "workflow", "document": _workflow()},
-                headers=headers,
-            ),
-            client.post(
-                "/api/fsm/validate",
-                json={"kind": "agent", "document": _agent()},
-                headers=headers,
-            ),
-        ]
-
-
-class TestLibraryAgents:
-    def _put(self, lib, name, document):
-        (lib / "executables").mkdir(parents=True, exist_ok=True)
-        (lib / "executables" / f"{name}.json").write_text(
-            json.dumps({**document, "id": name}), encoding="utf-8"
-        )

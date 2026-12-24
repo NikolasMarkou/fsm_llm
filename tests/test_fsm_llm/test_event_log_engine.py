@@ -498,17 +498,6 @@ class TestThreads:
             assert [e["seq"] for e in log.read(cid)] == list(range(1, len(kinds) + 1))
 
 
-class _AbortsMidStream(ScriptedLLM):
-    """Streams two chunks, then dies the way a ^C or ``sys.exit`` does."""
-
-    abort: type[BaseException] = KeyboardInterrupt
-
-    def generate_response_stream(self, request: Any) -> Any:
-        yield "par"
-        yield "tial"
-        raise self.abort
-
-
 class _RaisesBeforeItsIterator(ScriptedLLM):
     """A plain ``def``: it opens the connection eagerly and fails before any iterator exists."""
 

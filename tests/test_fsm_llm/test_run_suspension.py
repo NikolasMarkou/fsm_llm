@@ -112,48 +112,6 @@ def _ask_fsm() -> dict[str, Any]:
     )
 
 
-def _visits_loop_fsm() -> dict[str, Any]:
-    """A silent self-loop that leaves on its fourth visit: before that only ``_visits`` moves."""
-    fourth = [
-        {
-            "description": "fourth visit",
-            "logic": {">=": [{"var": "visits.loop"}, 4]},
-        }
-    ]
-    return kc._fsm(
-        "VisitsLoop",
-        "loop",
-        kc._state(
-            "loop",
-            response_instructions="",
-            transitions=[
-                kc._go("done", priority=1, conditions=fourth),
-                kc._go("loop", priority=2),
-            ],
-        ),
-        kc._state("done", response_instructions=""),
-    )
-
-
-def _say_loop_fsm(exit_logic: dict[str, Any]) -> dict[str, Any]:
-    """``loop`` speaks with ``say`` (no model call) and transitions to itself until
-    *exit_logic* passes; ``say`` keeps the visit counter whether or not a gate reads it."""
-    leave = [{"description": "leave", "logic": exit_logic}]
-    loop = {
-        "id": "loop",
-        "description": "loop",
-        "conversation": {
-            "purpose": "loop",
-            "say": "Still here.",
-        },
-        "transitions": [
-            kc._go("done", priority=1, conditions=leave),
-            kc._go("loop", priority=2),
-        ],
-    }
-    return kc._fsm("SayLoop", "loop", loop, kc._state("done", response_instructions=""))
-
-
 def _waits_for(key: str, name: str = "Stuck", first: str = "c1") -> dict[str, Any]:
     """A silent state that leaves only once the public key *key* is set."""
     return kc._fsm(

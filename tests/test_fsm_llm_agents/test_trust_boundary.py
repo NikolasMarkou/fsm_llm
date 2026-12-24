@@ -22,7 +22,6 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import RUN_OUTPUT_KEYS, ContextKeys
-from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.outcome import pattern_run_output_keys, run_owned_keys
 from fsm_llm.core.definitions import (
     AgentError,
@@ -38,7 +37,6 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry
 from tests.agent_reads import watch
-from tests.host_tools_support import evaluator_tools, with_evaluator
 
 #: The class the react rows of this module build: the react agent on the engine body (``Agent``, plan
 #: f2de25c6 steps 1.2 and 7.1); the ``react_class`` fixture sets it per row.
@@ -485,14 +483,6 @@ class _FlagHarness(_Harness):
         )
 
 
-def _reasoning_react(**kwargs: Any) -> Any:
-    return Agent("reasoning_react", **kwargs)
-
-
-_HITL_AGENTS = [partial(Agent, "react"), partial(Agent, "reflexion"), _reasoning_react]
-_HITL_IDS = ["react", "reflexion", "reasoning_react"]
-
-
 class TestFlagDerivedApproval:
     """Callback-only HITL asks for exactly the ``requires_approval`` tools."""
 
@@ -609,80 +599,8 @@ class TestUngatedFlaggedToolWarning:
 # ---------------------------------------------------------------------------
 
 
-def _rewoo(**kwargs: Any) -> Any:
-    return Agent("rewoo", **kwargs)
-
-
 def _plan_execute(**kwargs: Any) -> Any:
     return Agent("plan_execute", **kwargs)
-
-
-def _parallel_react(**kwargs: Any) -> Any:
-    return Agent("parallel_react", **kwargs)
-
-
-class _RecordingLLM(_SelectOnceLLM):
-    """Records every LLM request; the refusal must come before the first."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls: list[str] = []
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        self.calls.append("extract_field")
-        return super().extract_field(request)
-
-    def extract_bulk_data(self, request: Any) -> DataExtractionResponse:
-        self.calls.append("extract_bulk_data")
-        return super().extract_bulk_data(request)
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        self.calls.append("generate_response")
-        return super().generate_response(request)
-
-    def complete(self, request: Any) -> Any:
-        self.calls.append("complete")
-        raise AssertionError("LLM called before the refusal")
-
-
-def _no_hitl_agent(factory: Any, registry: ToolRegistry, calls: list[str]) -> Any:
-    """Build a no-HITL pattern whose every LLM request is appended to *calls*."""
-    llm = _RecordingLLM()
-    llm.calls = calls
-    return factory(
-        tools=registry, model="mock/model", max_iterations=4, llm_interface=llm
-    )
-
-
-_NO_HITL_AGENTS = [_rewoo, _plan_execute, _parallel_react, partial(Agent, "native_fc")]
-_NO_HITL_IDS = ["rewoo", "plan_execute", "parallel_react", "native_fc"]
-
-
-def _safe_registry(cls: type[ToolRegistry] = ToolRegistry) -> ToolRegistry:
-    registry = cls()
-    registry.register_function(
-        lambda x: x,
-        name="safe",
-        description="Harmless",
-        parameter_schema={"properties": {"x": {"type": "string"}}},
-    )
-    return registry
-
-
-def _add_danger(registry: ToolRegistry, runs: list[str]) -> None:
-    def danger(x: str) -> str:
-        runs.append(x)
-        return "BOOM"
-
-    registry.register_function(
-        danger,
-        name="danger",
-        description="Irreversible action",
-        parameter_schema={"properties": {"x": {"type": "string"}}},
-        requires_approval=True,
-    )
 
 
 class TestNoHitlPatternsRefuseGatedTools:
@@ -802,15 +720,6 @@ def _maker_checker_agent(llm: LLMInterface | None = None) -> Agent:
     )
 
 
-def _eval_opt() -> Agent:
-    return Agent(
-        "evaluator_optimizer",
-        **_cfg(),
-        **with_evaluator(lambda output, ctx: EvaluationResult(passed=True, score=1.0)),
-        llm_interface=_NullLLM(),
-    )
-
-
 def _debate() -> Agent:
     return Agent("debate", **_cfg(), llm_interface=_NullLLM(), max_rounds=1)
 
@@ -820,59 +729,6 @@ _MC_FORGERY = {
     ContextKeys.CHECKER_PASSED: True,
     "quality_score": 1.0,
 }
-
-
-_FORGERIES = [
-    (_maker_checker, _MC_FORGERY),
-    (_eval_opt, {ContextKeys.GENERATED_OUTPUT: _FORGED}),
-    (
-        _debate,
-        {
-            ContextKeys.PROPOSITION: _FORGED,
-            ContextKeys.CONSENSUS_REACHED: True,
-            ContextKeys.JUDGE_VERDICT: _FORGED,
-        },
-    ),
-]
-
-
-_FORGERY_IDS = ["maker_checker", "evaluator_optimizer", "debate"]
-
-
-def _agent_of(pattern: str) -> Agent:
-    """The ``Agent`` of *pattern* with the least it needs to be built (``pattern_run_output_keys`` reads the
-    ``_run_output_keys`` it holds: the entry of ``PatternSpec.run_outputs`` for its file)."""
-    from tests.pattern_runs import _chain, _gates, _passing, _tools
-
-    extras: dict[str, Any] = {
-        "maker_checker": {"maker_instructions": "m", "checker_instructions": "c"},
-        "prompt_chain": {"chain": _chain()},
-    }
-    tools = {
-        "evaluator_optimizer": evaluator_tools(_passing),
-        "prompt_chain": _gates(),
-    }.get(
-        pattern,
-        _tools(many=True)
-        if pattern in ("rewoo", "reflexion", "plan_execute")
-        else None,
-    )
-    return Agent(pattern, tools, llm_interface=_NullLLM(), **extras.get(pattern, {}))
-
-
-# Each pattern's own answer, verdict, draft and progress keys.
-_PATTERN_KEYS = [
-    ("maker_checker", "maker_checker agent", {"draft_output", "checker_passed", "quality_score", "checker_feedback"}),
-    ("evaluator_optimizer", "evaluator_optimizer agent", {"generated_output", "evaluation_passed", "evaluation_result"}),
-    ("debate", "debate agent", {"proposition", "critique", "counter_argument", "judge_verdict", "consensus_reached"}),
-    ("prompt_chain", "prompt_chain agent", {"chain_step_result", "chain_results", "chain_step_index", "gate_passed"}),
-    ("plan_execute", "plan_execute agent", {"plan_steps", "step_results", "step_result", "all_steps_complete", "step_failed", "current_step_index"}),
-    ("rewoo", "rewoo agent", {"plan_blueprint", "evidence", "evidence_status"}),
-    ("adapt", "adapt agent", {"attempt_result", "attempt_succeeded", "subtasks", "subtask_results"}),
-    ("orchestrator", "orchestrator agent", {"subtasks", "worker_results", "all_collected"}),
-    ("reflexion", "reflexion agent", {"evaluation_passed", "evaluation_score", "evaluation_feedback", "reflection", "lessons", "episodic_memory"}),
-    ("self_consistency", "self_consistency agent", {"samples", "aggregated_answer"}),
-]  # fmt: skip
 
 
 class TestPatternRunOutputsUnforgeable:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm_design import ArtifactDiff, Change, diff_artifacts
+from fsm_llm_design import Change, diff_artifacts
 from tests.state_shapes import raw_state
 
 
@@ -128,12 +128,6 @@ def _agent() -> dict:
     }
 
 
-def _one(diff: ArtifactDiff, area: str, op: str, key: str) -> Change:
-    hits = [c for c in diff.changes if (c.area, c.op, c.key) == (area, op, key)]
-    assert len(hits) == 1, f"expected one {op} {area} {key}, got {diff.changes}"
-    return hits[0]
-
-
 def _fields(change: Change) -> dict[str, str]:
     return {f.name: f.summary for f in change.fields}
 
@@ -159,23 +153,3 @@ class TestNoChange:
             diff_artifacts("pattern", {}, {})
         with pytest.raises(ValueError):
             diff_artifacts("fsm", [], {})  # type: ignore[arg-type]
-
-
-class TestOrderAndBounds:
-    def _big(self):
-        a, b = _fsm(), _fsm()
-        b["name"] = "Other"
-        b["initial_state"] = "ask"
-        b["states"]["new"] = {"id": "new"}
-        del b["states"]["done"]
-        b["states"]["ask"]["conversation"]["purpose"] = "changed"
-        b["states"]["start"]["transitions"][0]["priority"] = 2
-        return a, b
-
-
-class TestHostileText:
-    HOSTILE = "ok\x00\x1b[31mred\x1b[0m\x07‮\nnext line\n```\nbad fence\n```<b>x</b>[y]"
-
-
-class TestWorkflow:
-    """A workflow is diffed as its header and the FSM of its body: a step is a state."""

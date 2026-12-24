@@ -20,10 +20,7 @@ import pytest
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.events import (
     EventPayloadError,
-    EventType,
 )
-
-RUN_TYPES = [EventType.EXECUTABLE_RESOLVE, EventType.RUN_START, EventType.RUN_END]
 
 
 def test_an_unknown_type_is_still_refused_on_write(tmp_path: Path) -> None:

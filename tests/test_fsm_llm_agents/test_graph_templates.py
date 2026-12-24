@@ -24,7 +24,6 @@ from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.core.definitions.executable_instance import (
     instantiate_envelope,
 )
-from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
@@ -32,7 +31,6 @@ from tests import pattern_runs as runs
 from tests.agent_reads import tool_calls
 
 _TASK = "find the thing"
-_DOCUMENTS = ("react", "react_approval", "reflexion", "reflexion_approval")
 
 
 class _Shop:
@@ -171,15 +169,6 @@ def _expand(name: str, registry: ToolRegistry, **options: Any) -> Any:
 
 
 _NAMES = ["lookup", "convert", "report", "ping"]
-
-
-def _entered(states: Any, tool: str, tool_input: Any) -> tuple[Any, Any]:
-    """``(tool_keys, argument object)`` the call state writes when *tool* was selected."""
-    data = {"tool_name": tool, "tool_input": tool_input, "task": _TASK}
-    sets = states["run_tool"].set
-    return evaluate_logic(sets["tool_keys"], data), evaluate_logic(
-        sets["tool_input"], data
-    )
 
 
 class TestTheOneCallState:

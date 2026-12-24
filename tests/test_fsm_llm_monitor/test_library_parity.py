@@ -9,17 +9,13 @@ the file.
 from __future__ import annotations
 
 import copy
-import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.core.executable_library import executables_path
-from fsm_llm.engine.executables.directory import load_directory_registry
 from tests.test_fsm_llm_monitor.test_library_executables import (
-    _registry,
     _serve,
     _workflow,
 )
@@ -57,19 +53,6 @@ def lib(tmp_path: Path) -> Path:
 @pytest.fixture
 def client(lib: Path) -> TestClient:
     return _serve(lib)
-
-
-def _served(lib: Path, name: str) -> bool:
-    """Does the registry the server and ``fsm-llm-run`` build serve ``name``?"""
-    folder = executables_path(lib)
-    registry = load_directory_registry([folder], _registry(lib).list(), prog="t")
-    return name in {e.id for e in registry.list()}
-
-
-def _hand_written(lib: Path, name: str, doc: dict[str, Any]) -> None:
-    folder = executables_path(lib)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{name}.json").write_text(json.dumps({**doc, "id": name}), "utf-8")
 
 
 class TestTheLibraryRoutesAreClosed:

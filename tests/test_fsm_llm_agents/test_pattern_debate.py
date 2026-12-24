@@ -462,10 +462,6 @@ def _broken(name: str, body: Any, **definition: Any):
     )
 
 
-def _raise(proposition: Any, rounds: Any) -> int:
-    raise RuntimeError("boom")
-
-
 def _hang(proposition: Any, rounds: Any) -> int:
     time.sleep(0.5)
     return 0

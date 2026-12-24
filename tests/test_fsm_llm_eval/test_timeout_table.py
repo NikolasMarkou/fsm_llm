@@ -30,7 +30,6 @@ EXAMPLE_TIMEOUTS = scorer.EXAMPLE_TIMEOUTS
 get_timeout = scorer.get_timeout
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
-_MARGIN = 60
 _DEFAULT_TIMEOUT = scorer.ExamplesConfig().timeout
 
 

@@ -330,11 +330,6 @@ def _runner(root: Path, llm: ScriptedLLM | None = None) -> tuple[Runner, EventLo
     return Runner(registry, context=context), log
 
 
-class TestASweepAfterARestart:
-    """The wait timed out while no process ran. ``load`` ends the wait at its take-back (no leg,
-    no model call); the host's sweep must still give the run its leg onto ``on_timeout``."""
-
-
 class TestTheRunner:
     def test_one_failure_never_blocks_the_other_runs(
         self, tmp_path: Path, clock: _Clock, monkeypatch: pytest.MonkeyPatch
@@ -403,8 +398,3 @@ class TestTheBuilder:
         )
         with pytest.raises(Exception, match="go together"):
             flow.build()
-
-
-class TestTheDeadlineOnlyWait:
-    """Gospel 2.3: a wait suspends until a notice OR a deadline. A wait with no notice is a pure
-    deadline: it takes no notice and ends `failed/budget_spent` at `on_timeout`."""

@@ -72,14 +72,6 @@ def _make_context(data=None):
 # ---------------------------------------------------------------------------
 
 
-class TestDeterministicTransitions:
-    """Single clear winner should yield DETERMINISTIC."""
-
-
-class TestAmbiguousTransitions:
-    """Two or more passing transitions tied at the lowest priority -> AMBIGUOUS."""
-
-
 class TestBlockedTransitions:
     """All transitions fail -> BLOCKED."""
 

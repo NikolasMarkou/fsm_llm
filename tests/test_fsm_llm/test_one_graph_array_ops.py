@@ -31,8 +31,6 @@ from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.core.verify import FSMValidator
 from tests.test_fsm_llm.support import _a2_state
 
-_ARRAY_OPERATORS = {"map", "filter", "reduce", "all", "some", "none", "merge"}
-
 
 def _var(name: str = "") -> dict[str, Any]:
     return {"var": name}
@@ -200,9 +198,6 @@ def _fsm(logic: dict[str, Any], *, extracted: bool = True) -> dict[str, Any]:
             },
         },
     }
-
-
-_LAMBDA_LOGIC = {"all": [{"var": "items"}, {">": [{"var": "price"}, {"var": "limit"}]}]}
 
 
 class TestLambdaScope:

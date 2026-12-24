@@ -24,7 +24,6 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.tools import ToolCall, ToolExecutionError, ToolRegistry
 
 KEY = "s3cret-key"
-ROUTES = ["/invoke", "/stream"]
 
 
 class _StubAgent:
@@ -69,10 +68,6 @@ class TestApiKey:
         resp = _post(client, "/invoke", {"task": "hello"}, {"X-API-Key": KEY})
         assert resp.json()["answer"] == "done: hello"
         assert resp.json()["success"] is True
-
-
-class TestInputLimit:
-    LIMIT = 50
 
 
 class TestRemoteAgentToolAuth:

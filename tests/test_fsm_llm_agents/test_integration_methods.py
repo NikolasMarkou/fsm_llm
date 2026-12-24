@@ -32,7 +32,3 @@ class TestToClassificationSchema:
 
         with pytest.raises(ValueError, match="reserved"):
             registry.register_function(_noop, name="none", description="No tool")
-
-
-class TestReasoningIntegrationKeysUniqueness:
-    """Tests that ReasoningIntegrationKeys values are globally unique."""

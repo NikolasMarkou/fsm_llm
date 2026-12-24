@@ -150,20 +150,6 @@ class QuickAgent:
         return RunResult(status=Status.OK, answer="done")
 
 
-def server_package_modules() -> list:
-    """The imported module objects of the ``fsm_llm_monitor.server`` package: the
-    facade and every module in it."""
-    import importlib
-
-    import fsm_llm_monitor.server as facade
-
-    return [facade] + [
-        importlib.import_module(f"{facade.__name__}.{name}")
-        for name in server_modules()
-        if name != "__init__"
-    ]
-
-
 def server_modules() -> dict[str, str]:
     """The source text of every module of the ``fsm_llm_monitor.server`` package,
     by module name (``__init__`` included). The server is a package since step

@@ -423,35 +423,6 @@ def role_fsm() -> dict[str, Any]:
     }  # fmt: skip
 
 
-def role_cell(log: Any, use_async: bool) -> Run:
-    """A conversation whose ``talk`` state wears a role served by a catalog connection (plan
-    32019baf step 19). NOT in ``CELLS``: the golden of ``CELLS`` is written from the parent of the
-    event producers, which has no roles; this cell is only ever compared directory log to default log."""
-    from fsm_llm import RoleCatalog
-
-    llm, provider = new_interface(), Provider({"city": lambda n: "Rome"})
-    writer = LiteLLMInterface(model="gpt-4o-mini", api_key="sk-parity-writer")
-    catalog = RoleCatalog(connections={"writer": writer})
-    api = API(
-        role_fsm(), llm_interface=llm, roles=catalog,
-        **_logged(log),
-    )  # fmt: skip
-
-    async def body() -> tuple[str, list[str]]:
-        cid, hello = await step(use_async, api, "start_conversation")
-        replies = [hello, await step(use_async, api, "converse", "hi", cid)]
-        replies.append(await step(use_async, api, "converse", "Rome", cid))
-        return cid, replies
-
-    with patched(provider):
-        cid, replies = drive(body(), use_async)
-    outcome = observe(
-        api, cid, llm, provider, replies=replies,
-        role_usage=catalog.usage().model_dump(),
-    )  # fmt: skip
-    return Run(outcome, provider.received, cid)
-
-
 def _agent_fields(tool: str, stop_after: int) -> dict[str, Callable[[int], Any]]:
     """The field answers of a ``react agent``: select *tool* until the *stop_after*-th think."""
     return {

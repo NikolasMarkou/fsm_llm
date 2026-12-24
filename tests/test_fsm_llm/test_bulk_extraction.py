@@ -100,21 +100,6 @@ class TestBulkCorrectionOverwrite:
         assert snaps[0][0]["favorite_color"] == "blue"
 
 
-def _str_color_fsm() -> dict:
-    """repro2/repro3: `favorite_color` is a declared `str` config, `nickname`
-    is named only in `extraction_instructions`."""
-    fsm = _correction_fsm()
-    fsm["states"]["profile"]["conversation"]["field_extractions"] = [
-        {
-            "field_name": "favorite_color",
-            "field_type": "str",
-            "extraction_instructions": "the color",
-            "required": True,
-        }
-    ]
-    return fsm
-
-
 class TestProvenanceOnlyOverwrite:
     """A bulk value may replace a stored key only while the key still holds
     exactly what the pipeline itself extracted (D-015)."""
@@ -124,11 +109,6 @@ class TestProvenanceOnlyOverwrite:
             assert p.turn({"favorite_color": "blue"})["favorite_color"] == "blue"
             p.api.update_context(p.cid, {"favorite_color": "HOST"})
             assert p.turn(bulk={"favorite_color": "red"})["favorite_color"] == "HOST"
-
-
-class TestBulkValueIsCoercedAndValidated:
-    """A bulk value for a config-covered key goes through the same typed
-    validation as a per-field value; containers never land in scalar keys."""
 
 
 def _bulk_only_fsm() -> dict:
@@ -163,13 +143,6 @@ def _bulk_only_fsm() -> dict:
             },
         },
     }
-
-
-_BULK_STEERED = {
-    "agent_trace": ["planted"],
-    "password": "S3CRET-bulk",
-    "topic": "cats",
-}
 
 
 class TestBulkExtractionIsSanitizedAndFiltered:
@@ -646,72 +619,3 @@ class TestBackEdgeDoesNotListAnAppliedValueAsRejected:
         _, rejected, prompt = _confirm_turn([_JANET], agent=True)
         assert rejected == {}
         assert "<rejected_corrections>" not in prompt
-
-
-def _scoped_fsm(read_keys: list[str] | None) -> dict:
-    """One state whose bulk pass may refuse `risk_score` and `nickname` (both
-    seeded into the context, neither declared as a field); `read_keys` is the
-    state's context_scope (None = no scope at all)."""
-    state = {
-        "id": "triage",
-        "description": "d",
-        "conversation": {
-            "purpose": "p",
-            "extraction_instructions": "extract issue",
-            "field_extractions": [
-                {
-                    "field_name": "issue",
-                    "field_type": "str",
-                    "extraction_instructions": "the issue",
-                }
-            ],
-            "response_instructions": "reply",
-        },
-        "transitions": [
-            {
-                "target_state": "done",
-                "description": "t",
-                "priority": 1,
-                "conditions": [
-                    {
-                        "description": "c",
-                        "logic": {"==": [{"var": "x"}, "never"]},
-                    }
-                ],
-            }
-        ],
-    }
-    if read_keys is not None:
-        state["context_scope"] = {"read_keys": read_keys}
-    return {
-        "name": "Scoped",
-        "description": "d",
-        "version": "4.1",
-        "initial_state": "triage",
-        "persona": "p",
-        "states": {
-            "triage": state,
-            "done": {
-                "id": "done",
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                    "response_instructions": "r",
-                },
-                "transitions": [],
-            },
-        },
-    }
-
-
-_SCOPE_MESSAGE = "I was charged twice, call me Bobby, the refund policy please"
-
-
-def _scoped_turn(read_keys: list[str] | None, stream: bool = False) -> str:
-    from tests.test_fsm_llm.support import _PassTwoSpy
-
-    with _PassTwoSpy(_scoped_fsm(read_keys)) as p:
-        p.api.update_context(p.cid, {"risk_score": "high", "nickname": "Rob"})
-        return p.say(
-            _SCOPE_MESSAGE, {"risk_score": "refund", "nickname": "Bobby"}, stream
-        )

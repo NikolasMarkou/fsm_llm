@@ -10,18 +10,14 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fsm_llm import API
 from fsm_llm.meta.builder import assembly
 from fsm_llm.meta.builder.specs import _FSMSpec
 from fsm_llm.meta.builders.fsm import _FsmDocument
 from fsm_llm.meta.definitions import ArtifactType
-from fsm_llm.testing import ScriptedLLM
 
 from .conftest import assemble_reply
 
-CLAUSE = "Only if the user states it in this message; otherwise leave it unset."
 NULL = "If the message answers a different question, the value is null."
-TAIL = f"{CLAUSE} {NULL}"  # what code ends every entry with
 
 
 def _state(sid: str, text: str | None, *keys: str) -> dict[str, Any]:
@@ -86,46 +82,6 @@ class TestTheEmittedShape:
                 )
 
 
-class TestAStateWithNoKeyTakesItsGateKeys:
-    """D-046: a state with text and no required key extracts the keys its edges are gated on."""
-
-    @staticmethod
-    def _start_builder() -> _FsmDocument:
-        builder = _FsmDocument()
-        builder.add_state(
-            "start",
-            "d",
-            "p",
-            extraction_instructions="Extract the pizza size as size",
-        )
-        builder.add_state("next", "d", "p", required_context_keys=["size"])
-        builder.add_transition(
-            "start",
-            "next",
-            "go",
-            conditions=[{"description": "d", "requires_context_keys": ["size"]}],
-        )
-        return builder
-
-
-class TestWhatTheEngineDoes:
-    def _run(self, text: str) -> tuple[ScriptedLLM, dict[str, Any]]:
-        _, _, builder = _build(_two_states(text))
-        # the scripted model answers every extraction call with this dict, and the bulk
-        # call with the whole dict: the second key is one no state declares
-        llm = ScriptedLLM(
-            extraction_data={"email": "a@b.co", "name": "Ann", "pizza_size": "large"},
-            default_response="ok",
-        )
-        api = API.from_definition(builder.to_dict(), llm_interface=llm)
-        cid, _ = api.start_conversation()
-        api.converse("a@b.co, I am Ann", cid)
-        data = {
-            k: v for k, v in api.get_data(cid).items() if not str(k).startswith("_")
-        }
-        return llm, data
-
-
 def _confirm(gate_value: str = "true", *, op: str = "==", extra_key: str = "") -> str:
     """A reply with an ask state and a confirm state gated on the key ``confirmed``."""
     keys = ["confirmed", *([extra_key] if extra_key else [])]
@@ -159,11 +115,3 @@ def _confirm(gate_value: str = "true", *, op: str = "==", extra_key: str = "") -
 def _types(builder: _FsmDocument, state: str) -> dict[str, str]:
     entries = builder.to_dict()["states"][state]["conversation"]["field_extractions"]
     return {e["field_name"]: e["field_type"] for e in entries}
-
-
-class TestAYesNoKeyIsABool:
-    """A key an edge compares with true or false is a ``bool`` extraction (D-067).
-
-    The parent typed every key ``str``: the model then wrote "yes" or "yes please" for
-    ``confirmed`` and the gate ``== "true"`` never passed (live, a 9b build: 0 of 12).
-    """

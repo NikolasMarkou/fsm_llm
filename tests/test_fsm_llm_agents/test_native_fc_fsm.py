@@ -136,13 +136,6 @@ def _context(api: API, conv_id: str) -> dict[str, Any]:
     return api.fsm_manager.get_complete_conversation(conv_id)["collected_data"]
 
 
-def _traced(context: dict[str, Any]) -> list[tuple[str, Any]]:
-    return [
-        (step["action"].split("(")[0], step["tool_input"])
-        for step in context[ContextKeys.AGENT_TRACE]
-    ]
-
-
 def _schemas() -> list[dict[str, Any]]:
     return _Tools().registry.get_json_schemas()
 

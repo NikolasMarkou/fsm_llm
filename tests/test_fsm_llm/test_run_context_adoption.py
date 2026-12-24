@@ -83,25 +83,6 @@ def test_the_module_under_test_is_this_checkout() -> None:
     assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
 
 
-_ONE_CALL_PER_STEP = "<one hook call per step>"
-
-
-def _hooked(record: dict[str, Any], *, hooked: bool) -> dict[str, Any]:
-    """``record`` with the ``runs`` of a hooked solve told apart from an unhooked one by name."""
-    runs = []
-    for run in record["runs"]:
-        steps = run["steps"]
-        if hooked and not (
-            run["hook"] is True and steps and steps == list(range(1, len(steps) + 1))
-        ):
-            runs.append(
-                run
-            )  # not hooked as expected: keep it, so the comparer reports it
-        else:
-            runs.append({**run, "hook": True, "steps": _ONE_CALL_PER_STEP})
-    return {**record, "runs": runs}
-
-
 # ---- the agent row (plan 7efd5cb4 step 5, D-008) -------------------------------------------------
 
 
@@ -375,7 +356,6 @@ def _ended(result: RunResult) -> tuple[Status, Reason | None]:
 
 _CANCELLED = (Status.ABORTED, Reason.CANCELLED)
 _SPENT = (Status.ABORTED, Reason.BUDGET_SPENT)
-_HOW = pytest.mark.parametrize("how", ["sync", "async"])
 
 
 @pytest.mark.usefixtures("no_model")
@@ -630,7 +610,6 @@ class TestEveryRunLoopPassesTheHook:
 # no clock, no sleep; a thread waits only on an `Event` or a `Barrier` with a timeout.
 
 import asyncio
-import threading
 
 from fsm_llm.agents import Agent
 
@@ -797,13 +776,6 @@ def three(tmp_path: Path) -> Any:
 HOW = pytest.mark.parametrize("how", ["sync", "async"])
 
 
-_ORDERS = [
-    ("agent_run", "solve", "flow"),
-    ("flow", "agent_run", "solve"),
-    ("solve", "flow", "agent_run"),
-]
-
-
 def _cancelled(who: str, result: Any, error: BaseException | None) -> bool:
     """Did runner ``who`` end because the token of the context was set?"""
     if who == "agent_run":
@@ -814,22 +786,6 @@ def _cancelled(who: str, result: Any, error: BaseException | None) -> bool:
     )
 
 
-def _ledger_stop(who: str, result: Any, error: BaseException | None) -> bool:
-    """Did runner ``who`` end because the shared ledger refused a step (named as such)?"""
-    from fsm_llm.agents.exceptions import BudgetExhaustedError
-
-    if who == "agent_run":
-        return isinstance(error, BudgetExhaustedError) and (
-            "shared run steps" in str(error)
-        )
-    if error is not None:
-        return False
-    return (result.status, result.reason) == (
-        Status.ABORTED,
-        Reason.BUDGET_SPENT,
-    ) and result.detail.get("shared_budget") == "steps"
-
-
 def _roots(t: _Three) -> dict[str, list[str]]:
     """The event types of every conversation tree of the log, by the state it started in."""
     roots: dict[str, list[str]] = {}
@@ -838,22 +794,6 @@ def _roots(t: _Three) -> dict[str, list[str]]:
         first = next(e["state"] for e in events if e.get("state"))
         roots[first] = [e["type"] for e in events]
     return roots
-
-
-class TestOneLog:
-    """Row 1: the runners of one context write to the ONE ``EventLog`` object of it."""
-
-
-class TestOneCancel:
-    """Row 2: ONE token. A set token stops every runner at its next check, none asks the model
-    again, the conversations are ended and every request has its end. The step in flight when
-    the token is set ends first (the cancel is cooperative and between steps)."""
-
-
-class TestOneBudget:
-    """Row 3: ONE ledger. ``budget.steps_taken`` is the sum of the exact counts of the runners
-    (the engine loop steps of the agent, of the solve and of the FSM executable); a spent
-    ledger refuses the next run at its first step."""
 
     # an agent that is the last runner ends as the value ``aborted/budget_spent`` on ``Agent`` (D-004 of plan
     # f2de25c6) where the removed classes raised: its legs are held by ``test_agent.py``
@@ -898,54 +838,6 @@ class TestNoGrant:
         assert {"policy", "callback"} <= set(asked)
 
 
-def _on_three_threads(t: _Three) -> dict[str, tuple[Any, BaseException | None]]:
-    """The three runners, one thread each, started together; ``{runner: (result, error)}``."""
-    from tests import pattern_runs as pr
-
-    outcomes: dict[str, tuple[Any, BaseException | None]] = {}
-    guard = threading.Lock()
-    bodies = {
-        "agent_run": lambda: t.agent.run(pr._TASK),
-        "solve": t.solve_now,
-        "flow": lambda: t.chain.run({"topic": "t"}, context=t.ctx),
-    }
-
-    def work(name: str) -> None:
-        try:
-            result, error = bodies[name](), None
-        except Exception as exc:
-            result, error = None, exc
-        with guard:
-            outcomes[name] = (result, error)
-
-    threads = [threading.Thread(target=work, args=(n,), daemon=True) for n in bodies]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()  # every wait inside a runner is bounded (a barrier with a timeout)
-    return outcomes
-
-
-#: the steps the ledger holds when each runner first asks for its step 2: the agent's step 1, the
-#: solve's step 1, the FSM's step 1
-_GATE_PREFIX = 3
-
-
-class TestThreeThreadsOneLedger:
-    """Row 4: the three runners on three threads, one ledger, 8 of 8 repeats.
-
-    The lock is proven here the way the WINDOW row of ``test_run_context.py`` proves it: a
-    stand-in clock that waits for the other threads INSIDE the budget check opens the window. The
-    three runners are held at their first step 2 (a ``Barrier`` with a timeout), then released
-    together onto a ledger with room for exactly one more step: with the lock one is accepted and
-    two are refused; without it all three pass the check and the ledger overshoots."""
-
-
-class TestOneBudgetOverARunLoop:
-    """The ledger of the context counts STEPS, not hook calls: a run loop that offers one step
-    number twice (the ended pushed frame it asks the hook to pop) is charged once."""
-
-
 # ---- API(context=) (plan 7efd5cb4 step 11, D-013) ------------------------------------------------
 
 
@@ -961,33 +853,6 @@ def _api_pieces() -> Any:
 def _asked(llm: Any) -> int:
     """Model requests a ``_ScriptedLLM`` of ``test_advance`` was asked since its last reset."""
     return len(llm.field_requests) + len(llm.bulk_requests) + len(llm.response_requests)
-
-
-class _Duck:
-    """NOT a ``RunContext``: exactly the attributes ``API`` reads, and ``callables`` that raise."""
-
-    def __init__(self, llm: Any, **over: Any) -> None:
-        _, CancelToken, _, _ = _api_pieces()
-        self.llm = llm
-        self.event_log = over.get("event_log")
-        self.registry = over.get("registry")
-        self.cancel = over.get("cancel", CancelToken())
-        self.budget = over.get("budget")
-        self.max_steps = over.get("max_steps")
-        self.max_seconds = over.get("max_seconds")
-        self.steps: list[int] = []
-        self.hooks = 0
-
-    def resolve_llm(self) -> Any:
-        return self.llm
-
-    def step_hook(self) -> Any:
-        self.hooks += 1
-        return self.steps.append
-
-    @property
-    def callables(self) -> Any:
-        raise AssertionError("the API read the callables of the context")
 
 
 def _ctx_api(
@@ -1227,10 +1092,6 @@ class TestApiRefusesAStoppedContextBeforeTheGreeting:
         ctx.cancel.cancel()
         cid2, text = api.start_conversation(_suppress_start=True)
         assert cid2 != cid and text == "" and _asked(llm) == 0
-
-
-class TestApiImportsNoRunContext:
-    """The layering rule held by a test and not only by ``lint-imports`` (M31)."""
 
 
 class TestAdoptRunContextChecksTheClashFirst:

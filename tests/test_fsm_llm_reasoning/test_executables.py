@@ -28,7 +28,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.executable import Capability
 from fsm_llm.core.definitions.fsm import definition_digest
-from fsm_llm.core.results import RunResult
 from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import (
@@ -277,20 +276,6 @@ class TestTheHybridLoopIsBounded:
 
 def _solve(**inputs: Any) -> dict[str, Any]:
     return {"problem": _PROBLEM, **inputs}
-
-
-@pytest.fixture
-def solves(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
-    """What the executable hands ``asolve``; the solve itself is the real one."""
-    seen: list[tuple[str, dict[str, Any]]] = []
-    real = module.asolve
-
-    async def spy(problem: str, **options: Any) -> RunResult:
-        seen.append((problem, options))
-        return await real(problem, **options)
-
-    monkeypatch.setattr(module, "asolve", spy)
-    return seen
 
 
 @pytest.fixture

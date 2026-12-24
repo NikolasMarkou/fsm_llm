@@ -61,12 +61,6 @@ def _pay(ident: str = "pay", **extra: Any) -> dict[str, Any]:
     return _doc(fsm=fsm, ident=ident, inputs=(), outputs=("receipt",), **extra)
 
 
-def _ordered() -> dict[str, Any]:
-    """The ``_pay`` wait keyed by the run's ``order`` input (``correlation_key``)."""
-    fsm = _definition(correlation_key="order", returns={"receipt": "value.receipt"})
-    return _doc(fsm=fsm, ident="order", inputs=("order",), outputs=("receipt",))
-
-
 def _registry(*documents: dict[str, Any], executables: Any = ()) -> ExecutableRegistry:
     registry = ExecutableRegistry()
     for document in documents:
@@ -198,23 +192,6 @@ class TestTheCap:
             runner.close()
 
 
-class _MeetFirst:
-    """A lock whose FIRST take in each of two threads waits for the other thread's."""
-
-    def __init__(self, lock: Any) -> None:
-        self._lock, self._met = lock, threading.local()
-        self._barrier = threading.Barrier(2, timeout=_BOUND)
-
-    def __enter__(self) -> Any:
-        if not getattr(self._met, "done", False):
-            self._met.done = True
-            self._barrier.wait()
-        return self._lock.__enter__()
-
-    def __exit__(self, *exc_info: Any) -> Any:
-        return self._lock.__exit__(*exc_info)
-
-
 # ---- a restart ---------------------------------------------------------------------------------
 
 
@@ -258,11 +235,6 @@ class TestAStartThatStops:
             assert legs[-1].status is Status.OK and handle not in runner.list_waiting()
             assert run_marks(log.read(handle))[1]["status"] == "ok"
             runner.close()
-
-
-class TestADeployClosesNothing:
-    """Review R6 (D-038): the body that was logged decides whether a run continues, and only an
-    explicit leg ever closes one; ``load``, ``notify`` and ``publish`` never write ``run/end``."""
 
 
 class TestAStopOfALegLeavesTheRunOpen:
@@ -327,12 +299,6 @@ class TestWhatTheRunnerResumesWith:
                 "receipt": "R"
             }  # not a LogCorruptError
             runner.close()
-
-
-class TestACancelOutranksTheYesOfALeg:
-    """Review R7 (D-040): the approval gate of a leg sees the leg's cancel token, so the
-    approver's yes never runs a flagged tool after the host cancelled (the D-033 rule, which only
-    a bare ``API(context=)`` honoured)."""
 
 
 def _logged(log: EventLog, handle: str, key: str) -> list[Any]:

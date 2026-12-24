@@ -143,11 +143,6 @@ def _api(fsm_def: FSMDefinition, **kwargs: Any) -> tuple[API, str, MagicMock]:
 _A4_TRANSITION_KEY = "transition_classification"
 
 
-def _raw_data(api: API, conv_id: str) -> dict[str, Any]:
-    """The unfiltered instance context (``get_data`` strips internal keys)."""
-    return api.fsm_manager.instances[conv_id].context.data
-
-
 def _a2_state(transitions: list[Transition]) -> State:
     return State(
         id="start",
@@ -307,14 +302,6 @@ def _a7_fsm(read_keys: list[str] | None = None) -> FSMDefinition:
     )
 
 
-def _d3_aliased(levels: int) -> dict[str, Any]:
-    """3-way aliasing per level: 3**levels paths through ``levels + 1`` dicts."""
-    cur: dict[str, Any] = {"leaf": 1}
-    for _ in range(levels):
-        cur = {"a": cur, "b": cur, "c": cur}
-    return cur
-
-
 def _d3_walkers() -> dict[str, Any]:
     """The three context filters, each as ``data -> filtered``."""
     from fsm_llm.context import clean_context_keys
@@ -383,41 +370,6 @@ def _d3_run_in_thread(fn: Any, data: Any, hang_seconds: float = _D3_HANG_S) -> _
         box.get("error"),
         box.get("cpu", float("inf")) if finished else float("inf"),
     )
-
-
-def _d3_run_bounded(
-    fn: Any,
-    data: Any,
-    cpu_seconds: float,
-    hang_seconds: float = _D3_HANG_S,
-    attempts: int = 3,
-) -> tuple[bool, Any]:
-    """Run ``fn(data)`` in a daemon thread; ``(finished, result)``.
-
-    ``finished`` means the worker ended AND used at most *cpu_seconds* of CPU
-    time (callers multiply the budget by ``timing_factor``); the wall clock only
-    guards against a hang (*hang_seconds*).
-
-    Interface contract (plan d454fd62 step 120): a run that FINISHED but spent
-    more than *cpu_seconds* is repeated, up to *attempts* runs in all, and the
-    cheapest run counts. CPU time is not immune to a host at load 70 (cache and
-    SMT contention stretched a 0.83 s walk past a 2 s budget once); a genuine
-    regression is over budget on every run, a contention spike is not. A hang
-    (unfinished worker) is never repeated: it is reported at once, so an
-    exponential walk costs one kill switch, not *attempts* of them. *attempts* of
-    1 restores the single-shot behaviour.
-    """
-    run = _d3_run_in_thread(fn, data, hang_seconds)
-    best = run
-    for _ in range(attempts - 1):
-        if not best.finished or best.cpu_seconds <= cpu_seconds:
-            break
-        run = _d3_run_in_thread(fn, data, hang_seconds)
-        if run.finished and run.cpu_seconds < best.cpu_seconds:
-            best = run
-        elif not run.finished:
-            best = run
-    return (best.finished and best.cpu_seconds <= cpu_seconds, best.result)
 
 
 def _c3_fsm() -> FSMDefinition:
@@ -535,55 +487,6 @@ def _fake_response(content: str) -> MagicMock:
     resp.choices = [MagicMock()]
     resp.choices[0].message.content = content
     return resp
-
-
-def _color_fsm() -> dict:
-    return {
-        "name": "ColorBot",
-        "description": "typed field seam",
-        "version": "4.1",
-        "initial_state": "profile",
-        "persona": "Concise.",
-        "states": {
-            "profile": {
-                "id": "profile",
-                "description": "collect color",
-                "conversation": {
-                    "purpose": "Learn favorite color",
-                    "field_extractions": [
-                        {
-                            "field_name": "favorite_color",
-                            "field_type": "str",
-                            "extraction_instructions": "Favorite color, one word.",
-                            "required": True,
-                        }
-                    ],
-                    "response_instructions": "Reply in one short sentence.",
-                },
-                "transitions": [
-                    {
-                        "target_state": "done",
-                        "description": "got color",
-                        "conditions": [
-                            {
-                                "description": "has color",
-                                "requires_context_keys": ["favorite_color"],
-                            }
-                        ],
-                    }
-                ],
-            },
-            "done": {
-                "id": "done",
-                "description": "end",
-                "conversation": {
-                    "purpose": "end",
-                    "response_instructions": "Say goodbye.",
-                },
-                "transitions": [],
-            },
-        },
-    }
 
 
 def _stream_chunk(text: str) -> MagicMock:
@@ -935,111 +838,6 @@ class _Prov:
         return dict(self.api.get_data(self.cid))
 
 
-def _typed_fsm() -> dict:
-    """ra01: int and bool configs; a gate fires on ``years_old == 25`` (int)."""
-    return {
-        "name": "Typed",
-        "description": "typed drift seam",
-        "version": "4.1",
-        "initial_state": "s",
-        "persona": "x",
-        "states": {
-            "s": {
-                "id": "s",
-                "description": "d",
-                "conversation": {
-                    "purpose": "collect",
-                    "extraction_instructions": "Extract years_old and is_subscribed.",
-                    "field_extractions": [
-                        {
-                            "field_name": "years_old",
-                            "field_type": "int",
-                            "extraction_instructions": "age",
-                            "required": True,
-                        },
-                        {
-                            "field_name": "is_subscribed",
-                            "field_type": "bool",
-                            "extraction_instructions": "sub",
-                            "required": True,
-                        },
-                    ],
-                    "response_instructions": "Reply.",
-                },
-                "transitions": [
-                    {
-                        "target_state": "adult",
-                        "description": "years_old is 25",
-                        "priority": 200,
-                        "conditions": [
-                            {
-                                "description": "a",
-                                "requires_context_keys": ["years_old"],
-                                "logic": {"==": [{"var": "years_old"}, 25]},
-                            }
-                        ],
-                    },
-                ],
-            },
-            "adult": {
-                "id": "adult",
-                "description": "d",
-                "conversation": {
-                    "purpose": "p",
-                    "response_instructions": "ok",
-                },
-                "transitions": [],
-            },
-        },
-    }
-
-
-def _gate_fsm() -> dict:
-    """repro5: a transition gated on ``is_verified == True``; the bulk pass has
-    instructions but no per-field config beyond the auto-minted gate key."""
-    return {
-        "name": "Gate",
-        "description": "gate flip seam",
-        "version": "4.1",
-        "initial_state": "gate",
-        "persona": "x",
-        "states": {
-            "gate": {
-                "id": "gate",
-                "description": "d",
-                "conversation": {
-                    "purpose": "verify",
-                    "extraction_instructions": "Extract the user's stated details.",
-                    "response_instructions": "Reply.",
-                },
-                "transitions": [
-                    {
-                        "target_state": "admin",
-                        "description": "verified users only",
-                        "priority": 200,
-                        "conditions": [
-                            {
-                                "description": "verified",
-                                "requires_context_keys": ["is_verified"],
-                                "logic": {"==": [{"var": "is_verified"}, True]},
-                            }
-                        ],
-                    }
-                ],
-            },
-            "admin": {
-                "id": "admin",
-                "description": "d",
-                "conversation": {
-                    "purpose": "admin",
-                    "response_instructions": "Admin area.",
-                },
-                "transitions": [],
-            },
-        },
-    }
-
-
 def _reentry_fsm() -> dict:
     """repro1: one loopable state so a turn does Pass 2 only.
 
@@ -1228,48 +1026,6 @@ class _BulkProv(_Prov):
         self.field, self.bulk = field or {}, bulk or {}
         self.api.converse(message, self.cid)
         return dict(self.api.get_data(self.cid))
-
-
-class _ClassBulkProv(_BulkProv):
-    """``_BulkProv`` with the REAL Classifier over a scripted
-    ``fsm_llm.llm.providers.litellm.completion`` (fixed intent and confidence)."""
-
-    def __init__(
-        self,
-        fsm: dict,
-        intent: str,
-        confidence: float,
-        initial_context: dict | None = None,
-    ):
-        super().__init__(fsm, initial_context)
-        self.intent, self.confidence = intent, confidence
-
-    def _classifier_completion(self, **kwargs):
-        return _fake_response(
-            json.dumps(
-                {
-                    "reasoning": "r",
-                    "intent": self.intent,
-                    "confidence": self.confidence,
-                    "entities": {},
-                }
-            )
-        )
-
-    def _completion(self, **kwargs):
-        if _is_classifier_call(kwargs):
-            return self._classifier_completion(**kwargs)
-        return super()._completion(**kwargs)
-
-
-def _classified_bulk_fsm() -> dict:
-    """ra02: `intent` is classification-owned (threshold 0.7) and gates the only
-    transition; the state also has `extraction_instructions` (bulk pass runs)."""
-    fsm = _classified_fsm()
-    fsm["states"]["triage"]["conversation"]["extraction_instructions"] = (
-        "Extract the intent the user expresses and any topic."
-    )
-    return fsm
 
 
 def _extract_field(reply: str, field_type: str = "str"):
@@ -1720,18 +1476,6 @@ def _isolated(
     if stdout is not None:
         assert done.stdout.strip() == stdout
     return done
-
-
-def executor_table_without(kind: str):
-    """A copy of the module table of state executors that holds no executor of *kind*."""
-    from fsm_llm.core.names import NameRegistry
-    from fsm_llm.engine.kinds import registry as ex
-
-    table: NameRegistry = NameRegistry("state_kinds")
-    for name, executor in ex._EXECUTORS.items():
-        if name != kind:
-            table.register(name, executor)
-    return table
 
 
 @contextlib.contextmanager

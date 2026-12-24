@@ -51,8 +51,6 @@ from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 
-_DOCUMENTS = ("react", "reflexion")
-_GRAPHS = ("react", "react_approval", "reflexion", "reflexion_approval")
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 
 _ROWS = tuple(runs.GRAPH_ROWS)
@@ -518,10 +516,3 @@ class TestTheDifferenceVocabularyCatchesWhatItDoesNotList:
         a = self._request({"a": {"x": 1, "y": 2}, "b": 2})
         b = self._request({"b": 2, "a": {"y": 2, "x": 1}})
         assert "unexplained" in diff.explain(a, b)
-
-
-def _first_difference(got: list[dict], want: list[dict]) -> str:
-    for index, (a, b) in enumerate(zip(got, want, strict=False)):
-        if a != b:
-            return f"request {index} ({a['label']} vs {b['label']}) differs"
-    return f"{len(got)} requests against {len(want)} recorded"

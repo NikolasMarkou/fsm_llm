@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import re
 from pathlib import Path
@@ -15,14 +14,7 @@ from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.untrusted_reply import reply_budget
-from fsm_llm.core.definitions import (
-    FieldExtractionRequest,
-    FieldExtractionResponse,
-    ResponseGenerationRequest,
-    ResponseGenerationResponse,
-)
 from fsm_llm.frontmatter import split_frontmatter
-from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
 from fsm_llm_skills import SkillLimits, load_skills
@@ -43,7 +35,6 @@ _TOOLS = ("skill_list", "skill_load", "skill_read")
 _MARKERS = ("namepwn-1", "DESCPWN-2", "BODYPWN-3", "FILEPWN-4", "TEXTPWN-5")
 _M_NAME, _M_DESC, _M_BODY, _M_FILE, _M_TEXT = _MARKERS
 _ESC, _BIDI, _NUL = chr(0x1B), chr(0x202E), chr(0)
-_ZWJ_RUN = (chr(0x1F600) + chr(0x200D)) * 1600  # joiners fall on page edges
 _FILES = {"a/" + "f" * 90: "z" * 5000}
 _LONG = "\n".join(f"line {i:04d} " + "x" * 60 for i in range(120))
 
@@ -300,75 +291,3 @@ class TestInjection:
         assert _M_DESC in outputs[0] and _M_NAME in outputs[0]
         assert _M_FILE in outputs[1] and _M_BODY in outputs[1]
         assert _M_TEXT in outputs[2]
-
-
-class TestClamping:
-    _GARBAGE = (None, [1, 2], {"a": 1}, 10**400, True, "abc", -7, 2.5, float("inf"))
-
-
-class _ReactScript(LLMInterface):
-    """Answers the ReAct think extractions from a script: one ``(tool, input)``
-    per think turn (``None`` ends the run); the conclude turn is canned."""
-
-    def __init__(self, steps: list[tuple[str | None, dict[str, Any]]]) -> None:
-        self.model, self.steps, self.turn = "mock-model", steps, -1
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        self.turn += request.field_name == "tool_name"
-        tool, params = self.steps[min(self.turn, len(self.steps) - 1)]
-        value = {
-            "tool_name": tool,
-            "tool_input": params,
-            "should_terminate": tool is None,
-        }.get(request.field_name)
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=1.0,
-            reasoning="script",
-            is_valid=value is not None,
-        )
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="The limit is 6218 KB.", reasoning="x"
-        )
-
-
-_BAD_IMPORTS = "subprocess runpy importlib shlex ctypes multiprocessing pty".split()
-_BAD_CALLS = ("exec", "eval", "compile", "__import__")
-_BAD_OS = re.compile(r"system|popen|exec\w*|spawn\w*|posix_spawn\w*")
-
-
-def _violations(source: str) -> list[str]:
-    """Execution primitives in *source*: imports, ``exec``/``eval``/``compile``
-    calls and ``os.system``/``popen``/``exec*``/``spawn*`` (a method named
-    ``compile`` on another object, such as ``re.compile``, is fine)."""
-    found: list[str] = []
-    tree = ast.parse(source)
-    os_names = {"os"} | {  # ``import os as o`` makes ``o.system`` the same call
-        a.asname
-        for n in ast.walk(tree)
-        if isinstance(n, ast.Import)
-        for a in n.names
-        if a.name == "os" and a.asname
-    }
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            mods = (
-                [a.name for a in node.names]
-                if isinstance(node, ast.Import)
-                else [node.module or ""]
-            )
-            found += [m for m in mods if m.split(".")[0] in _BAD_IMPORTS]
-            if isinstance(node, ast.ImportFrom) and node.module == "os":
-                found += [a.name for a in node.names if _BAD_OS.fullmatch(a.name)]
-        elif isinstance(node, ast.Call):
-            fn = node.func
-            if isinstance(fn, ast.Name) and fn.id in _BAD_CALLS:
-                found.append(fn.id)
-            elif isinstance(fn, ast.Attribute) and ast.unparse(fn.value) in os_names:
-                found += [fn.attr] if _BAD_OS.fullmatch(fn.attr) else []
-    return found

@@ -139,14 +139,6 @@ async def _async_conversation(root: Path, *, silent: bool, census: Census) -> AP
     return api
 
 
-def _sync_conversation(root: Path, *, silent: bool, census: Census) -> API:
-    api = _api(root, silent=silent)
-    with census.watching():
-        cid, _ = api.start_conversation()
-        api.converse("my name is Ada", cid)
-    return api
-
-
 def _types(api: API) -> list[str]:
     log = api.event_log
     assert log is not None

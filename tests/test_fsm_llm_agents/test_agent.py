@@ -432,37 +432,6 @@ class TestAdaptSelfConsistencyParallelReactConstruction:
             )
 
 
-class TestOneSettingsPathForEveryPatternFile:
-    """What ten per-pattern copies of the same row said: the one ``Agent`` takes the model settings of
-    every pattern file the same way, has one ``run``, and a pattern with no tools keeps no registry."""
-
-    @staticmethod
-    def _needs(pattern: str) -> tuple[bool, dict[str, Any]]:
-        """(needs a tool registry, the keywords the file requires)."""
-        from fsm_llm.agents.definitions import ChainStep
-
-        chain = [
-            ChainStep(
-                step_id=f"s{i}",
-                name=f"Step {i}",
-                extraction_instructions="extract",
-                response_instructions="respond",
-            )
-            for i in range(2)
-        ]
-        return {
-            "rewoo": (True, {}),
-            "plan_execute": (True, {}),
-            "reflexion": (True, {}),
-            "evaluator_optimizer": (True, {}),
-            "maker_checker": (
-                False,
-                {"maker_instructions": "draft", "checker_instructions": "review"},
-            ),
-            "prompt_chain": (False, {"chain": chain}),
-        }.get(pattern, (False, {}))
-
-
 class TestAdaptSelfConsistencyRuns:
     def test_a_spent_clock_is_a_value_for_a_subrun_never_a_raise(self) -> None:
         from fsm_llm.agents.adapt_subtasks import sub_run
@@ -541,21 +510,6 @@ class TestStopsOfAdaptAndSelfConsistencyAreValues:
         result = agent.run("root task")
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
         assert llm.sub_tasks_seen == ["sub one"], "no further subtask starts"
-
-
-class TestThePlainPresetsOnAgent:
-    """``code-review``, ``summarize`` and ``data-extraction`` bind no hook and declare one option each (a
-    sampling temperature): ``Agent`` sends the requests and ends with the outcome ``Agent`` does, for the
-    same scripted model (plan f2de25c6 step 4.1; there is no golden row of their own)."""
-
-    @staticmethod
-    def _run(maker: Any) -> tuple[list[dict[str, Any]], Any]:
-        from tests.pattern_runs import _frozen_today, _request_row, _tools
-
-        model = ScriptedModel()
-        with _frozen_today():
-            result = maker(_tools(), model).run("Find the alpha thing, then report it")
-        return [_request_row(call, req) for call, req in model.log], result
 
 
 def _final(text: str) -> Any:

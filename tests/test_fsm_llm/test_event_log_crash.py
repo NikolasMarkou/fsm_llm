@@ -47,16 +47,12 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.runtime import EventLog, is_checkpoint, unresolved_tool_calls
 from fsm_llm.runtime.stores import JsonlWriter, jsonl, read_events
-from fsm_llm.testing import ScriptedLLM, final_reply
-from tests.conftest import current_timing_factor
+from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm import event_log_parity_cells as cells
 from tests.test_fsm_llm.event_log_support import (
-    CHILD_MODULE,
     _Dead,
-    child_process,
     reopen_after_kill,
-    wait_ready,
     writer_bound,  # noqa: F401  (autouse: every test runs at bound None and 0)
 )
 from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
@@ -412,44 +408,6 @@ def _last_seq(path: Path) -> int:
         return writer.last_seq
     finally:
         writer.close()
-
-
-def _run_until_blocked_then_kill(root: Path, ready: Path, err: Path) -> None:
-    """Start the child, wait for its ready file, kill it with ``Popen.kill()``.
-
-    The wait is a bounded number of polls (scaled by the timing factor), not a clock read; a
-    child that exits early fails the test with the tail of its stderr.
-    """
-    with child_process([CHILD_MODULE, str(root), str(ready)], err) as proc:
-        wait_ready(proc, ready, err)
-        proc.kill()  # SIGKILL on POSIX, TerminateProcess on Windows: the portable kill
-        proc.wait(timeout=60 * current_timing_factor())
-
-
-def _assert_resumes_and_continues(
-    root: Path, cid: str, expected: dict[str, Any]
-) -> None:
-    with EventLog(root) as reopened:
-        llm = child.ChildLLM([final_reply("5")])
-        api = API.from_definition(
-            child.tool_fsm(),
-            llm_interface=llm,
-            event_log=reopened,
-        )
-        new_id, state = api.resume(cid)
-        assert (
-            child.view(api, new_id) == expected
-        )  # the last committed turn, transcript included
-        unknown = state.unknown_tool_calls
-        assert [(c["call_id"], c["status"]) for c in unknown] == [
-            ("in-flight", "unknown")
-        ]
-        assert llm.call_history == []  # the resume retried nothing
-        step = api.advance(
-            new_id
-        )  # the conversation continues from the stored transcript
-        assert step.state_after == "done" and api.has_conversation_ended(new_id)
-        assert [r.messages[1:] for r in llm.requests] == [expected["transcript"]]
 
 
 class TestThisFile:

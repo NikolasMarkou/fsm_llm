@@ -15,9 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from fsm_llm import API
 from fsm_llm.__main__ import main_cli
-from fsm_llm.engine.executables import ExecutableRegistry
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import spawn_support as spawn
 
@@ -29,30 +27,6 @@ def _quiet_kid() -> dict[str, Any]:
         "c1",
         kc._state("c1", response_instructions="C1.", transitions=[kc._go("c2")]),
         kc._state("c2", response_instructions="C2.", transitions=[kc._go("c3")]),
-        kc._state("c3", set={"result": "child-done"}, response_instructions="C3."),
-    )
-    return spawn.envelope("kid", fsm, outputs=("result",))
-
-
-def _asking_kid() -> dict[str, Any]:
-    """A child that waits for the user to say ``go``."""
-    fsm = kc._fsm(
-        "Kid",
-        "c1",
-        kc._state(
-            "c1",
-            extraction_instructions="Extract go.",
-            required_context_keys=["go"],
-            response_instructions="Ask.",
-            transitions=[
-                kc._go(
-                    "c3",
-                    conditions=kc._when(
-                        "go", {"==": [{"var": "go"}, True]}, "the user said go"
-                    ),
-                )
-            ],
-        ),
         kc._state("c3", set={"result": "child-done"}, response_instructions="C3."),
     )
     return spawn.envelope("kid", fsm, outputs=("result",))
@@ -86,24 +60,6 @@ def _host() -> dict[str, Any]:
         kc._state("done", response_instructions="Done."),
         kc._state("sorry", response_instructions="Sorry."),
     )
-
-
-class TestFinishCalls:
-    def _chat(self, kid: dict[str, Any]) -> tuple[API, str]:
-        registry = ExecutableRegistry()
-        registry.add_document(kid)
-        api = API.from_definition(
-            _host(), llm_interface=spawn.Gated(block=None), targets=registry
-        )
-        conversation_id, _ = api.start_conversation()
-        return api, conversation_id
-
-    def _say(self, api: API, conversation_id: str, message: str) -> str:
-        from fsm_llm.engine.api.chat_calls import finish_calls
-
-        return finish_calls(
-            api, conversation_id, api.converse(message, conversation_id)
-        )
 
 
 class TestTheCli:

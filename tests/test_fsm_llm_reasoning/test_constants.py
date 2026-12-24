@@ -22,10 +22,6 @@ class TestReasoningType:
             ReasoningType("nonexistent")
 
 
-class TestOrchestratorStates:
-    """Test OrchestratorStates constants."""
-
-
 class TestDefaults:
     """Test Defaults configuration values."""
 
@@ -49,17 +45,5 @@ class TestDefaults:
         assert solve_step_budget(strategy, classifier) == 180
 
 
-class TestHandlerOnlyKeys:
-    """D-054 of plan 944e2692: the orchestrator's handler-owned keys."""
-
-
-class TestErrorMessages:
-    """Test error message templates."""
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-
-
-class TestMagicNumberConstants:
-    """F-011: Magic numbers should be in Defaults, not hardcoded."""

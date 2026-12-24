@@ -401,8 +401,6 @@ class TestTheDecision:
 
 
 # --------------------------------------------------------------------------------------
-def graph_branch(result: str, **branch: Any) -> dict[str, Any]:
-    return {"graph": {"fsm": leaf_fsm(result), "outputs": ["result"]}, **branch}
 
 
 # --------------------------------------------------------------------------------------
@@ -596,7 +594,3 @@ class TestARestart:
 # --------------------------------------------------------------------------------------
 # the definition
 # --------------------------------------------------------------------------------------
-def _fsm_with(branches: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
-    fsm = fan({"branches": branches})["body"]["fsm"]
-    fsm.update(extra)
-    return fsm

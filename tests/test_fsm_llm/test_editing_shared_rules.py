@@ -116,9 +116,7 @@ def _skills(root: Path) -> _Editor:
 
 
 _UNSAFE = "the target is a link, a special file or not where it should be"
-_TOO_LARGE = "the file is over the size limit"
 _CONFLICT = "the file changed since it was read"
-_IO = "the file system refused the operation"
 
 
 @pytest.fixture(params=[_okf, _skills], ids=["okf", "skills"])
@@ -136,11 +134,6 @@ def _refused(
         act()
     assert caught.value.details == {"code": code}
     assert str(caught.value) == message
-
-
-def _digest_of(editor: _Editor, name: str = "a.md") -> str:
-    digest: str = editor.read(name)["digest"]
-    return digest
 
 
 posix = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes and FIFOs")

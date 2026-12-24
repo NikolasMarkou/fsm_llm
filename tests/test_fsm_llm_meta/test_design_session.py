@@ -514,37 +514,6 @@ class TestRefusedChangeIsCarried:
 # --------------------------------------------------------------------------- (e2) still moves on
 
 
-def _story_session(
-    *edits: str, rounds: int = 0
-) -> tuple[DesignSession, ScriptedMetaLLM]:
-    """A built story ``start -> mid -> end`` whose ``mid`` only narrates (an open edge)."""
-    build = _fsm_reply(
-        ("start", (), True),
-        ("mid", (), True),
-        ("end", (), True),
-        edges=[_go("start", "mid"), _go("mid", "end")],
-    )
-    llm = ScriptedMetaLLM(builds=[build, *edits])
-    return _built(llm, max_repair_rounds=rounds), llm
-
-
-# the hold edit as the owner wrote it: the gated edge beside the old open edge to the same state
-_HOLD = [
-    {
-        "op": "update_state",
-        "state_id": "mid",
-        "extraction_instructions": "Set ready_after_mid when the user asks to go on",
-    },
-    {
-        "op": "add_transition",
-        "from_state": "mid",
-        "target_state": "end",
-        "description": "The user asks to go on",
-        "when": {"key": "ready_after_mid", "op": "exists", "value": ""},
-    },
-]
-
-
 class TestStillMovesOn:
     """Plan fbd481b2 step 8.1 (pass 3, concern 5): an accepted edit that leaves a state moving on
     at every message says so in plain words, in the ``Still open`` style of ``/fix``."""
@@ -635,53 +604,6 @@ class TestHostileText:
 
 
 # --------------------------------------------------------------------------- (h) the design object
-
-# a literal copy of the shape of findings/design-contract.md (key -> accepted types)
-_NONE = type(None)
-DESIGN_KEYS: dict[str, tuple[type, ...]] = {
-    "active": (bool,),
-    "kind": (str, _NONE),
-    "loaded_name": (str, _NONE),
-    "session_name": (str, _NONE),
-    "editable": (bool,),
-    "editable_reason": (str,),
-    "model_label": (str,),
-    "versions": (list,),
-    "can_undo": (bool,),
-    "can_redo": (bool,),
-    "suggestions": (list,),
-    "check": (dict, _NONE),
-    "diff": (dict, _NONE),
-    "run": (dict, _NONE),
-}
-VERSION_KEYS = {"number", "source", "change", "is_valid", "warning_count", "current"}
-SUGGESTION_KEYS = {"number", "severity", "code", "where", "title", "detail", "change"}
-CHECK_KEYS = {"kind", "is_valid", "needs_repair", "errors", "warnings", "info"}
-FINDING_KEYS = {"severity", "code", "where", "message", "fix", "repairable"}
-DIFF_KEYS = {"from", "to", "kind", "text", "changes"}
-CHANGE_KEYS = {"area", "op", "key", "fields"}
-
-
-def _assert_shape(design: dict[str, Any]) -> None:
-    assert set(design) == set(DESIGN_KEYS)
-    for key, types in DESIGN_KEYS.items():
-        assert isinstance(design[key], types), (key, design[key])
-    for row in design["versions"]:
-        assert set(row) == VERSION_KEYS
-        assert isinstance(row["number"], int) and isinstance(row["current"], bool)
-        assert isinstance(row["warning_count"], int)
-    for row in design["suggestions"]:
-        assert set(row) == SUGGESTION_KEYS
-    check = design["check"]
-    if check is not None:
-        assert set(check) == CHECK_KEYS
-        for f in (*check["errors"], *check["warnings"]):
-            assert set(f) == FINDING_KEYS
-    diff = design["diff"]
-    if diff is not None:
-        assert set(diff) == DIFF_KEYS
-        assert all(set(c) == CHANGE_KEYS for c in diff["changes"])
-    json.dumps(design)  # JSON-ready
 
 
 # --------------------------------------------------------------------------- (i) mutants

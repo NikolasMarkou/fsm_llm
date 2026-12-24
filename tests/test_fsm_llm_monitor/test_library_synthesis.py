@@ -123,13 +123,6 @@ class TestTheLaunchUnderALibrary:
         assert snapshot["context_data"]["synthesis_result"]["status"] == "failed"
 
 
-class TestWhatTheLaunchBuilds:
-    def _built(self, client, seams, **extra) -> dict[str, Any]:
-        assert _launch(client, **extra).status_code == 200
-        (kwargs,) = seams.built
-        return kwargs
-
-
 class TestWithoutALibrary:
     def test_the_old_refusal_stays_and_no_registry_is_built(self, seams):
         client = _serve()

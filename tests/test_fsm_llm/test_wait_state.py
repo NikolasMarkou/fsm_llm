@@ -81,46 +81,6 @@ def _definition(config: dict[str, Any] | None = None, **state: Any) -> dict[str,
     }
 
 
-def _owned(**state: Any) -> dict[str, Any]:
-    """`_definition` with a wait keyed by `order_id`, which the definition lists in
-    `handler_only_keys` (the host owns it, D-050)."""
-    data = _definition(_wait(correlation_key="order_id"), **state)
-    data["handler_only_keys"] = ["order_id"]
-    return data
-
-
-def _with_a_call_state(data: dict[str, Any]) -> dict[str, Any]:
-    """*data* plus a reachable `call` state whose result key is `call_result` (`done` calls
-    it, and `sorry` stays the terminal state)."""
-    data["states"]["ask"] = {
-        "id": "ask",
-        "description": "A call",
-        "call": {"target": "t", "on_failure": "sorry"},
-        "transitions": [
-            {
-                "target_state": "sorry",
-                "description": "settled",
-                "conditions": [
-                    {
-                        "description": "a result",
-                        "requires_context_keys": ["call_result"],
-                        "logic": {
-                            "in": [
-                                {"var": "call_result.status"},
-                                ["ok", "failed", "aborted"],
-                            ]
-                        },
-                    }
-                ],
-            }
-        ],
-    }
-    data["states"]["done"]["transitions"] = [
-        {"target_state": "ask", "description": "then call"}
-    ]
-    return data
-
-
 def _refusals() -> list[tuple[str, dict[str, Any]]]:
     return [
         ("no notice", {"on_failure": "sorry"}),

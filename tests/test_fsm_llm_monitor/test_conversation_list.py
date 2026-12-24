@@ -24,9 +24,6 @@ from tests.test_fsm_llm_monitor import conversation_list_corpus as corpus
 GOLDEN_PATH = (
     Path(__file__).resolve().parents[1] / "fixtures" / "conversation_list_golden.json"
 )
-RUNNING_FSMS = (
-    corpus.FSM_COUNT - 1
-)  # fsm04 is a completed instance: never listed as active
 
 
 @pytest.fixture(scope="module")

@@ -162,30 +162,6 @@ class TestTheKeysOfARunPayload:
         assert sorted(v for k, v in value.items() if k != "receipt") == [1, 2]
 
 
-class TestACallDoneKeepsTheEngineFields:
-    """``handle``, ``status`` and ``reason`` of a ``call_done`` are engine vocabulary: unlabelled
-    when they hold what the engine writes, so a gate reads them with ``==``."""
-
-    _HANDLE = "11111111-1111-4111-8111-111111111111"
-
-    def _taken(self, payload: Any, correlation: str | None = None) -> Any:
-        api = API.from_definition(
-            _definition(notice="call_done"),
-            llm_interface=ScriptedLLM(default_response="r"),
-        )
-        cid, _ = api.start_conversation()
-        api.advance(cid)
-        api.notify(
-            cid,
-            "call_done",
-            payload,
-            correlation=correlation or self._HANDLE,
-            source=RUN,
-        )
-        frame = api.conversation_stacks[cid][-1].conversation_id
-        return api.fsm_manager.copy_raw_context_data(frame)["wait_result"]["value"]
-
-
 class TestTheLabelledSizeIsJudgedAtNotify:
     def test_a_payload_the_labels_push_over_the_return_cap_is_refused(self):
         """Accepted on the parent and failed later as ``return_keys_missing``. Kills: a cap read

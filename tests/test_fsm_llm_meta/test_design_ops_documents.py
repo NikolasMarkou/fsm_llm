@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.meta.builders.executables import Target
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm_design import EditLane, EditOutcome, apply_ops
 from fsm_llm_design.decompile import spec_text
@@ -39,10 +38,6 @@ AGENT: dict[str, Any] = {
     "task_template": "Plan this: {{request}}",
     "options": {},
 }
-TARGETS = (
-    Target("reasoning.analytical", "text", ""),
-    Target("reasoning.critical", "text", ""),
-)
 
 
 def _ops(*ops: Any) -> str:

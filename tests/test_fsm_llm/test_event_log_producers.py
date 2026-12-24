@@ -959,41 +959,6 @@ def _request() -> ResponseGenerationRequest:
     return ResponseGenerationRequest(system_prompt="Greet.", user_message="hi")
 
 
-def _extracting_fsm(site: str) -> dict[str, Any]:
-    """One silent state that needs `name` (bulk or per-field extraction), then `done`."""
-    gate = [
-        {
-            "description": "named",
-            "requires_context_keys": ["name"],
-            "logic": {"has_context": "name"},
-        }
-    ]
-    where: dict[str, Any] = (
-        {"required_context_keys": ["name"]}
-        if site == "bulk"
-        else {
-            "field_extractions": [
-                {
-                    "field_name": "name",
-                    "field_type": "str",
-                    "extraction_instructions": "the name",
-                }
-            ]
-        }
-    )
-    ask = _state(
-        "ask",
-        transitions=[{"target_state": "done", "description": "go", "conditions": gate}],
-        **where,
-    )
-    return {
-        "name": "Extract",
-        "description": "d",
-        "initial_state": "ask",
-        "states": {"ask": ask, "done": _state("done", response_instructions="bye")},
-    }
-
-
 class TestTheStreamRecorder:
     def test_a_consumed_stream_writes_one_response_not_abandoned(self, log: EventLog):
         llm = ScriptedLLM(stream_chunks=["a", "b"])

@@ -21,7 +21,7 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.agents import Agent, ToolAnnotations, tool
-from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegistry
+from fsm_llm.agents.tool_registries import RetryingToolRegistry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
@@ -45,12 +45,6 @@ def _params(fn: Any) -> dict[str, Any]:
     """The ``parameters`` object ``get_json_schemas`` emits for ``@tool`` *fn*."""
     registry = ToolRegistry()
     registry.register(fn._tool_definition)
-    return registry.get_json_schemas()[0]["function"]["parameters"]
-
-
-def _registered_params(fn: Any, **kwargs: Any) -> dict[str, Any]:
-    registry = ToolRegistry()
-    registry.register_function(fn, name="t", description="d", **kwargs)
     return registry.get_json_schemas()[0]["function"]["parameters"]
 
 
@@ -201,9 +195,6 @@ def _failing_registry(
     return registry
 
 
-_CALL = ToolCall(tool_name="pay", parameters={"amount": "9"})
-
-
 class TestRetryRule:
     def test_unknown_tool_is_not_retried(self):
         registry = RetryingToolRegistry(max_retries=3)
@@ -265,17 +256,6 @@ class TestPolicyGatedToolIsNotRetried:
 # ---------------------------------------------------------------------------
 
 
-def _execute_implementations() -> list[type[ToolRegistry]]:
-    from fsm_llm.agents.tool_registries import OverlayToolRegistry
-
-    return [
-        ToolRegistry,
-        CachingToolRegistry,
-        RetryingToolRegistry,
-        OverlayToolRegistry,
-    ]
-
-
 class TestGatedKeyword:
     def test_the_engine_passes_gated_only_for_a_granted_call(self):
         seen: list[bool] = []
@@ -309,12 +289,6 @@ def _capture_warnings() -> tuple[Any, list[str], int]:
     captured: list[str] = []
     sink_id = logger.add(lambda msg: captured.append(str(msg)), level="WARNING")
     return logger, captured, sink_id
-
-
-def _tool_thread(name: str) -> threading.Thread:
-    threads = [t for t in threading.enumerate() if t.name == f"fsm-llm-tool-{name}"]
-    assert len(threads) == 1, threads
-    return threads[0]
 
 
 class TestTimeoutEnforced:
@@ -389,22 +363,6 @@ def _wait_for_thread(name: str, timeout: float = 5.0) -> None:
 class _Color(str, enum.Enum):
     RED = "red"
     BLUE = "blue"
-
-
-class _Size(enum.IntEnum):
-    S = 1
-    L = 2
-
-
-def _paint(color: _Color, size: _Size = _Size.S) -> str:
-    """Paint the fence."""
-    return f"{color.value} {int(size)}"
-
-
-def _enum_registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register_function(_paint, name="paint")
-    return registry
 
 
 class TestRefParametersKeepTheirType:
@@ -490,16 +448,6 @@ class _OldRegistry(ToolRegistry):
         return super().execute(tool_call)
 
 
-class _KwargsRegistry(ToolRegistry):
-    def execute(self, tool_call: ToolCall, **kwargs: Any) -> ToolResult:
-        return super().execute(tool_call, **kwargs)
-
-
 def _with_tool(registry: ToolRegistry) -> ToolRegistry:
     registry.register_function(lambda q: q, name="echo", description="Echo q")
     return registry
-
-
-class TestGatedKeywordRequired:
-    """Refused where ``gated=`` can be passed (a graph run of the agent's own tools), before
-    any model call."""

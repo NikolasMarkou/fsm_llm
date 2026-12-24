@@ -75,7 +75,3 @@ class TestAnAgentRaisesWhenUnset:
     def test_unset_raises(self, unset):
         with pytest.raises(ModelNotConfiguredError):
             create_agent("react", [_noop])
-
-
-class TestMetaDocumentsNameNoModel:
-    """The agent artifact is a preset document: it has no model field to leave unset."""

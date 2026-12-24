@@ -112,10 +112,6 @@ class TestREWOOEvidenceSubstitution:
 # ---------------------------------------------------------------------------
 
 
-class TestREWOOConstants:
-    """Tests for REWOO-specific constants."""
-
-
 # ---------------------------------------------------------------------------
 # REWOO plan execution handler
 # ---------------------------------------------------------------------------

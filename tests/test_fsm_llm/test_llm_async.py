@@ -11,9 +11,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
-import json
-import warnings
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -22,10 +20,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from litellm.types.utils import (
     Choices,
-    EmbeddingResponse,
     Message,
     ModelResponse,
-    Usage,
 )
 
 from fsm_llm.core.definitions import (
@@ -312,41 +308,7 @@ class TestEveryMethodGivesTheSameOnBothNames:
             assert (llm.usage().calls, llm.usage().errors) == (1, 1), method
 
 
-class TestTheApologyRetryIsOneBody:
-    """21cd7f8e/D-020: an empty reply is retried once, whichever name made the call."""
-
-
 # --- the stream: lazy, equal on both names, closing it closes the provider stream ------
-
-
-def _stream_script(*items: Any, closed: list[str] | None = None) -> tuple[Any, Any]:
-    """Provider scripts for ``completion`` and ``acompletion`` that stream ``items``.
-
-    An item is a chunk or an exception to raise at that point; ``closed`` gets one entry
-    when the provider's generator is closed (finished, failed or closed early).
-    """
-
-    def run() -> Iterator[Any]:
-        try:
-            for item in items:
-                if isinstance(item, Exception):
-                    raise item
-                yield item
-        finally:
-            if closed is not None:
-                closed.append("closed")
-
-    async def arun() -> AsyncIterator[Any]:
-        try:
-            for item in items:
-                if isinstance(item, Exception):
-                    raise item
-                yield item
-        finally:
-            if closed is not None:
-                closed.append("closed")
-
-    return (lambda **_: run()), (lambda **_: arun())
 
 
 _STREAM_REQUEST = _METHODS["generate_response"][0]
@@ -374,12 +336,6 @@ async def _stream(llm: LiteLLMInterface, transport: str) -> list[Any]:
 # --- the real library: litellm's own ``mock_response`` answers, no network, no patch -----
 
 
-class TestTheRealLibrary:
-    """Unit doubles cannot show how litellm's wrappers behave (its stream is both sync and
-    async, and its async side needs a loop): one pass through the real ``completion`` and
-    ``acompletion`` for every kind of call."""
-
-
 # --- the subclass guard (D-009): it warns, it never changes dispatch -------------------
 
 _TWINS = (
@@ -391,13 +347,6 @@ _TWINS = (
     "_send",
     "_make_llm_call",
 )
-
-
-def _define(**members: Any) -> tuple[type, list[warnings.WarningMessage]]:
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        cls = type("Sub", (LiteLLMInterface,), members)
-    return cls, caught
 
 
 async def _a(self: Any, *args: Any, **kwargs: Any) -> None:
@@ -459,24 +408,6 @@ _EMBEDDER = "fsm_llm.llm.providers.embedder"
 _TEXTS = ["a", "b"]
 
 
-def _vectors(**params: Any) -> EmbeddingResponse:
-    data = [
-        {"object": "embedding", "index": i, "embedding": [float(i), 1.0]}
-        for i in range(len(params["input"]))
-    ]
-    return EmbeddingResponse(
-        model="m", data=data, usage=Usage(prompt_tokens=4, total_tokens=4)
-    )
-
-
-def _one_vector_for_two_texts(**params: Any) -> EmbeddingResponse:
-    return _vectors(input=["only"])
-
-
-def _down(**params: Any) -> Any:
-    raise ConnectionError("down")
-
-
 def _cancelled(**params: Any) -> Any:
     raise asyncio.CancelledError()
 
@@ -513,16 +444,3 @@ class TestTheEmbedderTwin:
 def _schema(*names: str) -> ClassificationSchema:
     intents = [IntentDefinition(name=n, description=f"The {n} intent") for n in names]
     return ClassificationSchema(intents=intents, fallback_intent=names[-1])
-
-
-def _one(intent: str) -> str:
-    return json.dumps({"reasoning": "r", "intent": intent, "confidence": 0.9})
-
-
-_MANY = json.dumps({"intents": [{"intent": "buy", "confidence": 0.9}]})
-# (method, the replies of a success, the requests a success sends)
-_CLASSIFIERS = {
-    "classify": (_one("buy"),),
-    "classify_multi": (_MANY,),
-    "hierarchical": (_one("sales"), _one("buy")),
-}

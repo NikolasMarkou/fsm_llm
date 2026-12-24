@@ -37,7 +37,6 @@ from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.test_fsm_llm.event_log_support import (
     _reply,
-    _Wrapper,
     llm_call,
     sync_stream,
     tree_bytes,
@@ -50,7 +49,6 @@ _SECRETS = {
     "api_base": "http://secret-host:1",
     "extra_headers": {"Authorization": "Bearer SECRET-bearer"},
 }
-_SECRET_TEXT = ("sk-SECRET-key-0001", "secret-host", "SECRET-bearer")
 
 
 def _llm() -> LiteLLMInterface:
@@ -275,26 +273,6 @@ def _read_stream(llm: Any, request: Any, *, abandon_after: int | None = None) ->
         finally:
             call.stream_done("".join(chunks))
     return "".join(chunks)
-
-
-class _ClosingStream(_Wrapper):
-    """A wrapper that keeps a second reference to the provider generator it hands out."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.held: list[Any] = []
-        self.closed = 0
-
-    def generate_response_stream(self, request: Any) -> Any:
-        def provider() -> Any:
-            try:
-                yield from ("a", "b", "c")
-            finally:
-                self.closed += 1
-
-        stream = provider()
-        self.held.append(stream)  # another reference keeps the generator alive
-        return stream
 
 
 class TestAStreamLinksItsOwnRequestOnly:

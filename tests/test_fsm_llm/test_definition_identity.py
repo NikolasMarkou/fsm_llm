@@ -7,8 +7,6 @@ reference every row compares with.
 from __future__ import annotations
 
 import ast
-import hashlib
-import json
 from pathlib import Path
 from typing import Any
 
@@ -40,18 +38,6 @@ _DEFINITIONS = {
     "synthesize": kc._synth_fsm(),
     "handler_only_keys": _two_states("HandlerOnly", handler_only_keys=["note"]),
 }
-_FEATURE = {
-    "classification": "classification_extractions",
-    "completion": "llm",
-    "synthesize": "synthesize",
-    "handler_only_keys": "handler_only_keys",
-}
-
-
-def _literal(definition: FSMDefinition) -> tuple[str, str]:
-    """The recipe as it stood inline: (digest, canonical text)."""
-    text = json.dumps(definition.model_dump(exclude_defaults=True), sort_keys=True)
-    return hashlib.sha256(text.encode()).hexdigest(), text
 
 
 _ALL = {**_DEFINITIONS, **_CORPUS}  # the five shapes, then every built-in

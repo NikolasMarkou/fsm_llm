@@ -26,25 +26,6 @@ from tests.test_fsm_llm_meta.conftest import (
 # compile_when
 # ---------------------------------------------------------------------------
 
-_EXACT = [
-    (
-        {"key": "size", "op": "==", "value": "large"},
-        {"==": [{"var": "size"}, "large"]},
-    ),
-    (
-        {"key": "size", "op": "!=", "value": "large"},
-        {"!=": [{"var": "size"}, "large"]},
-    ),
-    ({"key": "age", "op": ">", "value": "18"}, {">": [{"var": "age"}, 18]}),
-    ({"key": "age", "op": ">=", "value": "18"}, {">=": [{"var": "age"}, 18]}),
-    ({"key": "age", "op": "<", "value": "18.5"}, {"<": [{"var": "age"}, 18.5]}),
-    ({"key": "age", "op": "<=", "value": "-3"}, {"<=": [{"var": "age"}, -3]}),
-    (
-        {"key": "topping", "op": "in", "value": "ham, olives ,,cheese"},
-        {"in": [{"var": "topping"}, ["ham", "olives", "cheese"]]},
-    ),
-]
-
 
 class TestCompileWhen:
     def test_every_op_with_a_missing_or_wrong_typed_value_is_refused(self, subtests):

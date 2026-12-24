@@ -482,17 +482,6 @@ class TestAStoredProcedureUnderAStrictPolicy:
         assert rig.state == "booked" and rig.result["procedure_id"] == approved
 
 
-class TestTheGraphIsJudgedAgainBeforeItRuns:
-    def _until_compiled(self, rig: Rig) -> None:
-        rig.step_until(
-            lambda r: (
-                r.depth == 1
-                and r.state == "solve"
-                and "synthesis_result_graph" in r.data
-            )
-        )
-
-
 def _reworded(graph: dict[str, Any]) -> dict[str, Any]:
     swapped = copy.deepcopy(graph)
     for state in swapped["states"].values():

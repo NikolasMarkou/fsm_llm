@@ -19,10 +19,8 @@ from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     CompletionRequest,
     CompletionResponse,
-    FSMContext,
     FSMDefinition,
 )
-from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.meta.constants import (
     MetaBuilderStates,
@@ -87,25 +85,6 @@ class TestStructure:
             for source, state in fsm.states.items()
             for edge in state.transitions
         } == _EDGES
-
-
-class TestRouting:
-    """Transitions on the documented keys, through core's evaluator."""
-
-    @staticmethod
-    def _evaluate(fsm: FSMDefinition, state: str, data: dict[str, Any]) -> Any:
-        return TransitionEvaluator().evaluate_transitions(
-            fsm.states[state], FSMContext(data=data)
-        )
-
-    def _next(self, fsm: FSMDefinition, state: str, data: dict[str, Any]) -> str | None:
-        return self._evaluate(fsm, state, data).deterministic_transition
-
-
-class TestBuildRequest:
-    @staticmethod
-    def _run(schema: dict[str, Any]) -> dict[str, Any]:
-        return schema["properties"]["steps"]["items"]["properties"]["run"]
 
 
 # ---------------------------------------------------------------------------

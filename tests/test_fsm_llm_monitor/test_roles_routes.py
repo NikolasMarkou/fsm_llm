@@ -22,15 +22,6 @@ from tests.test_fsm_llm_monitor.test_roles_wiring import _PIPELINE
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
-_LEGACY_NODE_KEYS = {
-    "id",
-    "label",
-    "description",
-    "purpose",
-    "is_initial",
-    "is_terminal",
-}
-
 
 def _serve(catalog=None, library=None) -> TestClient:
     manager = _manager()

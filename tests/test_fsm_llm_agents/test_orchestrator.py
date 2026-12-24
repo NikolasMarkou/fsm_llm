@@ -51,11 +51,3 @@ class TestOrchestratorFSM:
     def test_default_task_description(self):
         fsm = build_orchestrator_fsm()
         assert fsm["description"] == "Orchestrator-Workers agent"
-
-
-class TestOrchestratorConstants:
-    """Tests for orchestrator-related constants."""
-
-
-class TestAllCollectedTypedExtraction:
-    """D-009: ``collect`` declares ``all_collected`` as a typed bool extraction."""

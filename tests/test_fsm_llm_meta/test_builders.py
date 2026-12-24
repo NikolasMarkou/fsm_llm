@@ -123,10 +123,6 @@ class TestFSMBuilderReportsAnOrphanOnce:
 # ===================================================================
 
 
-class TestSerializationAndProgressEdges:
-    """Two edges the step 89 mutation proof found no test for (only a differential saw others)."""
-
-
 class TestBuilderEdgesOnlyTheDifferentialSaw:
     """Edges of the builders that no earlier test pinned (step 89 mutation proof).
 

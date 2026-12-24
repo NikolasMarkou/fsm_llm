@@ -198,23 +198,6 @@ def scripted(monkeypatch):
     return llm
 
 
-def _needs_a_host_key() -> dict:
-    """Loads, and reads ``color``, which only the host's ``initial_context`` can supply."""
-    data = _good()
-    data["states"]["start"]["transitions"][0]["conditions"] = [
-        {
-            "description": "red",
-            "logic": {"==": [{"var": "color"}, "red"]},
-        }
-    ]
-    return data
-
-
-class TestHostInputs:
-    """Step 11: the validate and save routes take ``inputs`` (the context keys the host
-    provides) so an FSM that reads ``initial_context`` is not called wrong."""
-
-
 class TestLaunchByName:
     def test_an_unknown_name_is_404(self, client):
         resp = client.post(

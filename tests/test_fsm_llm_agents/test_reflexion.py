@@ -5,19 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.agents import Agent
-from fsm_llm.agents.constants import (
-    ContextKeys,
-)
 from fsm_llm.core.definitions import (
-    DataExtractionResponse,
-    FieldExtractionRequest,
-    FieldExtractionResponse,
     FSMDefinition,
-    ResponseGenerationRequest,
-    ResponseGenerationResponse,
 )
-from fsm_llm.core.expressions import evaluate_logic
-from fsm_llm.llm import LLMInterface
 from tests.agent_reads import watch
 from tests.pattern_fsms import build_reflexion_fsm
 from tests.test_fsm_llm_agents.support import (
@@ -82,45 +72,14 @@ class TestReflexionFSM:
         )
 
 
-class TestReflexionModels:
-    """Tests for Reflexion-specific Pydantic models."""
-
-
 # ---------------------------------------------------------------------------
 # Reflexion constants
 # ---------------------------------------------------------------------------
 
 
-class TestReflexionConstants:
-    """Tests for Reflexion-specific constants."""
-
-
 # ---------------------------------------------------------------------------
 # D-008: conclude needs tool evidence (plan-2026-09-24T091842-c1d5bfbc)
 # ---------------------------------------------------------------------------
-
-
-class _FieldMapLLM(LLMInterface):
-    """Mock LLM returning ``field_map[name]`` for every extracted field."""
-
-    def __init__(self, field_map: dict[str, Any]) -> None:
-        self.model = "mock-model"
-        self.field_map = field_map
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        value = self.field_map.get(request.field_name)
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=value,
-            confidence=0.9 if value is not None else 0.0,
-            reasoning="mock",
-            is_valid=value is not None,
-        )
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(message="final answer", reasoning="mock")
 
 
 def _run_recording_states(agent: Any) -> tuple[Any, list[str]]:
@@ -132,121 +91,3 @@ def _run_recording_states(agent: Any) -> tuple[Any, list[str]]:
 
     watch(agent, on_step=_hook)
     return agent.run("What is 2 + 2?"), states
-
-
-def _conclude_conditions(fsm: dict[str, Any], state: str) -> list[dict[str, Any]]:
-    for transition in fsm["states"][state]["transitions"]:
-        if transition["target_state"] == "conclude":
-            return transition["conditions"]
-    raise AssertionError(f"{state} has no conclude edge")
-
-
-def _conclude_passes(fsm: dict[str, Any], state: str, ctx: dict[str, Any]) -> bool:
-    return all(
-        bool(evaluate_logic(c["logic"], ctx)) for c in _conclude_conditions(fsm, state)
-    )
-
-
-_ANSWER_FROM_MEMORY: dict[str, Any] = {
-    ContextKeys.TOOL_NAME: ContextKeys.NO_TOOL,
-    ContextKeys.TOOL_INPUT: {},
-    ContextKeys.SHOULD_TERMINATE: True,
-    ContextKeys.EVALUATION_PASSED: False,
-    ContextKeys.EVALUATION_SCORE: 0.1,
-    ContextKeys.REFLECTION: "use a tool",
-    ContextKeys.FINAL_ANSWER: "4",
-}
-
-
-class TestReflexionConcludeNeedsEvidence:
-    """Turn-1 ``should_terminate=True`` with no tool must not conclude (D-008), on the graph: the
-    ``premature`` state sends the run back to think with the instruction to use a tool first."""
-
-
-_BUDGET_MODES: dict[str, dict[str, Any]] = {
-    "memory": {
-        "tool_name": "none",
-        "should_terminate": True,
-        "evaluation_passed": True,
-    },
-    "tool_fail_eval": {
-        "tool_name": "search",
-        "tool_input": {"q": "a"},
-        "should_terminate": False,
-        "evaluation_passed": False,
-    },
-    "tool_pass": {
-        "tool_name": "search",
-        "tool_input": {"q": "a"},
-        "should_terminate": True,
-        "evaluation_passed": True,
-    },
-    "none_noterm": {
-        "tool_name": "none",
-        "should_terminate": False,
-        "evaluation_passed": False,
-    },
-    "missing_eval": {
-        "tool_name": "search",
-        "tool_input": {"q": "a"},
-        "should_terminate": True,
-    },
-}
-
-
-class _ScriptedBehaviourLLM(LLMInterface):
-    """One fixed model behaviour; a field outside the script is not extracted."""
-
-    def __init__(self, script: dict[str, Any]) -> None:
-        self.model = "mock"
-        self.values = {
-            "evaluation_score": 0.5,
-            "final_answer": "ANS",
-            "reasoning": "r",
-            "reflection": "x",
-            **script,
-        }
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        name = request.field_name
-        known = name in self.values
-        return FieldExtractionResponse(
-            field_name=name,
-            value=self.values.get(name),
-            confidence=0.9 if known else 0.0,
-            reasoning="m",
-            is_valid=known,
-        )
-
-    def extract_bulk_data(self, request: Any) -> DataExtractionResponse:
-        return DataExtractionResponse(extracted_data={})
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(message="R", reasoning="m")
-
-
-class TestForcedStopFromEvaluate:
-    """Every
-    budget ends cleanly. Pre-fix, ``max_iterations=1`` raised
-    BudgetExhaustedError in 3 of these 5 behaviours: ``evaluate`` had no exit
-    on the forced stop alone, so the run cycled evaluate -> reflect -> think
-    to the 3-turn ceiling."""
-
-
-class TestThinkTurnsPerLimit:
-    """A graph run counts think turns, as ``AgentSettings.max_iterations`` says (D-017 of plan
-    b6b24aef): a run that never concludes gets N think turns and N - 1 tool turns."""
-
-
-class _RecordingBehaviourLLM(_ScriptedBehaviourLLM):
-    """A scripted model that records the fields it was asked to extract."""
-
-    def __init__(self, script: dict[str, Any]) -> None:
-        super().__init__(script)
-        self.asked: list[str] = []
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        self.asked.append(request.field_name)
-        return super().extract_field(request)

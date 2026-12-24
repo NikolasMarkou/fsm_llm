@@ -32,7 +32,6 @@ import argparse
 import os
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -167,15 +166,6 @@ class TestEnvFileFlagOnEachCli:
         assert len(_lines(err)) == 1, err
 
 
-@pytest.mark.parametrize("cli", _ALL)
-class TestUnreadableEnvFile:
-    """An env file that exists and cannot be read or decoded is one stderr
-    line and exit 1 for every model CLI, with the path and the class of failure
-    and never a byte of the file (plan 9283c1fd G4, D-008, D-011)."""
-
-    _MARK = "SECRETMARK"
-
-
 class TestMonitorEventLogPath:
     """``--event-log`` names a directory of logs: an existing path that is not
     one is refused at startup (plan 9283c1fd G4 gap 2), a missing path and a
@@ -307,33 +297,6 @@ class TestMonitorFile:
         assert len(_lines(err)) == 1, err
 
 
-class TestEvalUsageStillExits1:
-    """AGENTS.md: ``fsm-llm-eval`` exits 1 for a usage error, 2 only below
-    ``--fail-under``; the new flag must not change that."""
-
-
-class TestNoModelClisHaveNoFlag:
-    """``--help`` of the four CLIs that call no model never lists the flag."""
-
-    @staticmethod
-    def _help(module: str, argv: list[str], monkeypatch, capsys) -> str:
-        import fsm_llm.core.verify.cli as validator
-        import fsm_llm.core.visualize.cli as visualizer
-        import fsm_llm_okf.cli as okf
-        import fsm_llm_skills.cli as skills
-
-        with pytest.raises(SystemExit) as stop:
-            if module == "okf_cli":
-                okf.main(argv)
-            elif module == "agent_skills_cli":
-                skills.main(argv)
-            else:
-                monkeypatch.setattr(sys, "argv", [module, *argv])
-                (validator if module == "validator" else visualizer).main_cli()
-        assert stop.value.code == 0
-        return capsys.readouterr().out
-
-
 # Child-process proofs. Each child is one interpreter start with the rule-13
 # environment (model server on a closed port, local model-cost map), a temporary
 # working directory and a scrubbed environment; the timeout is long because a
@@ -353,49 +316,11 @@ def _run(args: list[str], cwd: Path, **extra_env: str):
     )
 
 
-# A probe replaces the first step after model resolution, prints the model the
-# CLI resolved as ``MODEL=<name>`` and stops the process with exit 0.
-_EVAL_PROBE = """
-import sys
-import fsm_llm.eval.__main__ as cli
-
-def probe(config, model, dataset):
-    print("MODEL=" + model)
-    sys.exit(0)
-
-cli.create_run_dir = probe
-sys.exit(cli.main_cli(["run", DATASET, "--env-file", ENV_FILE]))
-"""
-
-_MONITOR_PROBE = """
-import os, sys
-import uvicorn
-import fsm_llm_monitor.__main__ as cli
-
-class Server:
-    started = True
-    def __init__(self, config): pass
-    def run(self):
-        print("MODEL=" + os.environ.get("LLM_MODEL", "<unset>"))
-        sys.exit(0)
-
-uvicorn.Server = Server
-sys.argv = ["fsm-llm-monitor", "--no-browser", "--env-file", ENV_FILE]
-cli.main_cli()
-"""
-
 _REAL = {
     "eval": ["-m", "fsm_llm.eval", "run", str(_DATASET)],
     "meta": ["-m", "fsm_llm.meta.cli"],
     "monitor": ["-m", "fsm_llm_monitor", "--no-browser"],
 }
-
-
-def _probe_script(body: str, env_file: Path) -> str:
-    return (
-        f"DATASET = {str(_DATASET)!r}\nENV_FILE = {str(env_file)!r}\n"
-        + textwrap.dedent(body)
-    )
 
 
 class TestRealProcesses:

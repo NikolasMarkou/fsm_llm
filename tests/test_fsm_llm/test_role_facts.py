@@ -467,18 +467,5 @@ class TestRoleNeedingACatalogIsAValueError:
         assert "fast" in str(caught.value)
 
 
-_FLAGS = {"requires_approval": False, "read_only": True, "open_world": None}
-
-
 def _codes(report) -> list[str]:
     return [f.code for f in report.findings if f.code in CODES]
-
-
-class TestAllowListFacts:
-    """Step 39.9 (C-04): the facts of ``fsm-llm-meta --allow-roles`` are what a builder may write,
-    not a host catalog: the catalog rules judge nothing against them."""
-
-
-class TestFactsNames:
-    """Step 39.9 (C-07): a name no role can carry is refused by ``from_dict`` as the role file
-    refuses it, in one line that names the kind and the position and never the name."""

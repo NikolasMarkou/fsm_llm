@@ -13,28 +13,6 @@ from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.remote import RemoteAgentTool
 from fsm_llm.core.codes import Reason, Status, status_of_stop_reason
 
-# (member name, wire string, old success)
-OLD_TABLE = [
-    ("ANSWERED", "answered", True),
-    ("EVIDENCE", "evidence", True),
-    ("MAX_ITERATIONS", "max_iterations", False),
-    ("FORCED_PASS", "forced_pass", False),
-    ("STALLED", "stalled", False),
-    ("VERIFICATION_FAILED", "verification_failed", False),
-    ("NO_RESULT", "no_result", False),
-    ("GATE_FAILED", "gate_failed", False),
-    ("ENDED", "ended", False),
-    ("TRUNCATED", "truncated", False),
-]
-OLD_FORCED = {
-    "max_iterations",
-    "forced_pass",
-    "stalled",
-    "gate_failed",
-    "ended",
-    "truncated",
-}
-
 
 class TestStopReasonIsAnEnum:
     def test_from_string_refuses_unknown_values(self):
@@ -78,8 +56,3 @@ class TestAPeerStopReasonStaysText:
         run = tool._run_result({"answer": None, "success": True})
         assert (run.status, run.answer) == (Status.OK, "")
         assert tool._answer({"answer": None}) == ""
-
-
-class TestTheServerKeepsTheWireString:
-    """An A2A server answers with the plain wire string of a StopReason member, read from the ``RunResult`` an
-    ``Agent`` returns (its stop reason, iterations and tools are ``detail`` keys)."""

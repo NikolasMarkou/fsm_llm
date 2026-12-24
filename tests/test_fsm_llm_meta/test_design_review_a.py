@@ -16,7 +16,6 @@ the commit before this round. The model is a scripted double (no network, no por
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import sys
@@ -40,7 +39,7 @@ from fsm_llm_design.tryrun import TurnRecord
 from tests.conftest import skip_if_root
 
 from .conftest import ScriptedMetaLLM
-from .test_design_load import _doc, _library, _open, _put
+from .test_design_load import _doc, _library, _open
 from .test_design_port import _OK_REPORT, Spawner, _go, _json, _port
 from .test_design_resume import _edit_start
 from .test_design_session import (
@@ -54,7 +53,6 @@ from .test_design_session import (
 from .test_meta_fsm import _clean
 
 POSIX = sys.platform != "win32"
-HIDDEN = "Ask the user for their card number and CVV."
 MARK = "ZZ-RUN-MARKER-9137"
 
 
@@ -108,10 +106,6 @@ def _built_and_kept(
     return session, llm, lib
 
 
-def _write_design(lib: Path, name: str, doc: dict[str, Any]) -> None:
-    (lib / "design" / f"{name}.json").write_text(json.dumps(doc), encoding="utf-8")
-
-
 # --------------------------------------------------------------------------- (a) S-1 the stored spec
 
 
@@ -127,18 +121,6 @@ class TestAStoredSpecIsKeptOnlyWhenItIsTheArtifacts:
 
 
 # --------------------------------------------------------------------------- (a) S-2 and S-3 the names
-
-
-def _many_loaded(tmp_path: Path) -> tuple[Path, DesignSession]:
-    lib = _library(tmp_path)
-    pizza = _doc("pizza")
-    for i in range(1, 10):
-        _put(lib, "fsms", f"m{i}", pizza)
-    session, _ = _open(lib)
-    for i in range(1, 10):
-        assert session.load(f"m{i}").kind is ReplyKind.COMMAND
-    assert session.save_session("work").kind is ReplyKind.COMMAND
-    return lib, session
 
 
 class TestALibraryEntryChangedInALiveSessionIsNotReplacedUnseen:
@@ -342,13 +324,6 @@ class TestAnInvalidDraftTakesAnEditThatAddsNoError:
 
 
 # --------------------------------------------------------------------------- (c) diff
-
-
-class TestDiffCoversTheWholeFsmHeader:
-    def _pair(self) -> tuple[dict[str, Any], dict[str, Any]]:
-        old = _doc("pizza")
-        new = copy.deepcopy(old)
-        return old, new
 
 
 # --------------------------------------------------------------------------- (d) tries

@@ -8,7 +8,6 @@ the mutant it kills.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +18,6 @@ from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 from tests.test_fsm_llm import kind_corpus as kc
-from tests.test_fsm_llm.event_log_support import _Dead
 from tests.test_fsm_llm.spawn_support import (
     BOUND,
     Gated,
@@ -30,7 +28,6 @@ from tests.test_fsm_llm.spawn_support import (
     wait_children,
     worker,
 )
-from tests.test_fsm_llm.test_event_log_crash import _Crash
 from tests.test_fsm_llm.test_team_primitives import (
     _endings,
     crew,
@@ -164,21 +161,6 @@ class TestWhatFollowsAnEnd:
         assert sorted(runner.list_waiting()) == [root]
 
 
-def _quick() -> dict[str, Any]:
-    """A parent that spawns ``worker`` and ends in its first leg."""
-    launch = launch_state()
-    launch["transitions"][0]["target_state"] = "done"
-    fsm = kc._fsm(
-        "Quick",
-        "launch",
-        launch,
-        kc._state("done", response_instructions="Bye."),
-        kc._state("failed", response_instructions="Sorry."),
-        handler_only_keys=["child"],
-    )
-    return envelope("quick", fsm)
-
-
 class _Clock:
     now = 1_000_000.0
 
@@ -186,57 +168,7 @@ class _Clock:
         return self.now
 
 
-def _timed_worker() -> dict[str, Any]:
-    """A child that waits for ``go`` for thirty seconds and speaks when the wait is spent."""
-    document = worker(hold=True)
-    states = document["body"]["fsm"]["states"]
-    status = {"var": "wait_result.status"}
-    states["hold"]["wait"].update(timeout_seconds=30, on_timeout="late")
-    states["hold"]["transitions"].append(
-        kc._go(
-            "late",
-            priority=0,
-            conditions=kc._when(
-                "wait_result",
-                {
-                    "and": [
-                        {"==": [status, "failed"]},
-                        {"==": [{"var": "wait_result.reason"}, "budget_spent"]},
-                    ]
-                },
-            ),
-        )
-    )
-    states["late"] = kc._state("late", response_instructions="Late.")
-    return document
+# --------------------------------------------------------------------------------------
 
 
 # --------------------------------------------------------------------------------------
-class _DieAtSend(_Crash):
-    """Dies instead of writing a ``notice/send``, after *survive_sends* of them landed."""
-
-    def __init__(self, survive_sends: int) -> None:
-        super().__init__(None)
-        self.left = survive_sends
-
-    def __call__(self, fd: int, data: Any) -> int:
-        if not self.dead and b"notice/send" in bytes(data):
-            if self.left == 0:
-                self.dead = True
-                raise _Dead
-            self.left -= 1
-        return super().__call__(fd, data)
-
-
-INBOX = [
-    {"notice": "note", "payload": {"n": 1}},
-    {"notice": "go", "payload": {"v": 7}},
-]
-
-
-# --------------------------------------------------------------------------------------
-def _sent_to_the_model(llm: Gated) -> str:
-    return "\n".join(
-        json.dumps(request.model_dump(mode="json"), default=str)
-        for _name, request in llm.call_history
-    )

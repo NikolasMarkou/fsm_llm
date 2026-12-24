@@ -146,10 +146,6 @@ def _make_pipeline(fsm_def=None, llm=None):
 # ══════════════════════════════════════════════════════════════
 
 
-class TestBuildFieldConfigsFromState:
-    """Tests for ConversationPass1._build_field_configs_from_state."""
-
-
 # ══════════════════════════════════════════════════════════════
 # 2. Multi-pass extraction in _aexecute_data_extraction
 # ══════════════════════════════════════════════════════════════
@@ -420,48 +416,6 @@ class TestStateExtractionFields:
 # ══════════════════════════════════════════════════════════════
 
 
-def _scoped_field_fsm(read_keys, field_keys):
-    """One state with a field extraction that names ``field_keys``; a state-level
-    ``context_scope`` with ``read_keys`` is added when it is not ``None``."""
-    state = {
-        "id": "a",
-        "description": "A",
-        "conversation": {
-            "purpose": "p",
-            "response_instructions": "say a",
-            "field_extractions": [
-                {
-                    "field_name": "note",
-                    "field_type": "str",
-                    "extraction_instructions": "get the note",
-                    "context_keys": field_keys,
-                }
-            ],
-            "required_context_keys": ["note"],
-        },
-        "transitions": [{"target_state": "b", "description": "go", "priority": 100}],
-    }
-    if read_keys is not None:
-        state["context_scope"] = {"read_keys": read_keys}
-    return {
-        "name": "ScopedField",
-        "description": "d",
-        "initial_state": "a",
-        "persona": "p",
-        "states": {
-            "a": state,
-            "b": {
-                "id": "b",
-                "description": "B",
-                "conversation": {
-                    "purpose": "end",
-                    "response_instructions": "bye",
-                },
-            },
-        },
-    }
-
-
 def _field_requests(fsm, initial_context):
     from fsm_llm import API
     from fsm_llm.testing import MockLLM2Interface
@@ -472,9 +426,3 @@ def _field_requests(fsm, initial_context):
     llm.call_history.clear()
     api.converse("hi", cid)
     return [req for name, req in llm.call_history if name == "extract_field"]
-
-
-class TestFieldExtractionObeysReadKeys:
-    """A field with explicit ``context_keys`` is narrowed by the state's ``read_keys``
-    first (the classifier rule, D-047 of plan 8a03483a); it used to read raw data.
-    Mutant: the scoping skipped in ``fields.py``."""

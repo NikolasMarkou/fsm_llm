@@ -6,8 +6,6 @@ Tests for the best-effort witness of an edge outside the G6a fragment (plan
 
 from typing import Any
 
-from fsm_llm.core.definitions import FSMContext, FSMDefinition
-from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.synthesis import dryrun
 from fsm_llm.synthesis.dryrun import analyze_dryrun, edge_witnesses
 
@@ -27,14 +25,6 @@ def _ask(logic: Any, kind: str = "int", names=("a", "b"), **extra: Any):
         ),
         _state("done"),
     )
-
-
-def _opens(definition: FSMDefinition, found: dict[str, Any] | None) -> bool:
-    state = definition.states["ask"]
-    result = TransitionEvaluator().evaluate_transitions(
-        state, FSMContext(data=found or {})
-    )
-    return result.deterministic_transition == "done"
 
 
 class TestWhatTheFallbackDoesNotDo:

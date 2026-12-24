@@ -260,36 +260,6 @@ class TestGatesAreUntouchedAndTheBuilderIsOperatorOrigin:
         assert operator.is_valid, operator.errors
 
 
-def _ghost() -> dict[str, Any]:
-    """A document whose role names a connection the facts do not hold: what the assembly can
-    never write, so only the checker can judge it."""
-    return {
-        "name": "G",
-        "description": "d",
-        "initial_state": "a",
-        "roles": {"r": {"model": "ghost"}},
-        "states": {
-            "a": {
-                "id": "a",
-                "description": "a",
-                "conversation": {
-                    "purpose": "a",
-                    "response_instructions": "x",
-                },
-                "role": "r",
-                "transitions": [{"target_state": "b", "description": "go"}],
-            },
-            "b": {
-                "id": "b",
-                "description": "b",
-                "conversation": {
-                    "purpose": "b",
-                },
-            },
-        },
-    }
-
-
 class _Spy:
     def __init__(self, real: Any) -> None:
         self.real, self.catalogs = real, []
@@ -297,12 +267,3 @@ class _Spy:
     def __call__(self, data: Any, *args: Any, **kwargs: Any) -> Any:
         self.catalogs.append(kwargs.get("catalog"))
         return self.real(data, *args, **kwargs)
-
-
-class TestTheFiveCheckSitesTakeTheSameFacts:
-    """One site that misses the facts makes the judge and the repair text disagree."""
-
-    def _spy(self, monkeypatch, module: str) -> _Spy:
-        spy = _Spy(check_fsm)
-        monkeypatch.setattr(f"fsm_llm.meta.{module}.check_fsm", spy)
-        return spy

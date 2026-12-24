@@ -31,66 +31,6 @@ from tests.test_fsm_llm.support import (
 
 
 @pytest.fixture
-def valid_fsm_data():
-    """Fixture for a valid FSM definition."""
-    return {
-        "name": "Test FSM",
-        "description": "A test FSM for unit testing",
-        "version": "4.0",
-        "initial_state": "welcome",
-        "persona": "A friendly AI assistant",
-        "states": {
-            "welcome": {
-                "id": "welcome",
-                "description": "Welcome state",
-                "conversation": {
-                    "purpose": "Welcome the user",
-                    "response_instructions": "Greet the user warmly",
-                },
-                "transitions": [
-                    {
-                        "target_state": "collect_name",
-                        "description": "Transition to name collection",
-                        "priority": 1,
-                    }
-                ],
-            },
-            "collect_name": {
-                "id": "collect_name",
-                "description": "Name collection state",
-                "conversation": {
-                    "purpose": "Collect user's name",
-                    "extraction_instructions": "Extract the user's name from their input",
-                    "required_context_keys": ["name"],
-                },
-                "transitions": [
-                    {
-                        "target_state": "farewell",
-                        "description": "Transition to farewell",
-                        "conditions": [
-                            {
-                                "description": "Name has been provided",
-                                "requires_context_keys": ["name"],
-                            }
-                        ],
-                        "priority": 1,
-                    }
-                ],
-            },
-            "farewell": {
-                "id": "farewell",
-                "description": "Farewell state",
-                "conversation": {
-                    "purpose": "Say goodbye to the user",
-                    "response_instructions": "Say goodbye using the user's name",
-                },
-                "transitions": [],  # Terminal state
-            },
-        },
-    }
-
-
-@pytest.fixture
 def invalid_fsm_data_missing_initial():
     """Fixture for an invalid FSM definition with missing initial state."""
     return {
@@ -107,35 +47,6 @@ def invalid_fsm_data_missing_initial():
                 },
                 "transitions": [],
             }
-        },
-    }
-
-
-@pytest.fixture
-def invalid_fsm_data_orphaned_state():
-    """Fixture for an invalid FSM definition with an orphaned state."""
-    return {
-        "name": "Invalid FSM",
-        "description": "An invalid FSM for unit testing",
-        "version": "4.0",
-        "initial_state": "welcome",
-        "states": {
-            "welcome": {
-                "id": "welcome",
-                "description": "Welcome state",
-                "conversation": {
-                    "purpose": "Welcome the user",
-                },
-                "transitions": [],  # No transitions to other states
-            },
-            "orphaned": {
-                "id": "orphaned",
-                "description": "Orphaned state",
-                "conversation": {
-                    "purpose": "This state is orphaned",
-                },
-                "transitions": [],
-            },
         },
     }
 
@@ -192,10 +103,6 @@ def test_conversation_context_missing_keys():
     assert "age" in missing
     assert "phone" in missing
     assert "name" not in missing
-
-
-class TestGetConversationDataFiltering:
-    """Tests for internal key filtering in get_conversation_data()."""
 
 
 class TestGetConversationDataNestedFiltering:
@@ -514,8 +421,3 @@ class TestStep14CacheLock:
         assert loader_held, "the evictor never forced a cache miss"
         assert all("cache" not in held for held in loader_held)
         assert tracker.under_cache_lock() == []
-
-
-class TestFailedStartArms:
-    """Both calls between the registration and the greeting of a start, and the three ways
-    each can fail: nothing stays registered, and only an unexpected error is wrapped."""

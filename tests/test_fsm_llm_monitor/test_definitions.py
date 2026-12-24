@@ -137,14 +137,6 @@ class TestStubToolConfig:
         assert cfg.stub_response == "Tool executed successfully"
 
 
-class TestRequestModels:
-    """Verify request model defaults and serialization."""
-
-
-class TestDashboardConfigModels:
-    """Tests for custom dashboard configuration models."""
-
-
 class TestActivityItem:
     """Tests for the ActivityItem model."""
 
@@ -170,14 +162,6 @@ class TestActivityItem:
         assert d["item_type"] == "agent_task"
         assert d["status"] == "failed"
         assert d["is_terminal"] is True
-
-
-class TestMetricSnapshotExtended:
-    """Tests for the extended MetricSnapshot fields."""
-
-
-class TestBuilderStartRequestBounds:
-    """BuilderStartRequest field bounds (plan Step 8)."""
 
 
 class TestConfig:

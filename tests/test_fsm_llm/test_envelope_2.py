@@ -52,28 +52,6 @@ def _graph(**extra: Any) -> dict[str, Any]:
 
 
 _DECL = {"aliases": ["m"], "solution_key": "answer"}
-_OPTIONS = {"type": "object", "properties": {"n": {"type": "integer"}}}
-
-#: (document, label). Every mark of the shape, and what declares nothing.
-_LABELS = {
-    "fsm": (_doc(), "fsm"),
-    "strategy": (_doc(_graph(strategy=_DECL)), "strategy"),
-    "procedure": (_doc(metadata={"provenance": {}}), "procedure"),
-    "agent_empty": (_doc(_graph(agent={})), "pattern"),
-    "options": (_doc(_graph(options_schema=_OPTIONS, options={"n": 1})), "pattern"),
-    "variants": (_doc(_graph(variants={"v": []})), "pattern"),
-    "preset": (_doc({"extends": "base"}), "pattern"),
-    "empty_schema": (_doc(_graph(options_schema={"type": "object"})), "fsm"),
-    "empty_variants": (_doc(_graph(variants={})), "fsm"),
-    "pattern_beats_procedure": (
-        _doc(_graph(agent={}), metadata={"provenance": {}}),
-        "pattern",
-    ),
-    "strategy_beats_procedure": (
-        _doc(_graph(strategy=_DECL), metadata={"provenance": {}}),
-        "strategy",
-    ),
-}
 
 
 def test_an_empty_agent_block_is_part_of_the_template_identity() -> None:

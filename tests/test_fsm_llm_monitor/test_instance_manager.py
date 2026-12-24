@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from types import SimpleNamespace
-from typing import Any, ClassVar
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -22,10 +22,6 @@ from fsm_llm_monitor.instance_manager import (
 )
 from fsm_llm_monitor.instance_manager import agent as agent_mod
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
-
-
-class TestManagedClasses:
-    """Test the Managed* classes have correct defaults and UTC datetimes."""
 
 
 class TestInstanceManager:
@@ -153,45 +149,6 @@ class TestAttachApi:
         assert mgr.get_active_conversations() == ["c1", "c2"]
 
 
-class TestSnapshotInternalKeyHiding:
-    """`show_internal_keys=False` must actually hide the whole internal class.
-
-    Pins step 3 of plan-2026-07-20T040150-876e7164 (F-13). This was the
-    CONFIRMED leak: the dashboard's "hide internal keys" knob used a
-    case-sensitive `k.startswith("_")` check, so `system_`/`internal_`/`__`
-    keys were rendered in `ConversationSnapshot.context_data` regardless.
-    """
-
-    @staticmethod
-    def _api_with_context(context_data):
-        api = MagicMock()
-        api.fsm_manager.get_complete_conversation.return_value = {
-            "current_state": {"id": "collect", "description": "Collecting"},
-            "collected_data": context_data,
-            "conversation_history": [],
-            "last_extraction_response": None,
-            "last_transition_decision": None,
-            "last_response_generation": None,
-        }
-        api.get_stack_depth.return_value = 0
-        return api
-
-    _MIXED_CONTEXT: ClassVar[dict[str, str]] = {
-        "order_id": "A-1",
-        "_private": "no",
-        "system_password": "hunter2",
-        "internal_token": "tok",
-        "__dunder": "no",
-        "System_Password": "hunter2",
-        "Internal_token": "tok",
-        "SYSTEM_secret": "shh",
-    }
-
-
-class TestConversationCaching:
-    """Test ended conversation cache behavior."""
-
-
 class TestInstanceManagerListFilter:
     """Test list_instances with type filtering."""
 
@@ -297,16 +254,6 @@ class TestFindExamplesDir:
             examples.load_preset_json("basic/form_filling/fsm.json")
 
 
-class TestDisabledAgentTypes:
-    """A type that a form cannot supply (a Python object, two strings, a chain) or that
-    cannot work is not launchable: the rule of D-006 of plan 659c07c3 decides, never a table."""
-
-    def _make_manager(self) -> InstanceManager:
-        mgr = InstanceManager(config=MonitorConfig())
-        mgr.global_collector.cleanup()
-        return mgr
-
-
 class TestAgentConcurrencyHardening:
     """Snapshot-under-lock + dead-thread resolution (plan Step 4, D-003)."""
 
@@ -371,11 +318,6 @@ class TestAgentConcurrencyHardening:
         assert mgr.dashboard_config_version == v0 + 1
 
 
-class TestStubToolExecution:
-    """The stub
-    tools a launched agent gets (``stub_fn(**kwargs)``, no schema) must run."""
-
-
 # should_terminate is grounded only by the tool observation, so the scripted
 # run is: think (pick the tool), act (run it), think (conclude), conclude.
 _REACT_FACTS: dict = {
@@ -383,8 +325,6 @@ _REACT_FACTS: dict = {
     "tool_input": ({"query": "capital of France"}, "capital"),
     "should_terminate": (True, "is Paris"),
 }
-_REACT_TASK = "What is the capital of France?"
-_REACT_ANSWER = "The capital of France is Paris."
 
 _CHAT_FSM: dict = {
     "name": "NameCapture",
@@ -424,55 +364,6 @@ _CHAT_FSM: dict = {
         },
     },
 }
-
-
-def _event_path(collector) -> list[str]:
-    """Event kinds oldest first; a transition as ``kind:source>target``."""
-    return [
-        f"{e.event_type}:{e.source_state}>{e.target_state}"
-        if e.event_type == "state_transition"
-        else e.event_type
-        for e in reversed(collector.get_events(limit=0))
-    ]
-
-
-class TestAgentRunEventsOnTheCoreLoop:
-    """plan-2026-09-30T062855-07ad3f8c step 14: a launched agent runs on
-    core's bounded run (no user turns); the feed that reads the run's event log
-    still reports one event of each kind per step. The pinned
-    sequence is the one the same scripted run produced at d4b1626, where the
-    agent sent a "Continue." turn per step. The FSM chat path stays on
-    ``converse``."""
-
-    def _launch(self, monkeypatch):
-        import pytest
-
-        pytest.importorskip("fsm_llm.agents")
-        from fsm_llm.testing import PromptGroundedLLM
-        from fsm_llm_monitor.definitions import StubToolConfig
-        from fsm_llm_monitor.instance_manager import agent as agent_mod
-
-        llm = PromptGroundedLLM(facts=_REACT_FACTS, default_response=_REACT_ANSWER)
-        real = agent_mod.create_agent
-        monkeypatch.setattr(
-            agent_mod, "create_agent", lambda p, **kw: real(p, llm_interface=llm, **kw)
-        )
-        mgr = InstanceManager(config=MonitorConfig())
-        mgr.global_collector.cleanup()
-        managed = mgr.launch_agent(
-            agent_type="react",
-            task=_REACT_TASK,
-            tools_config=[
-                StubToolConfig(
-                    name="lookup",
-                    description="Look up a fact",
-                    stub_response=_REACT_ANSWER,
-                )
-            ],
-        )
-        managed.thread.join(10)
-        assert not managed.thread.is_alive(), "agent thread did not finish"
-        return mgr, managed, llm
 
 
 class _Secretive:
@@ -721,14 +612,6 @@ class TestTerminalSendKeepsTheConversationOpenWhenEndFails:
         assert inst.ended_conversation_ids == set()
 
 
-class TestOtelReenableDoesNotExportTwice:
-    """F-MI-09: a wrapper another exporter has superseded stays inert."""
-
-
-class TestInstanceEventFeed:
-    """F-MI-10: an instance's own collector sees its lifecycle events."""
-
-
 class TestCloseTearsDownEveryInstanceType:
     """F-MI-13: close() does what end_instance() does for agents, not only
     for FSMs."""
@@ -747,125 +630,6 @@ class TestCloseTearsDownEveryInstanceType:
 
 
 _PACKAGE = "fsm_llm_monitor.instance_manager"
-
-#: public name -> the module of the package that defines it (plan d454fd62 step 93)
-_MODULE_OF = {
-    "InstanceManager": "manager",
-    "ManagedAgent": "managed",
-    "ManagedFSM": "managed",
-    "LogFeed": "feed",
-    "find_examples_dir": "examples",
-    "load_preset_json": "examples",
-    "read_json_file": "examples",
-    "snapshot_from_api": "snapshots",
-    "validate_preset_id": "examples",
-}
-
-#: every method and property of the old single-module ``InstanceManager``, plus the ones
-#: added since (a new one is added here and owned by one mixin or the shell)
-_OLD_MEMBERS = frozenset(
-    {
-        "__init__",
-        "_active_owners",
-        "_agent_catalog",
-        "_attach_all",
-        "_cache_ended_conversation",
-        "_catalog_held",
-        "_check_agent_capacity",
-        "_check_instance_room",
-        "_close_fsm_api",
-        "_copy_progress",
-        "_emit_agent_run_events",
-        "_emit_event",
-        "_ended_snapshot",
-        "_evict_retired_roles",
-        "_finish_conversation",
-        "_get_agent",
-        "_get_fsm",
-        "_library_root",
-        "_get_typed",
-        "_held_by_instance",
-        "_make_room",
-        "_mark_conversation_ended",
-        "_new_collector",
-        "_owner_snapshot",
-        "_reconcile_agent",
-        "_record_event",
-        "_register_fsm",
-        "_register_instance",
-        "_resolve_fsm_data",
-        "_run_agent",
-        "_run_of",
-        "_run_pipeline",
-        "_setup_loguru_sink",
-        "_snapshot_from_api",
-        "_start_thread",
-        "_successor",
-        "_teardown",
-        "_usage_found",
-        "_usage_total",
-        "agent_preview",
-        "agent_progress",
-        "agent_types",
-        "attach_api",
-        "attach_event_log",
-        "attach_executables",
-        "attach_library",
-        "attach_okf",
-        "attach_roles",
-        "attach_skills",
-        "attach_tools",
-        "cancel_agent",
-        "cancel_pipeline",
-        "close",
-        "closed",
-        "config",
-        "dashboard_config",
-        "dashboard_config_version",
-        "end_conversation",
-        "end_instance",
-        "event_log",
-        "executable_registry",
-        "executables",
-        "get_active_conversations",
-        "get_agent_result",
-        "get_agent_status",
-        "get_all_activity_snapshots",
-        "get_all_conversation_snapshots",
-        "get_capabilities",
-        "get_conversation_snapshot",
-        "get_events",
-        "get_fsm_conversations",
-        "get_instance",
-        "get_instance_collector",
-        "get_metrics",
-        "global_collector",
-        "launch_agent",
-        "launch_fsm",
-        "library",
-        "library_reserved_ids",
-        "list_instances",
-        "okf_root",
-        "open_pipeline",
-        "pipeline_status",
-        "reload_executables",
-        "roles",
-        "run_pipeline",
-        "save_pipeline",
-        "send_message",
-        "skills_root",
-        "start_conversation",
-        "tools",
-    }
-)
-
-
-def _package_dir():
-    from pathlib import Path
-
-    import fsm_llm_monitor.instance_manager as facade
-
-    return Path(facade.__file__).parent
 
 
 class TestInstanceManagerPackageLayout:
@@ -1013,16 +777,6 @@ def _chat_api(llm_text: str = "What is your name?"):
     return API.from_definition(
         _CHAT_FSM, llm_interface=MockLLM2Interface(response_text=llm_text)
     )
-
-
-class TestManagerCloseIsIdempotent:
-    """F6 (monitor audit 1.3): ``close()`` runs once; the server's shutdown
-    and a caller's own ``close()`` may both reach it."""
-
-
-class TestAttachApiForgetsThePreviousApisConversations:
-    """F6 (monitor audit 1.6): switching the attached API leaves no live
-    conversation of the old one counted as active on the global collector."""
 
 
 class TestARefusedFsmLaunchClosesItsApi:

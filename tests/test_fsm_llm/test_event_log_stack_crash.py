@@ -26,10 +26,8 @@ Unverified until the Windows run: the lock release after ``TerminateProcess``.
 from __future__ import annotations
 
 import ast
-import contextlib
 import json
 import threading
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,8 +36,6 @@ from unittest import mock
 import pytest
 
 from fsm_llm import API
-from fsm_llm.core.definitions import FSMError
-from fsm_llm.engine.api import forks
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.stores import fold_stack, jsonl, read_events
 from fsm_llm.testing import final_reply
@@ -117,121 +113,6 @@ def golden(tmp_path_factory: pytest.TempPathFactory) -> _Golden:
     return _run_golden(tmp_path_factory.mktemp("golden"))
 
 
-def _open_calls(events: list[dict[str, Any]], cut: int) -> list[str]:
-    """Side-effecting tool calls of the first *cut* events that have no result yet."""
-    first = [e for e in events if e["seq"] <= cut]
-    done = {e["call_id"] for e in first if e["type"] == "tool/result"}
-    return [
-        e["call_id"]
-        for e in first
-        if e["type"] == "tool/call"
-        and e.get("side_effecting", True)
-        and e["call_id"] not in done
-    ]
-
-
-@contextlib.contextmanager
-def _watching(steps: list[str]) -> Iterator[None]:
-    """Append to *steps*, in order, ``lock`` for ``open_existing`` and ``read`` for every read,
-    query and fold ``resume`` makes."""
-
-    def spy(name: str, real: Any) -> Any:
-        def wrapper(*a: Any, **k: Any) -> Any:
-            steps.append(name)
-            return real(*a, **k)
-
-        return wrapper
-
-    with contextlib.ExitStack() as stack:
-        for owner, attr, name in (
-            (EventLog, "open_existing", "lock"),
-            (EventLog, "read", "read"),
-            (EventLog, "query", "read"),
-            (forks, "fold_stack", "read"),
-        ):
-            real = getattr(owner, attr)
-            stack.enter_context(mock.patch.object(owner, attr, spy(name, real)))
-        yield
-
-
-def _check_cut(
-    root: Path, golden: _Golden, cid: str, cut: int, *, forks_too: bool
-) -> int:
-    """Fold, fork and resume the log in *root* (the first *cut* events, maybe a torn tail after
-    them) and compare each with the golden view; return the number of unknown tool calls."""
-    where = f"after {cut} events"
-    with EventLog(root) as log:
-        events = list(log.read(cid))
-        assert [e["seq"] for e in events] == list(range(1, cut + 1)), where
-        want = golden.at(cut)
-        folded = fold_stack(iter(events), log.get_json)
-        assert (None if folded is None else _folded_view(folded)) == want, where
-        llm = child.stack_llm([])
-        api = _stacked_api(log, llm)
-        ends = sum(e["type"] == "turn/end" for e in events)
-        if forks_too:
-            _check_forks(api, log, golden, cid, ends, want, where)
-        if want is None:
-            with pytest.raises(FSMError):
-                api.resume(cid)
-            return 0
-        order: list[str] = []
-        with _watching(order):
-            resumed, state = api.resume(cid)
-        assert order[0] == "lock" and "read" in order, where
-        assert resumed == cid and child.stack_view(api, cid) == want, where
-        open_calls = _open_calls(golden.events, cut)
-        unknown = state.unknown_tool_calls
-        assert [c["call_id"] for c in unknown] == open_calls, where
-        assert {c["status"] for c in unknown} <= {"unknown"}, where
-        assert llm.call_history == [], where  # nothing is retried, no model is asked
-        after = list(log.read(cid))
-        assert after[:cut] == events and [e["seq"] for e in after] == list(
-            range(1, len(after) + 1)
-        ), where
-        assert sorted(e["type"] for e in after[cut:]) == sorted(
-            ["tool/result"] * len(open_calls) + ["context/record"]
-        ), where
-        folded = fold_stack(iter(after), log.get_json)
-        assert folded is not None and _folded_view(folded) == want, where
-        api.end_conversation(cid)
-        return len(open_calls)
-
-
-def _check_forks(
-    api: API,
-    log: EventLog,
-    golden: _Golden,
-    cid: str,
-    ends: int,
-    want: _View | None,
-    where: str,
-) -> None:
-    if want is None:
-        with pytest.raises(FSMError):
-            api.fork(cid, at_turn=0)
-        return
-    for turn in range(ends + 1):
-        cut = golden.cut(turn)
-        wanted = golden.at(cut)
-        new_id, _ = api.fork(cid, at_turn=turn)
-        assert child.stack_view(api, new_id) == wanted, f"{where}, fork at {turn}"
-        assert api.get_stack_depth(new_id) == wanted[0]  # type: ignore[index]
-        mine = list(log.read(new_id))
-        # lineage: the fork says where it came from, and its own log stands alone
-        assert mine[0]["source"] == "fork", where
-        assert mine[0]["forked_from"] == {
-            "conversation_id": cid,
-            "seq": cut,
-            "turn": turn,
-        }, where
-        folded = fold_stack(iter(mine), log.get_json)
-        assert folded is not None and _folded_view(folded) == wanted, where
-        api.end_conversation(new_id)
-    with pytest.raises(ValueError):  # past the last finished turn
-        api.fork(cid, at_turn=ends + 1)
-
-
 def _die_after(root: Path, survive: int) -> str:
     """Run the scenario until the (survive+1)-th write dies; return the root id of the log."""
     crash = _Crash(survive)
@@ -245,30 +126,6 @@ def _die_after(root: Path, survive: int) -> str:
     ) as reopened:  # the dead writer's lock is free once its fd is closed
         (cid,) = reopened.conversation_ids()
     return cid
-
-
-class TestEveryTornTail:
-    @staticmethod
-    def _lines(golden: _Golden) -> list[bytes]:
-        raw = (golden.root / "logs" / f"{golden.cid}.jsonl").read_bytes()
-        lines = raw.splitlines(keepends=True)
-        assert len(lines) == len(golden.events) and b"".join(lines) == raw
-        return lines
-
-
-def _variants(golden: _Golden) -> list[tuple[str, list[dict[str, Any]]]]:
-    events, out = golden.events, []
-    for index, event in enumerate(events):
-        if event["type"] in {"stack/push", "stack/pop"}:
-            name = f"{event['type']} {event['seq']}"
-            out.append((f"lost {name}", events[:index] + events[index + 1 :]))
-            out.append(
-                (
-                    f"replayed {name}",
-                    [*events[: index + 1], event, *events[index + 1 :]],
-                )
-            )
-    return out
 
 
 def _normal(view: Any) -> Any:

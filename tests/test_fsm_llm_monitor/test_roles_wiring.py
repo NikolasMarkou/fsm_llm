@@ -25,7 +25,7 @@ from fsm_llm_monitor.instance_manager.roles import (
     role_error_text,
 )
 from fsm_llm_monitor.server import app, configure
-from tests.test_fsm_llm_monitor.support import QuickAgent, _manager, run_main_cli
+from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
 from tests.test_fsm_llm_monitor.test_agent_types import _doc, _user_registry, _write
 
 pytestmark = pytest.mark.usefixtures("reset_app")
@@ -52,10 +52,6 @@ def _file(tmp_path, doc=None):
         encoding="utf-8",
     )
     return path
-
-
-class TestTheFlag:
-    _run = staticmethod(run_main_cli)
 
 
 def _bad(tmp, text):
@@ -95,17 +91,6 @@ _PIPELINE = {
                 "response_instructions": "Write the draft",
             },
             "role": "writer",
-        },
-    },
-}
-_CALM = {
-    **_PIPELINE,
-    "roles": {"calm": {"persona": "Calm and brief", "instructions": "Keep it short"}},
-    "states": {
-        **_PIPELINE["states"],
-        "draft": {
-            **_PIPELINE["states"]["draft"],
-            "role": "calm",
         },
     },
 }

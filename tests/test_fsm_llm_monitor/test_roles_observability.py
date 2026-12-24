@@ -8,20 +8,15 @@ produces the event dicts it always did. No model, no network: every interface is
 
 from __future__ import annotations
 
-import copy
-
 import pytest
 
-from fsm_llm import API, LLMCallCounts, LLMUsage, RoleCatalog
+from fsm_llm import API
 from fsm_llm.testing import ScriptedLLM
-from fsm_llm_monitor.definitions import MonitorEvent
 from fsm_llm_monitor.instance_manager import fsm as fsm_mod
 from fsm_llm_monitor.instance_manager.managed import (
     ManagedFSM,
 )
 from tests.state_shapes import raw_state
-from tests.test_fsm_llm_monitor.support import _manager
-from tests.test_fsm_llm_monitor.test_roles_wiring import _PIPELINE
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
@@ -52,37 +47,6 @@ def _run(manager, definition):
     return managed, list(reversed(collector.get_events()))
 
 
-def _role_manager():
-    manager = _manager()
-    manager.attach_roles(
-        RoleCatalog({"writer": ScriptedLLM(responses={"draft": "A draft."})})
-    )
-    return manager
-
-
-def _plain_pipeline():
-    plain = copy.deepcopy(_PIPELINE)
-    del plain["roles"], plain["states"]["draft"]["role"]
-    return plain
-
-
-def _fixed(calls: int, tokens: int = 10) -> ScriptedLLM:
-    """A scripted interface whose meter reads a fixed usage."""
-    counts = LLMCallCounts(
-        calls=calls,
-        prompt_tokens=tokens - 1,
-        completion_tokens=1,
-        total_tokens=tokens,
-    )
-    usage = LLMUsage(**counts.model_dump(), by_kind={"complete": counts})
-
-    class Fixed(ScriptedLLM):
-        def usage(self):
-            return usage
-
-    return Fixed()
-
-
 def _fsm(manager, instance_id, base, catalog=None):
     from unittest import mock
 
@@ -93,24 +57,6 @@ def _fsm(manager, instance_id, base, catalog=None):
     managed.roles = catalog
     manager._instances[instance_id] = managed
     return managed
-
-
-def _spans(event: MonitorEvent):
-    pytest.importorskip("opentelemetry.sdk.trace")
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
-        InMemorySpanExporter,
-    )
-
-    from fsm_llm_monitor.otel import OTELExporter
-
-    memory = InMemorySpanExporter()
-    exporter = OTELExporter(service_name="t", exporter=memory)
-    try:
-        exporter._route_event(event)
-        exporter._provider.force_flush()
-        return list(memory.get_finished_spans())
-    finally:
-        exporter.shutdown()
 
 
 def _two_state_fsm(name, *, role):

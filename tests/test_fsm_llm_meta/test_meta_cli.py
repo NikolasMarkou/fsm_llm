@@ -25,7 +25,6 @@ from fsm_llm.meta.exceptions import MetaBuilderError
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
-    agent_reply,
     meta_registry,
     workflow_reply,
 )
@@ -141,8 +140,6 @@ _WORKFLOW = workflow_reply(
     name="Flow",
 )
 
-_AGENT = agent_reply("plan_execute", "Plan the work: {{request}}", name="Researcher")
-
 
 class _Cli:
     """Runs ``meta_cli.main`` against a scripted model, with ``stdin`` text and captured output."""
@@ -196,26 +193,6 @@ class TestRequestAndJson:
         assert code == 1 and report["is_valid"] is False
         assert report["runnable"] is False and report["validation_errors"]
         assert "validation errors" in err
-
-
-_SILENT_END = _fsm(
-    states=[
-        {
-            "state_id": "ask_name",
-            "description": "Ask the name",
-            "purpose": "Learn who the patient is",
-            "extraction_instructions": "Extract the patient name as 'patient'",
-            "response_instructions": "Ask for the name",
-            "required_context_keys": ["patient"],
-        },
-        {
-            "state_id": "done",
-            "description": "Confirm",
-            "purpose": "Close",
-            "response_instructions": "",
-        },
-    ]
-)
 
 
 class TestStrict:

@@ -24,7 +24,6 @@ from fsm_llm.constants import RUN_UNTRUSTED_LABEL
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import GraphExecutable, Runner
-from fsm_llm.engine.executables.runner_children import ChildHost
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
@@ -57,11 +56,6 @@ def _children(log: EventLog, parent: str) -> list[str]:
         if start is not None and start.get("parent") == parent:
             found.append(handle)
     return found
-
-
-def _is_a_child(log: EventLog, handle: str) -> bool:
-    start, _ = run_marks(log.read(handle))
-    return start is not None and start.get("source") == "run"
 
 
 def _replies(llm: Gated, state: str) -> int:
@@ -112,37 +106,6 @@ class TestARestartInTheMiddle:
             assert final.status is Status.OK
             assert final.outputs["worker_out"]["result"].endswith("child-done")
             runner.close()
-
-
-def _prepare_the_debt(root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
-    """A log root whose parent waits at ``join`` and whose child ended, with ``call_done`` NOT sent
-    (the flush is switched off while it is built): the state the delivery sweep starts from."""
-
-    async def idle(self: ChildHost, owner: str | None = None) -> None:
-        return None
-
-    with monkeypatch.context() as patch:
-        patch.setattr(ChildHost, "flush_owed", idle)
-        with EventLog(root) as log:
-            runner, _ = _boot(log, Gated(block=None))
-            parent = runner.start("boss").handle
-            assert parent is not None
-            wait_children(runner)
-            (child,) = _children(log, parent)
-            joined = runner.resume(parent, message="go")
-            assert (joined.status, joined.reason) == (RUNNING, Reason.AWAITING_NOTICE)
-            assert ended(log, child) and sends(log, parent) == []
-            runner.close()
-    return parent, child
-
-
-def _deliver(root: Path, parent: str) -> None:
-    """The phase that dies: a fresh Runner loads the log, which delivers the owed ``call_done``,
-    and the woken parent runs to its end."""
-    with EventLog(root) as log:
-        runner, _ = _boot(log, Gated(block=None))
-        runner.load()
-        runner.close()
 
 
 def _recover(root: Path, parent: str) -> None:
@@ -471,31 +434,6 @@ class TestRunNoticesNeverAnswerAnApprovalOrTheUser:
             assert final.outputs["worker_out"]["result"].startswith(RUN_UNTRUSTED_LABEL)
             assert len(sends(log, parent)) == 1
             runner.close()
-
-
-def _asking_worker() -> dict[str, Any]:
-    """A child that speaks, then waits for a message holding ``go``."""
-    fsm = kc._fsm(
-        "Asking",
-        "w1",
-        kc._state("w1", response_instructions="W1.", transitions=[kc._go("chat")]),
-        kc._state(
-            "chat",
-            extraction_instructions="Extract go.",
-            required_context_keys=["go"],
-            response_instructions="Say go.",
-            transitions=[
-                kc._go(
-                    "fin",
-                    conditions=kc._when(
-                        "go", {"==": [{"var": "go"}, True]}, "the user said go"
-                    ),
-                )
-            ],
-        ),
-        kc._state("fin", set={"result": "child-done"}, response_instructions="Done."),
-    )
-    return envelope("worker", fsm, outputs=("result",))
 
 
 class TestAChildThatStartsTooLate:

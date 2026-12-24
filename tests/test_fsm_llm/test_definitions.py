@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import random
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,11 +11,7 @@ from pydantic import BaseModel
 
 from fsm_llm.core.definitions import FieldExtractionConfig, FSMDefinition, FSMError
 from fsm_llm.core.loaders import load_fsm_definition
-from tests.test_fsm_llm.support import _a2026_09_22_api, _fsm
-
-
-class TestStep7HistorySizeZeroSummary:
-    """P1-2: ``max_history_size=0`` digests exchanges before clearing them."""
+from tests.test_fsm_llm.support import _a2026_09_22_api
 
 
 class TestStep7FSMDefinitionNotFoundError:
@@ -56,23 +51,6 @@ class TestStep7FSMDefinitionNotFoundError:
             api.fsm_manager.fsm_loader("evicted-content-hash")
 
 
-class TestStep7SharedEntityCoercer:
-    """Both entity validators delegate to one module-level coercer."""
-
-
-def _with_rules(rules: dict[str, Any]) -> dict[str, Any]:
-    data = _fsm()
-    data["states"]["a"]["conversation"]["field_extractions"] = [
-        {
-            "field_name": "age",
-            "field_type": "int",
-            "extraction_instructions": "the age",
-            "validation_rules": rules,
-        }
-    ]
-    return data
-
-
 class TestValidationRuleBoundsAreTypedAtLoad:
     """F-DV-02: a mistyped min_value / max_value no longer disables the check."""
 
@@ -88,11 +66,6 @@ class TestValidationRuleBoundsAreTypedAtLoad:
                         )
 
 
-class TestFSMInstancePersonaDefault:
-    """F-DV-10: a bare FSMInstance must not out-rank the definition's persona
-    (``prompts`` reads ``instance.persona or fsm_definition.persona``)."""
-
-
 _REPO = Path(__file__).resolve().parents[2]
 
 
@@ -100,59 +73,6 @@ _REPO = Path(__file__).resolve().parents[2]
 # of e1f63a9 (the iteration-1 close, before `completion` existed): the
 # same ids as at HEAD, so the fields this plan added changed none.
 #
-# Plan 9013b0e3 D-004 re-pinned seven of them (the examples that declare
-# `"version": "4.1"` explicitly: classified_transitions x2, smart_helpdesk x2,
-# adaptive_quiz, math_tutor, order_processing): the default moved to 4.2, so
-# an explicit "4.1" is no longer a default and `version` is now hashed. The
-# other seven (six declare "3.0", one omits `version`) kept their ids.
-_E1F63A9_IDS: dict[str, str] = {
-    "examples/advanced/yoga_instructions/fsm.json": (
-        "fsm_Adaptive Yoga Instruction_bb1015b5"
-    ),
-    "examples/basic/form_filling/fsm.json": "fsm_Form Filling FSM_fbe5e0cc",
-    "examples/basic/multi_turn_extraction/fsm.json": (
-        "fsm_MultiTurnExtraction_d84a9e85"
-    ),
-    "examples/basic/simple_greeting/fsm.json": "fsm_Simple Greeting FSM_51af6495",
-    # Re-pinned on purpose: plan 2026-12-02T201646-fbd481b2 D-006 reworked this
-    # example with a per-state classification gate (was ..._aae22383), and step 6.1
-    # (D-009) made its reply instructions read the stored story_intent (was ..._dea5138d), and
-    # step 7.1 (pass 2) told each user_* field extraction to stay unset on a question (was
-    # ..._7a753bde), and step 8.1 (pass 3) reworded them to fill the key from a view stated
-    # beside a question and leave it unset only when the message states none (was ..._bb59f4e2).
-    "examples/basic/story_time/fsm.json": (
-        "fsm_Three Little Pigs Interactive Story_93b8703f"
-    ),
-    "examples/classification/classified_transitions/fsm.json": (
-        "fsm_Classified Transitions Demo_1eea499b"
-    ),
-    "examples/classification/classified_transitions/fsm_manual.json": (
-        "fsm_Classified Transitions Manual Mode_6f84fe4f"
-    ),
-    "examples/classification/smart_helpdesk/fsm_account.json": (
-        "fsm_account_management_flow_95ee2191"
-    ),
-    "examples/classification/smart_helpdesk/fsm_troubleshooting.json": (
-        "fsm_troubleshooting_flow_60018c91"
-    ),
-    "examples/intermediate/adaptive_quiz/fsm.json": "fsm_adaptive_quiz_cb228ef9",
-    "examples/intermediate/book_recommendation/fsm.json": (
-        "fsm_Book Recommendation System_1bd2d04b"
-    ),
-    "examples/intermediate/product_recommendation/fsm.json": (
-        "fsm_Product Recommendation System_5f2f95d5"
-    ),
-    "examples/reasoning/math_tutor/fsm.json": "fsm_math_tutor_09bfbec2",
-    "examples/workflows/order_processing/fsm_order_form.json": (
-        "fsm_order_form_24b14bf2"
-    ),
-}
-
-
-class TestFsmIdIgnoresDefaults:
-    """Review area 2, concern 3 (D-030): the id hashed the full dump, so
-    every optional field added to the models (``completion``) re-ided every
-    FSM. It now hashes ``model_dump(exclude_defaults=True)``."""
 
 
 def _nested(depth: int, leaf: Any = "a") -> Any:
@@ -201,24 +121,6 @@ def _fsm_with_data_list(data: Any) -> dict[str, Any]:
 
 class _Model(BaseModel):
     n: int = 0
-
-
-def _random_tree(rng: random.Random, depth: int) -> Any:
-    """A seeded random tree of lists, tuples, dicts, models and plain leaves, no shared node."""
-    kind = rng.randrange(7) if depth > 0 else rng.randrange(3)
-    if kind == 0:
-        return _Model(n=rng.randrange(100))
-    if kind == 1:
-        return rng.choice(["x", "{{v}}", 7, None, 1.5, True])
-    if kind == 2:
-        return _Model(n=rng.randrange(100)) if rng.random() < 0.5 else "leaf"
-    width = rng.randrange(4)
-    items = [_random_tree(rng, depth - 1) for _ in range(width)]
-    if kind in (3, 4):
-        return items
-    if kind == 5:
-        return tuple(items)
-    return {f"k{i}": item for i, item in enumerate(items)}
 
 
 class TestDeeplyNestedDataNeverRaisesRecursionError:

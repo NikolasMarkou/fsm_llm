@@ -564,38 +564,6 @@ _PATHS = (
 )
 
 
-class TestNoPathLeaksASlot:
-    """After each way a start can end, ``sessions + reserved == expected`` and a start at
-    the cap is refused or admitted exactly as that arithmetic says."""
-
-    @staticmethod
-    async def _check(client, expected: int, *, refused: bool) -> None:
-        assert (
-            len(builder_sessions._builder_store.sessions) + len(_pending()) == expected
-        )
-        response = await _start(client)
-        assert response.status_code == (429 if refused else 200), response.text
-        builder_sessions._builder_store.sessions.clear()  # forget the probe's own session
-
-    @staticmethod
-    def _inject(fault, path: str) -> None:
-        """Make the start fail the way ``path`` names (undone when ``fault`` exits)."""
-
-        def no_model(_name):
-            raise ModelNotConfiguredError("no model is set")
-
-        class Broken:
-            def __init__(self, config=None, **_kwargs):
-                raise RuntimeError("cannot build the agent")
-
-        if path == "no_model":
-            fault.setattr(routes_builder, "resolve_model", no_model)
-        elif path == "construction":
-            fault.setattr(session_module, "MetaBuilderAgent", Broken)
-        elif path in ("timeout", "cancel", "late_failure"):
-            fault.setattr(routes_builder, "_LLM_OPERATION_TIMEOUT", 0.05)
-
-
 # --- one lock scope for launch capacity, the setter, the registry snapshot, the usage fold ---
 
 _STUB = StubToolConfig(name="lookup", description="A stub.", stub_response="R")

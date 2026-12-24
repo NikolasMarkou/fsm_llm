@@ -7,22 +7,18 @@ JS harness (4403 close, ``highlightText`` inside entities).
 
 from __future__ import annotations
 
-import json
 import os
 from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm_monitor import server as server_module
 from fsm_llm_monitor.definitions import (
     MonitorConfig,
 )
 from fsm_llm_monitor.exceptions import MetricCollectionError
 from fsm_llm_monitor.instance_manager import InstanceManager
 from fsm_llm_monitor.server import app, configure, routes_builder, support
-
-STATIC = server_module.STATIC_DIR
 
 
 def _client() -> tuple[TestClient, InstanceManager]:
@@ -36,11 +32,6 @@ def _reset_key():
     yield
     with mock.patch.dict(os.environ, {"FSM_LLM_MONITOR_API_KEY": ""}):
         configure(manager=InstanceManager())
-
-
-class TestVisualizeWithoutManager:
-    """F-MS-03: a graph is drawn on the first request, with no ``configure()``
-    call of its own (``uvicorn fsm_llm_monitor.server:app``)."""
 
 
 class TestGuardRefusalsCarrySecurityHeaders:
@@ -97,54 +88,6 @@ class TestMonitoringFailuresAreLogged:
         assert log.debug.called or log.warning.called
 
 
-class TestWebSocketTick:
-    """F-MS-02 / F-XC-17: the tick ships what ``ws.js`` reads and nothing else
-    (no agent logs, no ``log_count``, no dashboard config body)."""
-
-    def _first_tick(self, client):
-        with client.websocket_connect("/ws") as ws:
-            ws.send_text(json.dumps({"type": "auth", "api_key": ""}))
-            return ws.receive_json()
-
-
-class TestMonitorCliExit:
-    """F-MS-13: Ctrl-C ends ``fsm-llm-monitor`` with 130 like every other CLI
-    (``uvicorn.run`` swallows ``KeyboardInterrupt`` and exits 0)."""
-
-
-class TestStaticPins:
-    """No JS harness: pin SPA behaviour on the static files."""
-
-
-_UTF8_SCRIPT = """
-import json
-from pathlib import Path
-from fsm_llm_monitor.server import application, routes_visualize
-from fsm_llm_monitor.instance_manager import InstanceManager, find_examples_dir
-
-preset = "basic/form_filling/fsm.json"
-expected = json.loads(
-    (find_examples_dir() / preset).read_bytes().decode("utf-8")
-)
-mgr = InstanceManager()
-mgr.global_collector.cleanup()
-assert mgr._resolve_fsm_data(preset, None) == expected
-assert routes_visualize._read_preset_json(preset) == expected
-scanned = routes_visualize._scan_fsm_presets()["fsm"]
-assert not [p for p in scanned if p.get("parse_error")], scanned
-print("OK")
-"""
-
-
-class TestPresetJsonIsReadAsUtf8:
-    """F-MI-12 / F-MS-01: presets decode as UTF-8 whatever the locale says."""
-
-
-class TestPresetListOrder:
-    """O4 of plan 9283c1fd: the files of one example directory are listed in
-    name order, whatever order the filesystem returns them in."""
-
-
 _CHUNK = b"x" * 65_536
 _JSON = {"content-type": "application/json"}
 
@@ -155,45 +98,6 @@ def _chunks(count: int, seen: list[int] | None = None):
         if seen is not None:
             seen.append(index)
         yield _CHUNK
-
-
-async def _drive_raw(chunks: int, headers: list[tuple[bytes, bytes]] | None = None):
-    """Run one POST through the ASGI app with ``chunks`` body messages and no
-    content-length; return ``(status, response headers, receive calls)``."""
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": "POST",
-        "path": "/api/config",
-        "raw_path": b"/api/config",
-        "query_string": b"",
-        "root_path": "",
-        "scheme": "http",
-        "client": ("testclient", 1234),
-        "server": ("testserver", 80),
-        "headers": [(b"host", b"testserver"), *(headers or [])],
-    }
-    calls = 0
-    sent: list[dict] = []
-
-    async def receive():
-        nonlocal calls
-        calls += 1
-        if calls <= chunks:
-            return {
-                "type": "http.request",
-                "body": _CHUNK,
-                "more_body": calls < chunks,
-            }
-        return {"type": "http.disconnect"}
-
-    async def send(message):
-        sent.append(message)
-
-    await app(scope, receive, send)
-    start = next(m for m in sent if m["type"] == "http.response.start")
-    return start["status"], dict(start["headers"]), calls
 
 
 class TestChunkedBodyIsCapped:
@@ -218,9 +122,3 @@ class TestChunkedBodyIsCapped:
         )
 
         assert resp.status_code == 413
-
-
-class TestShutdownClosesTheManager:
-    """F6 (monitor audit 1.3): leaving the server's lifespan closes the
-    manager, so what it runs ends: conversations end on the metric and the
-    instance's monitor handlers go inactive (the sink alone was removed)."""

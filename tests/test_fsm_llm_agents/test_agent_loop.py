@@ -168,14 +168,6 @@ class TestEmptyInputListParamRecovery:
         assert "'count'" in result[ContextKeys.TOOL_RESULT]
 
 
-class TestLoopHelperEdges:
-    """Edges of the loop helpers that no pattern test reaches (step 88 mutation proof).
-
-    Each case was a surviving mutant of the split: only a 400-program differential
-    saw it, no test did.
-    """
-
-
 class TestTraceRecords:
     """Plan f2de25c6 step 7.2 (D-046): the entry builder and the trace record that replaced two pydantic models."""
 

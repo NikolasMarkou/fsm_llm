@@ -34,7 +34,6 @@ from tests import executables_corpus as corpus
 from tests.test_fsm_llm import kind_corpus as kc
 
 _CASES = corpus.fsm_cases()
-_INDEX = json.loads(corpus.INDEX_PATH.read_text(encoding="utf-8"))
 
 
 def _fsm(**state_a: Any) -> dict[str, Any]:

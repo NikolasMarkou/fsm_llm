@@ -165,7 +165,3 @@ class TestCheckExecutable:
             origin="operator",
         )
         assert [f for f in report.findings if f.code in _CODES] == []
-
-
-class TestShippedDocumentsStayQuiet:
-    """No document this repository shipped before the rules gains a finding."""

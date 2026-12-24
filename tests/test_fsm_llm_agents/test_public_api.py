@@ -7,9 +7,7 @@ fields and carries ``instructions``, and the default model honours
 
 from __future__ import annotations
 
-import ast
 import warnings
-from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
@@ -145,40 +143,6 @@ class TestWithInstructions:
             ]
             == "get a"
         )
-
-
-class TestStaticAll:
-    """Step 25 (API-05): ``fsm_llm.agents.__all__`` is one static list."""
-
-    _INIT = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "fsm_llm"
-        / "agents"
-        / "__init__.py"
-    )
-
-    def _all_bindings(self) -> list[ast.stmt]:
-        tree = ast.parse(self._INIT.read_text(encoding="utf-8"))
-        bindings: list[ast.stmt] = []
-        for node in ast.walk(tree):
-            targets: list[ast.expr] = []
-            if isinstance(node, ast.Assign):
-                targets = node.targets
-            elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
-                targets = [node.target]
-            if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
-                bindings.append(node)
-        return bindings
-
-
-class TestCoreOwnsTypedFieldsAndKeyClearing:
-    """Step 21 of plan 944e2692: the typed field builder and the key-clearing
-    handler live in core; agents import them and keep no copy or alias."""
-
-
-class TestPhase2Exports:
-    """Test that all Phase 2 classes are exported correctly."""
 
 
 class TestTheOldAgentStackIsGone:

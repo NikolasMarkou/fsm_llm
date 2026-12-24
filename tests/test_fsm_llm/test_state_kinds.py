@@ -1278,12 +1278,6 @@ def _completion_config():
     return LLMStateConfig(**_completion())
 
 
-def _synthesize_config():
-    from fsm_llm.core.definitions import SynthesizeConfig
-
-    return SynthesizeConfig(**_synthesize())
-
-
 def _edge(target: str):
     from fsm_llm.core.definitions import Transition
 

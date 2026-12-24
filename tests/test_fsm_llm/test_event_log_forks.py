@@ -22,7 +22,7 @@ from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.support import _state
-from tests.test_fsm_llm.test_event_log_stack import _ROOT, _blob_path, _of, _view
+from tests.test_fsm_llm.test_event_log_stack import _ROOT, _view
 from tests.test_fsm_llm.test_llm_state import (
     _MESSAGES,
     _structured_fsm,
@@ -355,11 +355,6 @@ class TestForgedRoutes:
         )
         new_id, _ = api.fork(tid, at_turn=2)
         assert "_my_transcript" not in _raw(api, _kid_id(api, new_id))
-
-
-class TestADefinitionTheLogCannotGiveBack:
-    def _blob(self, log: EventLog, tid: str) -> Any:
-        return _blob_path(log, _of(log, tid, _PUSH)[0]["definition_ref"])
 
 
 class TestATeardownAtEveryStage:

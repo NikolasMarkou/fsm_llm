@@ -139,14 +139,6 @@ def _readonly_library(root: Path) -> Path:
     return root
 
 
-READ_ONLY = [
-    ("story", "classification_extractions"),
-    ("claims", "callables"),
-    ("budget", "max_steps"),
-    ("big", "cut its tail"),
-]
-
-
 class TestReadOnly:
     def test_a_workflow_with_callables_is_refused_by_the_library_on_a_save_as_new(
         self, tmp_path

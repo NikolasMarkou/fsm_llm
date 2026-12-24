@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -18,36 +17,6 @@ from fsm_llm.memory import (
     DEFAULT_HIDDEN_BUFFERS,
     WorkingMemory,
 )
-from tests.test_fsm_llm.support import _a7_fsm, _api
-
-
-class TestModuleDocstring:
-    """Regression for finding memory #1 (plan-2026-09-20T165703-0d9c218e).
-
-    The module docstring used to sit AFTER ``from __future__ import
-    annotations``, making it an inert expression statement and leaving
-    ``fsm_llm.memory.__doc__`` as ``None``.
-    """
-
-
-class TestPackageExports:
-    """Regression for finding memory #15 (plan-2026-09-20T165703-0d9c218e).
-
-    The buffer-name constants used to be reachable only from the
-    ``fsm_llm.memory`` submodule while ``BUFFER_METADATA`` alone sat at the
-    package top level.
-    """
-
-    _NAMES = (
-        "BUFFER_CORE",
-        "BUFFER_SCRATCH",
-        "BUFFER_ENVIRONMENT",
-        "BUFFER_REASONING",
-        "BUFFER_METADATA",
-        "DEFAULT_BUFFERS",
-        "DEFAULT_HIDDEN_BUFFERS",
-        "WorkingMemory",
-    )
 
 
 class TestWorkingMemoryInit:
@@ -371,14 +340,6 @@ class TestWorkingMemoryReservedBufferNameRejected:
         assert d["_hidden_buffers"] == sorted(DEFAULT_HIDDEN_BUFFERS)
 
 
-class TestWorkingMemoryLen:
-    """Test __len__ and __repr__."""
-
-
-class TestFSMContextWithWorkingMemory:
-    """Test WorkingMemory integration with FSMContext."""
-
-
 class TestWorkingMemoryConcurrency:
     """F-05: buffer mutation and iteration must be mutually exclusive.
 
@@ -606,27 +567,6 @@ class TestWorkingMemoryCopyUnderConcurrency:
         assert not dumper_thread.is_alive(), "dumper thread deadlocked"
         assert writes > 0, "writer never mutated the buffer; probe was vacuous"
         assert raises == [], f"{len(raises)}/200 pickles raised; first: {raises[0]}"
-
-
-def _a7_api(
-    wm_core: dict[str, Any] | None = None,
-    wm_hidden: dict[str, Any] | None = None,
-    read_keys: list[str] | None = None,
-) -> tuple[API, str, MagicMock]:
-    from fsm_llm.memory import WorkingMemory
-
-    api, conv_id, llm = _api(_a7_fsm(read_keys))
-    wm = WorkingMemory(initial_data=wm_core or {})
-    for key, value in (wm_hidden or {}).items():
-        wm.set("metadata", key, value)
-    api.fsm_manager.instances[conv_id].context.working_memory = wm
-    return api, conv_id, llm
-
-
-class TestStep07A7:
-    """A7: non-hidden WorkingMemory data reaches the transition evaluator and
-    the Pass-2 system prompt at all three sites, under ``context.data`` (data
-    wins) and through ``read_keys``."""
 
 
 def _module_source(module: Any) -> str:

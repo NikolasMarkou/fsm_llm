@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -16,12 +15,10 @@ from fsm_llm.core.definitions import (
     LLMResponseError,
     ResponseGenerationRequest,
 )
-from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.llm import LiteLLMInterface
 from tests.test_fsm_llm.support import (
     OLLAMA_MODEL,
-    _color_fsm,
     _extract_field,
     _fake_response,
 )
@@ -263,7 +260,6 @@ class TestRetryWiring:
         pass `api_base` to `LiteLLMInterface`.
         """
         import http.server
-        import json
         import threading
 
         state = {"n": 0, "code": 429}
@@ -750,34 +746,6 @@ class TestFieldExtractionTypedSchemaOnTheWire:
         assert '"value": {"type": [' in prompt
 
 
-class TestZeroConfidenceValueIsNotAccepted:
-    """A self-reported confidence of 0.0 is "could not ground it", not a value."""
-
-    @staticmethod
-    def _converse(confidence: str):
-        payload = (
-            '{"field_name": "favorite_color", "value": "blue", '
-            f'"confidence": {confidence}}}'
-        )
-
-        def fake(**kwargs):
-            if kwargs.get("response_format") is not None:
-                return _fake_response(payload)
-            return _fake_response(json.dumps({"message": "ok", "reasoning": ""}))
-
-        with (
-            patch("fsm_llm.llm.providers.litellm.completion", side_effect=fake),
-            patch(
-                "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-                return_value=["response_format"],
-            ),
-        ):
-            api = API.from_definition(_color_fsm(), model="gpt-4o", api_key="test")
-            cid, _ = api.start_conversation()
-            api.converse("My favorite color is blue.", cid)
-            return api.get_data(cid), api.get_current_state(cid)
-
-
 _BAD_CONFIDENCES = ['"high"', "null", '{"x": 1}', '"95%"', '"0.9,"']
 
 
@@ -798,24 +766,6 @@ class TestFieldExtractionUncoercibleConfidence:
                     ),
                 )
                 assert not checked.is_valid
-
-
-def _step9_fsm_dict() -> dict[str, Any]:
-    return {
-        "name": "t",
-        "description": "d",
-        "initial_state": "start",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "s",
-                "conversation": {
-                    "purpose": "p",
-                    "response_instructions": "r",
-                },
-            }
-        },
-    }
 
 
 class TestStep14LLM:
@@ -896,21 +846,3 @@ class TestStep14LLM:
         ):
             assert llm.generate_response(request).message == "hello"
         assert llm.apology_retry_count == 0
-
-
-class TestUnstructuredNumberRungSharesThePipelineRules:
-    """The raw-text rung of field extraction reads numbers like the validator."""
-
-    def _extract(self, text: str, field_type: str):
-        response = MagicMock()
-        response.choices = [MagicMock()]
-        response.choices[0].message.content = text
-        request = FieldExtractionRequest(
-            system_prompt="extract",
-            user_message="x",
-            field_name="n",
-            field_type=field_type,
-        )
-        return LiteLLMInterface(model="test-model")._parse_field_extraction_response(
-            response, request
-        )

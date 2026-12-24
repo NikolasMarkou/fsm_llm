@@ -16,8 +16,6 @@ from fsm_llm.constants import (
 )
 from fsm_llm.logging import (
     _library_handler_ids,
-    _make_json_sink,
-    prepare_log_record,
 )
 
 
@@ -42,53 +40,6 @@ def _clean_logger():
 
     os.environ.pop(ENV_LOG_LEVEL, None)
     os.environ.pop(ENV_LOG_FORMAT, None)
-
-
-def _add_json_handler(buf):
-    """Helper: add a JSON sink handler writing to a StringIO buffer."""
-    logger.enable("fsm_llm")
-    json_sink = _make_json_sink(buf)
-    handler_id = logger.add(
-        json_sink,
-        level="DEBUG",
-        filter=prepare_log_record,
-        colorize=False,
-    )
-    _library_handler_ids.append(handler_id)
-    return handler_id
-
-
-class TestPrepareLogRecord:
-    """Tests for the prepare_log_record filter."""
-
-
-class TestSetupLogging:
-    """Tests for the setup_logging() function."""
-
-
-class TestEnvVarConfiguration:
-    """Tests for environment variable configuration."""
-
-
-class TestBackwardCompatibility:
-    """Tests for backward compatibility with existing functions."""
-
-
-class TestEnableDebugLoggingHandlerDedup:
-    """``enable_debug_logging()`` (``__init__.py``) must register its stderr
-    handler in ``setup_logging()``'s own dedup dict (``_stream_handler_ids``,
-    ``logging.py``) -- otherwise a LATER ``setup_logging(sink="stderr",
-    format="human")`` call cannot see the handler already exists and adds a
-    SECOND stderr handler, duplicating every subsequent log line
-    (item 5 / D-013)."""
-
-
-class TestContextualize:
-    """Tests for logger.contextualize() propagation."""
-
-
-class TestJsonFormatter:
-    """Tests for the _record_to_json / _make_json_sink functions."""
 
 
 # ``setup_logging()`` and ``enable_debug_logging()`` own the process's output
@@ -161,9 +112,3 @@ class TestDefaultHandlerIsReplacedNotDoubled:
         )
 
         assert lines == []
-
-
-class TestHostOutputFollowsSysStderr:
-    """W4: the replacement default sink looks ``sys.stderr`` up at write time.
-    Bound at setup time it would keep a capture stream for good (and fail once
-    that stream is closed), where loguru's own id 0 wrote to the real one."""

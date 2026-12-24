@@ -12,8 +12,6 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import MagicMock
 
-import pytest
-
 from fsm_llm.agents.tools import recover_tool_input
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
@@ -27,15 +25,6 @@ from tests.test_fsm_llm_agents.test_hitl_security import (
 )
 
 TASK = "delete the secret database"
-
-_BLANKS = [
-    pytest.param({"problem": ""}, id="blank-problem"),
-    pytest.param({"problem": "   "}, id="spaces-problem"),
-    pytest.param({"note": None}, id="none-value"),
-    pytest.param("", id="empty-string"),
-    pytest.param({}, id="empty-dict"),
-    pytest.param(None, id="none"),
-]
 
 
 class _InputLLM(_ForgingLLM):

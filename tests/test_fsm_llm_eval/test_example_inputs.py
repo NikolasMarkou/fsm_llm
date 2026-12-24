@@ -30,7 +30,6 @@ EXAMPLE_INPUTS = scorer.EXAMPLE_INPUTS
 EXAMPLE_SCRIPT_NAMES = scorer.EXAMPLE_SCRIPT_NAMES
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
-_QUIT = {"quit", "exit", "q"}
 
 
 def _script_path(name: str) -> Path:
@@ -75,19 +74,6 @@ def _lines(name: str) -> list[str]:
 
 def _tree(name: str) -> ast.AST:
     return ast.parse(_script_path(name).read_text(encoding="utf-8"))
-
-
-def _all_interactive_scripts() -> list[str]:
-    found = []
-    for script in EXAMPLE_SCRIPT_NAMES:
-        for path in sorted(_EXAMPLES.glob(f"*/*/{script}")):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            if _input_calls(tree) or _uses_run_interactive(tree):
-                directory = f"{path.parts[-3]}/{path.parts[-2]}"
-                found.append(
-                    directory + ("_manual" if script == "run_manual.py" else "")
-                )
-    return found
 
 
 _NAMES = sorted(EXAMPLE_INPUTS)

@@ -240,11 +240,6 @@ class TestTheFindingSetOfEveryShippedFile:
         assert "check:never_written" in got["error undeclared-input"]
 
 
-class TestTheGraphReadsAreSafe:
-    """Why the ``undeclared-*`` lines of a graph template are harmless: the key is one the graph alone
-    writes (a caller cannot seed it, so absent means "not written yet"), or the read has a default."""
-
-
 def _write() -> None:
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     records = {name: _record(name) for name in sorted(SHIPPED)}

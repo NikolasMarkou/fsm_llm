@@ -19,13 +19,6 @@ from typing import Any
 from .test_builder_design import _Rig
 
 
-def _get(rig: _Rig, sid: str) -> dict[str, Any]:
-    resp = rig.client.get(f"/api/builder/progress/{sid}")
-    assert resp.status_code == 200, resp.text
-    body: dict[str, Any] = resp.json()
-    return body
-
-
 def _hold(
     rig: _Rig, gate: threading.Event, started: threading.Event, when: Any
 ) -> None:
@@ -39,10 +32,6 @@ def _hold(
         return real(request)
 
     rig.llm.complete = blocking  # type: ignore[method-assign]
-
-
-def _is_model_call(request: Any) -> bool:
-    return request.call_type != "classification"
 
 
 class TestIdleAndUnknown:

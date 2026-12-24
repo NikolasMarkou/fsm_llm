@@ -14,30 +14,6 @@ class TestCreateMemoryTools:
         assert names == {"remember", "recall", "forget", "list_memories"}
 
 
-class TestRememberTool:
-    """Test the remember tool."""
-
-    def _get_tool(self, memory):
-        tools = create_memory_tools(memory)
-        return next(t for t in tools if t.name == "remember")
-
-
-class TestRecallTool:
-    """Test the recall tool."""
-
-    def _get_tool(self, memory):
-        tools = create_memory_tools(memory)
-        return next(t for t in tools if t.name == "recall")
-
-
-class TestForgetTool:
-    """Test the forget tool."""
-
-    def _get_tool(self, memory):
-        tools = create_memory_tools(memory)
-        return next(t for t in tools if t.name == "forget")
-
-
 class TestListMemoriesTool:
     """Test the list_memories tool."""
 
@@ -62,7 +38,3 @@ class TestListMemoriesTool:
         tool = self._get_tool(memory)
         result = tool.execute_fn(buffer="nonexistent")
         assert "does not exist" in result
-
-
-class TestMemoryToolsWithRegistry:
-    """Test memory tools work with ToolRegistry."""

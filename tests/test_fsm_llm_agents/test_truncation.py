@@ -36,10 +36,6 @@ class TestSmartTruncateHeadTail:
         assert "RuntimeError: connection refused" in result
 
 
-class TestSmartTruncateLineAwareness:
-    """Line-boundary truncation."""
-
-
 class TestSmartTruncateJSON:
     """JSON-like content handling."""
 
@@ -49,10 +45,6 @@ class TestSmartTruncateJSON:
         result = smart_truncate(text, 2000)
         # Tail should include the closing brace
         assert result.rstrip().endswith("}")
-
-
-class TestSmartTruncateNumberedList:
-    """Numbered/bulleted list handling."""
 
 
 class TestSmartTruncateDefaultLimit:

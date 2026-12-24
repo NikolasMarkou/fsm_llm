@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, CachingToolRegistry, RetryingToolRegistry
+from fsm_llm.agents import Agent, RetryingToolRegistry
 from fsm_llm.agents.semantic_tools import SemanticToolRegistry
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import flagged_tool_names
@@ -116,23 +116,6 @@ def _with_failing_tool(registry: ToolRegistry, runs: list[int]) -> ToolRegistry:
     return registry
 
 
-class TestCachingToolRegistrySubset:
-    def _registry(self, runs: list[int]) -> CachingToolRegistry:
-        registry = CachingToolRegistry(max_entries=7)
-
-        def counted(**kw: Any) -> str:
-            runs.append(1)
-            return f"run {len(runs)}"
-
-        registry.register_function(
-            counted, name="counted", description="d", parameter_schema={}
-        )
-        registry.register_function(
-            lambda **kw: "o", name="other", description="d", parameter_schema={}
-        )
-        return registry
-
-
 class TestRetryingToolRegistrySubset:
     def test_the_same_policy_is_carried_and_a_failing_tool_is_retried_by_it(self):
         runs: list[int] = []
@@ -206,42 +189,3 @@ class TestReasonToolRegistrySubset:
         with pytest.raises(ToolNotFoundError):
             view.subset(["fine", "ghost"])
         assert view.tool_names == before
-
-
-class TestAnOverlayAnswersItsOwnNamesFirst:
-    """Plan e2f26d0e completion fix 10.4b: a tool registered on the base AFTER the overlay holds a
-    name never takes the overlay's tool's place (get, list, execute and subset)."""
-
-    def _view(self) -> tuple[OverlayToolRegistry, ToolRegistry, list[str]]:
-        ran: list[str] = []
-        base = ToolRegistry()
-        view = OverlayToolRegistry(base)
-        view.register_function(
-            lambda **kw: ran.append("own") or "own",
-            name="private",
-            description="own",
-            parameter_schema={},
-        )
-        base.register_function(
-            lambda **kw: ran.append("base") or "base",
-            name="private",
-            description="late",
-            parameter_schema={},
-        )
-        return view, base, ran
-
-
-class TestEveryRegistryClassHasARow:
-    """A new registry class must say what its subset carries: the table of the docstring."""
-
-
-class TestNoApprovalPathRefusal:
-    """The exact refusal of the three runners that apply tools with no approval path."""
-
-    @staticmethod
-    def _flagged() -> ToolRegistry:
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda **kw: "ok", name="pay", description="pays", requires_approval=True
-        )
-        return registry

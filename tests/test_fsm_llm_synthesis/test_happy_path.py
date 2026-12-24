@@ -21,10 +21,6 @@ from tests.state_shapes import raw_state
 from tests.test_fsm_llm_synthesis.conftest import ByTurn, ScriptedRunnerLLM
 
 
-class TestTheHonestDouble:
-    """``ByTurn`` is the executor of this file: it reads the turn, nothing else."""
-
-
 class Mute(ScriptedRunnerLLM):
     """Extracts nothing at all: every procedure is stuck at its first state."""
 
@@ -229,43 +225,6 @@ class TestTheCorrectionChannel:
         )
         assert [f.code for f in report.findings] == ["pass-rate-low"]
         assert "trials passed" in report.repair_text()
-
-
-class TestTheCallBoundHoldsInsideATrial:
-    def _wide(self) -> dict[str, Any]:
-        def hop(sid: str, nxt: str) -> dict[str, Any]:
-            keys = [f"{sid}_{i}" for i in range(6)]
-            return _step(
-                sid,
-                [(k, "str") for k in keys],
-                [_go(nxt, keys)],
-                extraction_retries=3,
-            )
-
-        return _fsm(
-            "a",
-            a=hop("a", "b"),
-            b=hop("b", "c"),
-            c=hop("c", "d"),
-            d=hop("d", "e"),
-            e=_step("e"),
-        )
-
-
-class TestKeysAStateMintsWithoutAFieldExtraction:
-    """A state may extract through ``required_context_keys`` or an edge's
-    ``requires_context_keys`` alone: the pipeline mints those keys, so the happy
-    path must say them (it used to read only the declared extractions)."""
-
-    @staticmethod
-    def _fsm(shape: str) -> dict[str, Any]:
-        logic = {"==": [{"var": "answer"}, "yes"]} if shape == "gate" else None
-        extra = {} if shape == "edge" else {"required_context_keys": ["answer"]}
-        return _fsm(
-            "ask",
-            ask=_step("ask", (), [_go("done", ["answer"], logic)], **extra),
-            done=_step("done"),
-        )
 
 
 class TestAnIntegerNoSpeechCanHold:

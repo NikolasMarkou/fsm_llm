@@ -24,7 +24,6 @@ removed).
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 import sys
 import time
@@ -40,8 +39,6 @@ from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_monitor.support import _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")
-
-_FLAGS = (("--okf", "okf_root"), ("--skills", "skills_root"))
 
 
 def _run(monkeypatch, *args) -> tuple[int, mock.Mock]:
@@ -65,17 +62,6 @@ _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "knowledge"
 _SECRET = "SECRET-MARKER-outside-the-root"
 _HOSTILE = "<img src=x onerror=alert(1)>"
 _RLO = "‮"  # a bidi override: kept in the editor text, stripped from a view
-
-_OKF_ROUTES = (
-    "/api/okf",
-    "/api/okf/demo",
-    "/api/okf/demo/concept?id=concepts/alpha",
-)
-_SKILL_ROUTES = (
-    "/api/skills",
-    "/api/skills/pdf-tools",
-    "/api/skills/pdf-tools/file?path=SKILL.md",
-)
 
 
 def _serve(okf=None, skills=None, *, api_key: str | None = None) -> TestClient:
@@ -277,43 +263,6 @@ class TestSkillsReads:
 # --------------------------------------------------------------------------
 
 _DIGEST = "0" * 64
-# (method, url, json body, query params) of each write route on the fixture
-_OKF_WRITES = (
-    ("POST", "/api/okf", {"name": "fresh"}, None),
-    ("POST", "/api/okf/demo/validate", {"id": "concepts/alpha", "text": "x"}, None),
-    (
-        "POST",
-        "/api/okf/demo/concept",
-        {
-            "id": "concepts/new",
-            "text": "---\ntype: Note\n---\n",
-            "expected_digest": None,
-        },
-        None,
-    ),
-    (
-        "DELETE",
-        "/api/okf/demo/concept",
-        None,
-        {"id": "concepts/beta", "digest": _DIGEST},
-    ),
-)
-_SKILL_WRITES = (
-    ("POST", "/api/skills", {"folder": "fresh"}, None),
-    ("POST", "/api/skills/pdf-tools/validate", {"path": "SKILL.md", "text": "x"}, None),
-    (
-        "POST",
-        "/api/skills/pdf-tools/file",
-        {"path": "notes.md", "text": "n\n", "expected_digest": None},
-        None,
-    ),
-    (
-        "DELETE",
-        "/api/skills/pdf-tools/file",
-        None,
-        {"path": "reference.md", "digest": _DIGEST},
-    ),
-)
 
 
 def _send(client: TestClient, method, url, body=None, params=None, **kw):
@@ -490,57 +439,3 @@ def _race(post, wrap_target: str, monkeypatch) -> list[int]:
     for thread in threads:
         thread.join(timeout=30)
     return sorted(statuses)
-
-
-class TestConcurrentSaves:
-    """Two saves with the same opened digest: the digest check and the write share one lock
-    hold (D-004), so exactly one wins and the other is a 409. With the lock removed both
-    pass the check and both write (a mutant run fails this row)."""
-
-
-def _stride_text(stride: int) -> str:
-    """A file at the diff's line cap: 100 values, each line about 50 times (under
-    difflib's autojunk share), the worst case the routes review found (plan f6945fe6
-    step 10, R3)."""
-    lines = "".join(f"p{(i * stride) % 100}\n" for i in range(4997))
-    return f"---\ntype: Concept\n---\n{lines}"
-
-
-class TestReviewFixes:
-    """Step 10 of plan f6945fe6, fix round A, through the real HTTP path: each row failed
-    on the parent commit."""
-
-
-@pytest.fixture
-def case_insensitive(kb, monkeypatch):
-    """Make the tree under *kb* behave like a case-insensitive file system (Windows,
-    macOS): ``lstat``, ``stat`` and ``open`` of another spelling find the stored entry,
-    and a listing gives the stored names, so the Linux run sees what the Windows legs
-    saw (``GET /api/skills/Pdf-Tools`` answered 200 there)."""
-    root = str(kb.resolve())
-    real_lstat, real_stat, real_open = os.lstat, os.stat, os.open
-
-    def fold(path):
-        text = os.fspath(path)
-        if isinstance(text, bytes) or not text.startswith(root + os.sep):
-            return path
-        here = root
-        for part in text[len(root) + 1 :].split(os.sep):
-            try:
-                names = os.listdir(here)
-            except OSError:
-                names = []
-            if part not in names:
-                part = next((n for n in names if n.casefold() == part.casefold()), part)
-            here = os.path.join(here, part)
-        return here
-
-    monkeypatch.setattr(os, "lstat", lambda p, *a, **k: real_lstat(fold(p), *a, **k))
-    monkeypatch.setattr(os, "stat", lambda p, *a, **k: real_stat(fold(p), *a, **k))
-    monkeypatch.setattr(os, "open", lambda p, *a, **k: real_open(fold(p), *a, **k))
-
-
-class TestWindowsNames:
-    """The Windows legs of CI run 47095258798: a name differing only by case found the
-    stored entry, and a name with a character Windows refuses was a 500. Each row failed
-    on the parent commit."""

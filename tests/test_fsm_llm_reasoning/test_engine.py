@@ -15,14 +15,6 @@ from fsm_llm.reasoning.solving import final_solution
 from fsm_llm.reasoning.strategy_files import load_fsm, solution_keys
 
 
-class TestReasoningUtils:
-    """Test utility functions."""
-
-
-class TestReasoningSolve:
-    """The choice, the validator and the trace of a solve."""
-
-
 def _strategy_for(recommended, preferred):
     """The NAME of the strategy ``_choose_strategy`` picks among the nine built-ins."""
     choices = builtin_choices()
@@ -90,24 +82,6 @@ class TestTheChoicePrimitive:
         assert recorded[ContextKeys.CONSTRAINTS] == {"var": ["constraints", []]}
 
 
-class TestExecutionTime:
-    """F-XC-03: the trace carries the measured wall-clock seconds."""
-
-
-class TestDirectComputationIsNotASpecialCase:
-    """F-RE-06: only the spelling the prompts ask for (simple_calculator) counts,
-    and it picks the strategy the same way as any other spelling."""
-
-
-class TestMalformedUserMessage:
-    """F-003, superseded by plan 944e2692 step 23: the engine sends no message.
-
-    The engine drives every FSM with message-free core runs
-    (``run_until_terminal``), so no synthetic continuation string exists to
-    be malformed.
-    """
-
-
 def _answer(context):
     keys = (
         ContextKeys.FINAL_SOLUTION,
@@ -115,12 +89,3 @@ def _answer(context):
         *solution_keys(),
     )
     return final_solution(context, keys)
-
-
-class TestExtractFinalSolutionKeys:
-    """final_solution must find results from every reasoning type
-    after the call state merged them under their orchestrator-level keys."""
-
-
-class TestDeadCodeRemoved:
-    """The engine's former helpers stay deleted."""

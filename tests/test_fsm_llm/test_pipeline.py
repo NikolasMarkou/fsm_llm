@@ -39,7 +39,6 @@ from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.llm import LLMInterface
-from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm.support import (
     _TWO_STATE,
@@ -135,10 +134,6 @@ def _make_pipeline(fsm_def=None, llm=None):
 # ══════════════════════════════════════════════════════════════
 # 1. Pipeline creation
 # ══════════════════════════════════════════════════════════════
-
-
-class TestPipelineCreation:
-    """Tests for MessagePipeline construction."""
 
 
 # ══════════════════════════════════════════════════════════════
@@ -246,13 +241,6 @@ def _think_initial_fsm_dict(response_instructions) -> dict:
     }
 
 
-class TestSilentGreetingLeavesHistoryEmpty:
-    """The greeting of a silent initial
-    state appends nothing to history and a spoken greeting is recorded. D-029
-    and D-037 (step 16): a ``converse`` turn on a silent state records the
-    user exchange only, returns no text and makes no Pass-2 call."""
-
-
 class TestGenerateInitialResponseSkipsEmptyInstructions:
     """F-LIVE-01 (plan-2026-09-20-0d9c218e iter-2 step 1): the greeting of a
     silent initial state must say nothing, as the sync and streaming Pass-2
@@ -292,10 +280,6 @@ class TestGenerateInitialResponseSkipsEmptyInstructions:
 # ══════════════════════════════════════════════════════════════
 # 5. process() — full 2-pass pipeline
 # ══════════════════════════════════════════════════════════════
-
-
-class TestProcess:
-    """Tests for MessagePipeline.aprocess() — the full 2-pass orchestration."""
 
 
 def _transition_fsm():
@@ -1011,19 +995,6 @@ class TestBulkPromptWithoutUserMessage:
         assert "<current_context>" not in request.system_prompt
 
 
-class TestFieldExtractionWithoutUserMessage:
-    """``_aexecute_field_extractions`` with ``None`` sends the context-only
-    prompt and an empty string on the request."""
-
-
-class TestValueDigestIsStable:
-    """The provenance digest of a context value (step 80 pins it: a scratch mutant that cut
-    it to 15 characters survived every test). Digests are persisted in the event log and
-    compared by equality after a ``resume``, so the recipe is a wire format: the first
-    16 hex characters of the sha256 of the sorted-key JSON, or of ``repr`` when the value has
-    no JSON form."""
-
-
 class TestNoCorrectionWithoutUserMessage:
     """A correction is something a user message asks for: a message-free
     turn neither overwrites a set key nor reports a rejected correction."""
@@ -1217,11 +1188,6 @@ class TestPromptTooLargeError:
         assert any(isinstance(c, LLMResponseError) for c in chain)
 
 
-class TestSeededTimestampFormats:
-    """F-AF-23 (D-006): the formats of the seeded timestamp keys, as the docs
-    state them. A pin: the stored values are kept, not changed."""
-
-
 class TestEmptyContainerIsSetForNonAgentFsms:
     def test_a_seeded_empty_list_makes_no_per_field_extraction_call(self):
         """GUARD: a non-agent FSM keeps the existing skip-if-set behaviour, an
@@ -1270,58 +1236,6 @@ class TestEmptyContainerIsSetForNonAgentFsms:
         assert asked == []
 
 
-class _RecordingLLM(LLMInterface):
-    """A custom interface that records every Pass-2 request it is sent."""
-
-    def __init__(self) -> None:
-        self.requests: list[Any] = []
-        self.stream_requests: list[Any] = []
-
-    def generate_response(self, request):
-        from fsm_llm.core.definitions import ResponseGenerationResponse
-
-        self.requests.append(request)
-        return ResponseGenerationResponse(message="real reply")
-
-    def generate_response_stream(self, request):
-        self.stream_requests.append(request)
-        yield "real reply"
-
-
-def _step11_fsm(initial_instructions: str) -> FSMDefinition:
-    """``start`` moves unconditionally to ``think`` (empty instructions)."""
-    states = {
-        "start": State(
-            id="start",
-            description="Start",
-            conversation={
-                "purpose": "Start",
-                "response_instructions": initial_instructions,
-            },
-            transitions=[Transition(target_state="think", description="Always")],
-        ),
-        "think": State(
-            id="think",
-            description="Think",
-            transitions=[Transition(target_state="end", description="Done")],
-        ),
-        "end": State(
-            id="end",
-            description="End",
-            conversation={
-                "purpose": "End",
-            },
-            transitions=[],
-        ),
-    }
-    return FSMDefinition(
-        name="step11",
-        description="Silent-state sites",
-        initial_state="start",
-        states=states,
-    )
-
-
 def _step11_request(**overrides: Any) -> Any:
     from fsm_llm.core.definitions import ResponseGenerationRequest
 
@@ -1355,19 +1269,6 @@ _ONE_STATE = {
         }
     },
 }
-
-
-@contextmanager
-def _debug_records():
-    """fsm_llm DEBUG records (the package is disabled at import)."""
-    records: list[str] = []
-    logger.enable("fsm_llm")
-    sink_id = logger.add(lambda msg: records.append(str(msg)), level="DEBUG")
-    try:
-        yield records
-    finally:
-        logger.remove(sink_id)
-        logger.disable("fsm_llm")
 
 
 def _validate(field_type: str, value: Any) -> FieldExtractionResponse:
@@ -1411,57 +1312,6 @@ def _validate_with_rules(
     )
 
 
-def _range_machine(field_type: str, rules: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "name": "R",
-        "description": "d",
-        "initial_state": "ask",
-        "states": {
-            "ask": {
-                "id": "ask",
-                "description": "ask",
-                "conversation": {
-                    "purpose": "get n",
-                    "field_extractions": [
-                        {
-                            "field_name": "n",
-                            "field_type": field_type,
-                            "extraction_instructions": "n",
-                            "validation_rules": rules,
-                        }
-                    ],
-                    "response_instructions": "ask",
-                },
-                "transitions": [
-                    {
-                        "target_state": "done",
-                        "description": "has n",
-                        "priority": 1,
-                        "conditions": [
-                            {"description": "n", "requires_context_keys": ["n"]}
-                        ],
-                    }
-                ],
-            },
-            "done": {
-                "id": "done",
-                "description": "end",
-                "conversation": {
-                    "purpose": "end",
-                    "response_instructions": "bye",
-                },
-            },
-        },
-    }
-
-
-_HUGE_VALUES = [
-    pytest.param(10**400, id="int-1e400"),
-    pytest.param(-(10**400), id="int-neg-1e400"),
-    pytest.param("1" * 400, id="digit-string-400"),
-]
-
-
 class TestRangeRulesNeverOverflow:
     """REVIEW2-C1 (F-PI-01): ``float(10**400)`` raised ``OverflowError`` out of
     the ``min_value``/``max_value`` checks, so a 400-digit number from the model
@@ -1472,11 +1322,6 @@ class TestRangeRulesNeverOverflow:
         for huge in (10**400, -(10**400), "1" * 400):
             out = _validate_with_rules("float", huge, {"min_value": 0, "max_value": 10})
             assert out.is_valid is False
-
-
-class TestOtherFloatSitesDoNotOverflow:
-    """REVIEW2-C1 sweep: the same ``float()``/``math.isfinite`` on an integer
-    too large for a float, at the two other model/provider-fed sites."""
 
 
 class TestGreetingHonoursTheOutputResponseFormat:
@@ -1502,7 +1347,3 @@ class TestGreetingHonoursTheOutputResponseFormat:
         )
         (request,) = [r for kind, r in llm.call_history if kind == "generate_response"]
         assert request.response_format is None
-
-
-class TestRejectedExtractionReasonIsLogged:
-    """F-XC-12: ``validation_error`` reaches the DEBUG line."""

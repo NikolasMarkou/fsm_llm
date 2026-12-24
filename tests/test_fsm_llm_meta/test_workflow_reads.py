@@ -34,15 +34,6 @@ def _step(doc: dict[str, Any], step_id: str) -> dict[str, Any]:
     return doc["body"]["fsm"]["states"][step_id]["call"]
 
 
-def _parts(step: dict[str, Any]) -> list[tuple[str, str]]:
-    (expression,) = step["inputs"].values()
-    pieces = expression["cat"]
-    return [
-        (pieces[i].removesuffix(":\n"), pieces[i + 1]["var"])
-        for i in range(1, len(pieces), 3)
-    ]
-
-
 def _echo(name: str) -> dict[str, Any]:
     """A target that answers ``name(<its input>)`` with no model call."""
     return {

@@ -23,7 +23,6 @@ from fsm_llm.runtime import EventLog, EventType, LogCorruptError
 from fsm_llm.runtime.stores import (
     StackProjection,
     fold_stack,
-    turn_cut,
 )
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_child import chat_fsm
@@ -232,22 +231,6 @@ class TestADefinitionTheLogCannotGiveBack:
         assert len(tape.fold().frames) == 1
 
 
-class TestTheTurnCut:
-    def _tape(self, log: EventLog) -> _Tape:
-        tape = _tape(log)  # seq 1: start record
-        tape.turn(0, "t1")  # 2, 3
-        tape.push(2, "kid", "k0")  # 4
-        tape.turn(1, "k1")  # 5, 6
-        tape.start(1, "k2")  # 7
-        tape.end(1, "liar", outcome="rolled_back")  # 8: a rolled-back turn counts
-        tape.pop(1, "root")  # 9
-        tape.start(0, "t3")  # 10: open
-        return tape
-
-    def _cut(self, tape: _Tape, at_turn: Any) -> int:
-        return turn_cut(tape.log.read("r1"), at_turn)
-
-
 # --------------------------------------------------------------
 # A real stacked conversation
 # --------------------------------------------------------------
@@ -393,28 +376,8 @@ class TestAPopOfAFrameAnotherPopAlreadyTookDown:
         assert api.get_stack_depth(cid) == 1
 
 
-async def _ascenario(api: API) -> str:
-    """The async twin of ``_scenario`` (same calls, the push and the turns awaited)."""
-    cid, _ = await api.astart_conversation()
-    assert await api.aconverse("Ann", cid) == "root reply"
-    await api.apush_fsm(cid, copy.deepcopy(_KID), inputs={"topic": "x"})
-    assert await api.aconverse("hi", cid) == "kid bye"
-    api.update_context(cid, {"note": "n"})
-    api.pop_fsm(cid, returns={"result": "note"})
-    assert await api.aconverse("again", cid) == "root reply"
-    await api.apush_fsm(cid, copy.deepcopy(_KID))
-    return cid
-
-
 def _shape(log: EventLog, cid: str) -> list[tuple[Any, ...]]:
     """What a log says without the bytes that differ between two runs (ids, timestamps)."""
     return [
         (e["type"], e["frame"], e.get("depth"), e.get("source")) for e in log.read(cid)
     ]
-
-
-class TestAnAsyncPush:
-    """Plan 77e5fef9 step 6 (D-008): in async mode ``stack/push`` is one job queued behind the
-    tree's lane jobs and an inline write of the tree waits for it. After a drain the log holds
-    what the sync run holds, in the same order, and it folds to the stack the API had. Every row
-    asserts the log AFTER ``release``/``close`` (the drains) and the NEXT call of the caller."""

@@ -199,62 +199,6 @@ def _exe(pattern: str) -> Executable:
     return _registry().get(pattern)
 
 
-def _full_objects() -> dict[str, dict[str, Any]]:
-    """Every required and optional host object of every pattern, by pattern."""
-    chain = [
-        ChainStep(
-            step_id="s",
-            name="n",
-            extraction_instructions="e",
-            response_instructions="r",
-        )
-    ]
-    return {
-        "react": {
-            "tools": _tools(),
-            "hitl": HumanInTheLoop(),
-        },
-        "rewoo": {"tools": _tools()},
-        "debate": {},
-        "plan_execute": {"tools": _tools()},
-        "prompt_chain": {"chain": chain},
-        "self_consistency": {},
-        "swarm": {"targets": ExecutableRegistry()},
-        "orchestrator": {
-            "tools": _tools(),
-            "worker_factory": lambda: None,
-        },
-        "adapt": {"tools": _tools()},
-        "evaluator_optimizer": with_evaluator(
-            lambda out, ctx: EvaluationResult(passed=True)
-        ),
-        "maker_checker": {
-            "maker_instructions": "make",
-            "checker_instructions": "check",
-        },
-        "reflexion": {
-            "tools": _tools(),
-            "hitl": HumanInTheLoop(),
-        },
-        "meta_builder": {},
-        "parallel_react": {"tools": _tools()},
-        "native_fc": {"tools": _tools()},
-        "verified_react": {
-            "tools": _tools(),
-            "hitl": HumanInTheLoop(),
-        },
-        "auto_memory": {
-            "tools": _tools(),
-            "hitl": HumanInTheLoop(),
-            "memory": object(),
-        },
-        "reasoning_react": {
-            "tools": _tools(),
-            "hitl": HumanInTheLoop(),
-        },
-    }
-
-
 class _SpyAgent:
     """What ``create_agent`` returns in the mapping rows: records its run, answers ok."""
 
@@ -729,16 +673,6 @@ class TestBudgetsAndErrors:
         _exe("debate").run({"task": TASK})
         assert "llm_interface" not in spy[0].kwargs
         assert "event_log" not in spy[0].kwargs
-
-
-def _chained(error: BaseException, depth: int) -> BaseException:
-    """``error`` wrapped ``depth`` times the way the shipped agents wrap a failure (an
-    ``AgentError`` chained from it), outermost first."""
-    for level in range(depth):
-        wrapper = AgentError(f"level {level} failed")
-        wrapper.__cause__ = error
-        error = wrapper
-    return error
 
 
 def _raising(

@@ -371,10 +371,6 @@ class TestWiring:
         assert callable(getattr(importlib.import_module(module), attr))
 
 
-class TestSharedHelpersAndIssueCap:
-    """Step 7.1: the CLI uses the core helpers and no longer re-caps issues."""
-
-
 # --------------------------------------------------------------
 # Step 4.2: export of hostile metadata exits cleanly (D-017 item 1)
 # --------------------------------------------------------------
@@ -417,13 +413,6 @@ class TestExportOfDeepMetadata:
 # --------------------------------------------------------------
 # Step 7.2 (D-017): --max-seconds on the loading subcommands
 # --------------------------------------------------------------
-
-_LOADING = {
-    "validate": ["validate", "KB"],
-    "list": ["list", "KB"],
-    "show": ["show", "KB", "orders"],
-    "search": ["search", "KB", "orders"],
-}
 
 
 class TestMaxSeconds:
@@ -469,40 +458,6 @@ class TestMaxSeconds:
 _NOTE = (
     "Note: this bundle was loaded incompletely (load-deadline); results may be missing."
 )
-
-
-class TestIncompleteBundleNote:
-    @pytest.fixture
-    def cut_bundle(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-        """Five concepts of which a 2.5 s budget loads three (1 s of fake time each)."""
-        root = _write(
-            tmp_path / "kb", {f"{n}.md": _doc(body="text\n") for n in "abcde"}
-        )
-        clock = _FakeClock()
-        real = okf_module.parse_concept_text
-
-        def slow(cid: str, text: str) -> Any:
-            clock.now += 1.0
-            return real(cid, text)
-
-        _use_clock(monkeypatch, clock)
-        monkeypatch.setattr(loader_module, "parse_concept_text", slow)
-        return root
-
-
-_CJK_TITLE = "网关 café \U0001f600"
-
-
-@pytest.fixture
-def cjk_bundle(tmp_path: Path) -> Path:
-    return _write(
-        tmp_path / "kb",
-        {
-            "gw.md": _doc(
-                "Guide", f"{_CJK_TITLE} text\n[x](/缺失.md)\n", title=_CJK_TITLE
-            ),
-        },
-    )
 
 
 # --------------------------------------------------------------

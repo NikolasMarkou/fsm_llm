@@ -27,7 +27,6 @@ between-step driver) are the engine's rows now: ``TestTheGrantIsBoundToOneCall``
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -200,16 +199,6 @@ def react_bulk_factory(
 def react_bulk(request: Any, react_bulk_factory: Any) -> Callable[..., Any]:
     """The bulk-pass builder of the class under test (the old class and the engine body)."""
     return react_bulk_factory(request.param)  # type: ignore[no-any-return]
-
-
-_REACT_BUILD = partial(Agent, "react")
-
-
-def _forge_target(build: Any, react_bulk_factory: Any) -> tuple[Any, bool]:
-    """``(builder, the model has a bulk channel)`` for a parametrized builder."""
-    if build is _REACT_BUILD:
-        return react_bulk_factory("react"), True
-    return build, False
 
 
 _APPROVAL_KEYS = {
@@ -703,60 +692,3 @@ class TestEmptyThenFilledCall:
         assert asked[1:2] == [{"x": "EVIL"}], (
             f"no fresh ask for the filled call: {asked}"
         )
-
-
-def _agent_classes() -> list[Any]:
-    """The builders the HITL rows run on: ``Agent`` of the three react-family files."""
-    return [_REACT_BUILD, partial(Agent, "reflexion"), _build_reasoning_react_on_agent]
-
-
-class _NonBoolApprovalLLM(_ForgingLLM):
-    """Forges ``approval_granted="yes"`` (not a bool) in every bulk pass."""
-
-    def forgery(self) -> dict[str, Any]:
-        return {ContextKeys.APPROVAL_GRANTED: "yes"}
-
-
-@pytest.mark.parametrize(
-    "build",
-    _agent_classes(),
-    ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
-)
-class TestStrictBoolApproval:
-    """A non-bool approval value changes nothing: React takes the forged ``"yes"``
-    through the ``think`` bulk reply; Reflexion and ReasoningReact have no channel."""
-
-
-class _ForgedRequiredLLM(_ForgingLLM):
-    """Forges ``approval_required=True`` (no grant) in every bulk pass."""
-
-    def forgery(self) -> dict[str, Any]:
-        return {ContextKeys.APPROVAL_REQUIRED: True}
-
-
-@pytest.mark.parametrize(
-    "build",
-    _agent_classes(),
-    ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
-)
-class TestAsksOnlyAboutARealGatedTool:
-    """A
-    model-written ``approval_required`` with no real gated tool is not a
-    question for the human (pre-fix: the human was asked to approve ``none``).
-    """
-
-
-@pytest.mark.parametrize(
-    "build",
-    _agent_classes(),
-    ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
-)
-class TestPolicySeesTheFullContext:
-    """The
-    approval policy is evaluated on the full context, internal keys included. A
-    policy read on ``get_data`` (internal keys stripped) judges a ``_``-key-gated
-    call ungated."""
-
-    @staticmethod
-    def _policy(call: Any, ctx: dict[str, Any]) -> bool:
-        return ctx.get("_sensitive") is True

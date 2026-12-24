@@ -45,7 +45,6 @@ from .test_design_editlane import CLEAN, reply
 
 FACTS = RoleFacts(connections=("fast", "strong"), tools={}, approvals={})
 NO_MODELS = RoleFacts(connections=(), tools={}, approvals={})
-ROLE_NAMES = ("add_role", "update_role", "remove_role", "set_state_role")
 
 
 def _spec() -> dict[str, Any]:
@@ -322,37 +321,6 @@ class TestSession:
         assert session.current.artifact["roles"]["voice"]["model"] == "fast"
         session.redo()
         assert "roles" not in session.current.artifact
-
-
-class TestDiffAndShow:
-    def _docs(self):
-        old = _document()
-        new = copy.deepcopy(old)
-        new["roles"]["voice"]["persona"] = "Loud."
-        new["roles"]["extra"] = {"persona": "Hi."}
-        new["states"]["done"]["role"] = "extra"
-        return old, new
-
-
-def _clean_doc() -> dict[str, Any]:
-    """A role-free FSM document (a lane edit of the base spec, so it is what assembly writes)."""
-    spec = _spec()
-    lane_ = EditLane(
-        ScriptedLLM(
-            [
-                reply(
-                    [
-                        {
-                            "op": "update_state",
-                            "state_id": "done",
-                            "response_instructions": "Bye",
-                        }
-                    ]
-                )
-            ]
-        )
-    )
-    return lane_.edit(spec, "x", max_rounds=0).artifact
 
 
 # --------------------------------------------------------------------------- (g) save and try

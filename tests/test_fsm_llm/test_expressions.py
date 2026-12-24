@@ -9,7 +9,7 @@ real FSM transitions.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 
@@ -29,7 +29,7 @@ from fsm_llm.core.expressions import (
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.logging import logger
-from tests.test_fsm_llm.support import _a2_state, _gate_fsm
+from tests.test_fsm_llm.support import _a2_state
 
 
 class TestExpressionEvaluator:
@@ -289,23 +289,6 @@ class TestFailedArithmeticIsUndefined:
             evaluate_logic({"%": [1, 0]})
 
 
-class TestNumericStringOrdering:
-    """F-DV-06 (D-005): ``<=``/``>=`` also accept numerically equal operands
-    that ``==`` refuses. The behaviour is kept; these tests state it."""
-
-
-def _level_gate_fsm(op: str) -> dict:
-    fsm = _gate_fsm()
-    gate = fsm["states"]["gate"]
-    gate["conversation"]["required_context_keys"] = ["level"]
-    cond = gate["transitions"][0]["conditions"][0]
-    cond["requires_context_keys"] = ["level"]
-    cond["logic"] = (
-        {op: [{"var": "level"}, 2]} if op == ">=" else {op: [2, {"var": "level"}]}
-    )
-    return fsm
-
-
 def _b4_evaluate(
     condition: TransitionCondition,
     data: dict[str, Any],
@@ -476,9 +459,6 @@ def _shape_id(shape: Any) -> str:
     return repr(shape)[:24]
 
 
-_FUZZ_DATA = {"x": "a", "lst": ["a"], "d": {"a": 1}, "a": 1, "s": "x"}
-
-
 class TestHugeIntOrdering:
     """C1: an int past float range (reachable from an LLM extraction: json.loads
     accepts 4300 digits) used to raise OverflowError inside ``float()``, so every
@@ -521,14 +501,7 @@ class TestLogicRaisesOnlyTransitionEvaluationError:
                         assert isinstance(fn(a, b), bool)
 
 
-class TestOrderingUsesThePlainNumberGate:
-    """C2: ``<``/``>``/``<=``/``>=`` coerced a string with bare ``float()``, so
-    ``"inf"``, ``"1_000"`` and non-ASCII digits passed ``>=`` while ``==``
-    refused them (D-048). Padding stays allowed (``" 25"``)."""
-
-
 _SECRET_CONTEXT = {"api_key": "sk-LEAK-4242", "password": "hunter2-LEAK"}
-_SECRET_TEXTS = ("sk-LEAK-4242", "hunter2-LEAK", "could not convert")
 
 
 class TestOperatorLogLinesCarryNoValues:
@@ -557,11 +530,6 @@ def _chain(op: str, n: int, *, violation_at: int | None = None) -> dict:
     if violation_at is not None:
         values[violation_at] = -1 if ascending else n + 10
     return {op: values}
-
-
-class TestLongChainsAreLengthSafe:
-    """C5: a chained comparison recursed once per argument, so a TRUE chain of
-    1000 or more arguments hit ``RecursionError`` and silently became False."""
 
 
 _ARITHMETIC_CALLS = {
@@ -637,41 +605,7 @@ class TestArithmeticOperandsUseThePlainNumberRule:
         assert "SECRET" not in str(caught.value)
 
 
-class _CountingProbe:
-    """An operand that counts every ordering comparison made against it."""
-
-    touched = 0
-
-    def __lt__(self, other):
-        type(self).touched += 1
-        return True
-
-    __gt__ = __le__ = __ge__ = __lt__
-
-
-class TestChainsStopAtTheFirstBrokenPair:
-    """C5: the loop returns at the first pair that fails (no pass over the
-    rest of a long chain) for every chain operator."""
-
-
-class TestGetVarIndexing:
-    """The indexing rules of ``get_var`` that its docstring states (audit B3.4, plan d8354ea3
-    step 16): PINS of the json-logic-py behaviour, green on the parent by nature."""
-
-    _DATA: ClassVar[dict[str, Any]] = {
-        "code": "abc",
-        "items": [1, 2, 3],
-        "keyed": {"0": "zero-key"},
-    }
-
-
-class TestThePackageIsTheOneImportSurface:
-    """R2-07: ``as_float`` was public and the engine imported it from the submodule."""
-
-
 _ESC_UNDEF = {"+": ["x", 1]}  # arithmetic that fails, so UNDEFINED
-_ESC_SCOPE = {"reduce": [[1], {"var": ""}, _ESC_UNDEF]}
-_ESC_VALUE = {"current": 1, "accumulator": None}
 
 
 class TestLambdaScopeNeverHandsOutUndefined:

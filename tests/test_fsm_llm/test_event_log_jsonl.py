@@ -914,10 +914,6 @@ def _stderr(proc: subprocess.Popen[bytes]) -> str:
 # Plan 77e5fef9 step 3b (D-005): the re-open of an evicted writer reads the tail, not the log.
 # ---------------------------------------------------------------------------------------------
 
-WINDOW_BYTES = (
-    2 * MAX_EVENT_BYTES + 1
-)  # the literal of the rule; the module constant may not move it
-
 
 def _exact_line(seq: int, size: int) -> bytes:
     """A valid log line of exactly *size* bytes, newline included (``size`` up to the cap)."""

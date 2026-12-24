@@ -74,8 +74,6 @@ from tests.test_fsm_llm.event_log_support import (
 from tests.test_fsm_llm.test_event_log_census import _chat, _llm
 from tests.test_fsm_llm.test_event_log_jsonl import can_lock_in_child
 
-IDLE_CONVERSATIONS = 1000
-DESCRIPTORS_PER_IDLE_CONVERSATION = 2  # the log and its lock file
 CHILD_NOFILE_LIMIT = 256
 CHILD_CONVERSATIONS = 1000
 #: the child fails when the table holds about (limit - baseline descriptors) / 2 writers
@@ -117,10 +115,6 @@ def _converse_idle(api: API, count: int, *, use_async: bool) -> list[str]:
 
     asyncio.run(run())
     return ids
-
-
-class TestDescriptorBaseline:
-    """The idle cost of one conversation on the unbounded log: two descriptors, 2.00 each."""
 
 
 #: The exhaustion child: lowers ``RLIMIT_NOFILE`` after its imports, then starts conversations
@@ -203,17 +197,6 @@ class TestExhaustionBaseline:
 
 
 BOUND = 16
-
-
-def _paired(log: EventLog, cid: str) -> bool:
-    """Every ``llm/request`` has its one outcome and every ``turn/start`` its ``turn/end``."""
-    kinds = [e["type"] for e in log.read(cid)]
-    return (
-        kinds.count("llm/request")
-        == kinds.count("llm/response") + kinds.count("provider/error")
-        and kinds.count("turn/start") == kinds.count("turn/end")
-        and kinds.count("turn/end") >= 1
-    )
 
 
 class TestBoundedDescriptors:
@@ -938,10 +921,6 @@ class TestAKilledChurningChild:
         assert path_a.read_bytes().endswith(b"\n")
 
 
-WORKERS = 6
-ROUNDS = 25
-RACE_IDS = 5
-RACE_REPEATS = 4
 JOIN_CAP_SECONDS = 120
 
 

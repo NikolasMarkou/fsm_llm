@@ -42,10 +42,6 @@ def _spawn(**extra: Any) -> dict[str, Any]:
     return {"target": "worker", "on_failure": "apology", "spawn": True, **extra}
 
 
-#: ``definition_digest(FSMDefinition(**_parent()))`` on the parent commit (377ac10e).
-_PARENT_DIGEST = "a858fc7453e79956b9669ac19cf561a9ba2c664bfd1abad329b80eb6753ae432"
-
-
 def _api(
     runner: Any = None,
     *,

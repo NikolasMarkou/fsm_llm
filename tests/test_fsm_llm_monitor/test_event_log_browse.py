@@ -142,18 +142,3 @@ class TestUsageIsTheWholeLogAndCached:
         for name in ("aa", "bb", "aa"):
             assert client.get(f"/api/eventlog/{name}").status_code == 200
         assert len(eventlog._USAGE_CACHE) == 1
-
-
-class TestTheRoleSplitOfTheLog:
-    """Step 39.10 (C-02): the log head carries ``usage.by_role`` from the log's own role labels
-    (a meter knows no role, so nothing else could fill it), and a role-free log carries no key."""
-
-
-class TestADamagedLine:
-    def _damage(self, tmp_path, line: int = 11):
-        log = _long_log(tmp_path, count=20)
-        path = tmp_path / "logs" / "long.jsonl"
-        lines = path.read_bytes().split(b"\n")
-        lines[line - 1] = b"{not json"
-        path.write_bytes(b"\n".join(lines))
-        return log

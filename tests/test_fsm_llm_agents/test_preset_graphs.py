@@ -34,7 +34,6 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import Defaults
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.tools import ToolRegistry
@@ -45,25 +44,6 @@ from tests.agent_reads import tool_calls
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
-PRESETS = (
-    "code-review",
-    "data-extraction",
-    "summarize",
-    "verified_react",
-    "auto_memory",
-)
-#: the presets whose file names no ``max_iterations`` of its own (the config default stays their cap)
-DEFAULT_CAP_PRESETS = ("verified_react", "auto_memory")
-#: the default ``max_iterations`` each preset file gives: the values the three plain files had, and the
-#: ``AgentSettings`` default (10) for the two hook presets, which named none (the graph ``react`` says 5, so the
-#: files say 10 again: a standalone ``Agent`` over either keeps the cap it had)
-FILE_MAX_ITERATIONS = {
-    "code-review": 5,
-    "data-extraction": 3,
-    "summarize": 3,
-    "verified_react": Defaults.MAX_ITERATIONS,
-    "auto_memory": Defaults.MAX_ITERATIONS,
-}
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _DROP = {"input_values_dropped"}
 _TRACE = {"trace_timestamp", "call_result_visible", *_DROP}
@@ -94,17 +74,6 @@ def _attempt_one(name: str, run: dict[str, Any]) -> dict[str, Any]:
         "texts": run["texts"][:_FIRST_ATTEMPT],
         "requests": run["requests"][:_FIRST_ATTEMPT],
     }
-
-
-def _lookup_tools(name: str) -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register_function(
-        lambda q="": "x",
-        name=name,
-        description="d",
-        parameter_schema={"properties": {"q": {"type": "string"}}},
-    )
-    return registry
 
 
 def _keys_only(outcome: dict[str, Any]) -> dict[str, Any]:

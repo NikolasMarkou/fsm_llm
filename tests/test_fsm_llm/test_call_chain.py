@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fsm_llm.core.definitions.call_chain import DONE, ChainStep, call_chain, edge
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
@@ -30,33 +28,6 @@ def test_an_edge_is_described_by_its_target_or_by_its_own_text() -> None:
     assert gated["conditions"] == [
         {"description": "to b", "logic": {"var": "x"}, "requires_context_keys": ["x"]}
     ]
-
-
-def _workflow_document(second: dict[str, Any]) -> dict[str, Any]:
-    step = {
-        "type": "ExecutableStep",
-        "target": "self_consistency",
-        "inputs": {"task": "text"},
-        "returns": {},
-        "error_step_id": None,
-    }
-    return {
-        "schema": "fsm-llm/executable",
-        "schema_version": "2.0",
-        "id": "flow",
-        "name": "Flow",
-        "description": "Two steps",
-        "contract": {"inputs": ["text"], "outputs": ["executable_two_answer"]},
-        "requires": {"tools": "none", "executables": ["self_consistency"]},
-        "body": {
-            "initial_step_id": "one-a",
-            "steps": {
-                "one-a": {**step, "success_step_id": "two"},
-                "two": {**step, "success_step_id": "done", **second},
-                "done": {"type": "AutoStep", "next_step_id": ""},
-            },
-        },
-    }
 
 
 def test_a_failed_chain_reports_the_reason_of_its_step() -> None:

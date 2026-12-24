@@ -101,22 +101,6 @@ def _gated(logic: Any, requires: list[str] | None = None) -> dict[str, Any]:
     return graph
 
 
-def _classified(**extra: Any) -> dict[str, Any]:
-    return _talking(
-        classification_extractions=[
-            {
-                "field_name": "intent",
-                "intents": [
-                    {"name": "a", "description": "a"},
-                    {"name": "b", "description": "b"},
-                ],
-                "fallback_intent": "b",
-                **extra,
-            }
-        ]
-    )
-
-
 def _llm(**llm: Any) -> dict[str, Any]:
     calls = {"!!": [{"var": "completion_result.value.calls"}]}
     return {
@@ -132,10 +116,6 @@ def _llm(**llm: Any) -> dict[str, Any]:
             "end": state("end"),
         },
     }
-
-
-def _tool_schema(name: str) -> dict[str, Any]:
-    return {"type": "function", "function": {"name": name}}
 
 
 # --------------------------------------------------------------------------------------
@@ -268,34 +248,6 @@ class TestDepth:
 
 
 # --------------------------------------------------------------------------------------
-class TestRunTime:
-    """The static gate is not the only bound: the frame's own resolver and tool source are."""
-
-    def _pushed(self, allow: list[str], graph: dict[str, Any], **kw: Any):
-        api = api_for(parent(allow), **kw)
-        cid, _ = api.start_conversation({"topic": "why", "procedure": graph})
-        api.advance(cid)
-        assert api.get_stack_depth(cid) == 2
-        return api, cid, api.conversation_stacks[cid][1].conversation_id
-
-    def _holding(self) -> dict[str, Any]:
-        graph = _with_call(
-            target=None, choose={"key": "pick", "targets": ["ping"]}, inputs=["topic"]
-        )
-        del graph["states"]["w"]["call"]["target"]
-        graph["states"]["hold"] = state(
-            "hold",
-            transitions=[edge("w", 1, {"==": [{"var": "go"}, 1]}, key="go")],
-            field_extractions=[
-                {
-                    "field_name": "pick",
-                    "field_type": "str",
-                    "extraction_instructions": "which tool",
-                }
-            ],
-        )
-        graph["initial_state"] = "hold"
-        return graph
 
 
 class TestSpawnFromInside:

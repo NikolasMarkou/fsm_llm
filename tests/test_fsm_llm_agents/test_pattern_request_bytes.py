@@ -34,13 +34,6 @@ _GRAPH = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _ROOT = Path(__file__).resolve().parents[2]
 
 
-def _first_difference(got: list[dict], want: list[dict]) -> str:
-    for index, (a, b) in enumerate(zip(got, want, strict=False)):
-        if a != b:
-            return f"request {index} ({a['label']} vs {b['label']}) differs"
-    return f"{len(got)} requests against {len(want)} recorded"
-
-
 class TestGoldenFixture:
     def test_the_fixture_covers_every_case_but_native_fc(self):
         expected = {name for name, case in runs.CASES().items() if not case.native}

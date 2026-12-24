@@ -202,15 +202,6 @@ _FORBIDDEN = re.compile(
     r"^(path|dir|directory|root|file|filename|tools|targets|allow|catalog)$"
     r"|_(path|dir|directory|root)$"
 )
-_EXEMPT = {
-    # a file inside a skill folder; `resolve_within` checks it (the second class inherits it)
-    ("SkillTextRequest", "path"),
-    ("SaveSkillFileRequest", "path"),
-    # stub tools: a name, a description, a canned reply
-    ("LaunchAgentRequest", "tools"),
-    # names, judged by `check_tool_steps` against the operator's `--tools`
-    ("PipelineCard", "tools"),
-}
 
 
 def _models() -> dict[str, type[BaseModel]]:

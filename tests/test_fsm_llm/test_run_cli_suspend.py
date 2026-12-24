@@ -144,17 +144,6 @@ def _failing() -> dict[str, Any]:
     return fsm
 
 
-class TestSpawn:
-    """The command hosts the runs it spawns: it waits for them before it exits, and a later
-    invocation joins one through ``call_done``."""
-
-
-def spawn_label(text: str) -> str:
-    from fsm_llm.constants import RUN_UNTRUSTED_LABEL
-
-    return f"{RUN_UNTRUSTED_LABEL} {text}"
-
-
 class TestListWaiting:
     def test_an_empty_log_directory_lists_nothing(self, cli: _Cli) -> None:
         cli.log.mkdir()
@@ -263,10 +252,6 @@ class TestRefusals:
         code, _, err = cli.run("nothing_here")
         assert code == 1 and "no executable" in err
         assert not cli.log.exists()
-
-
-class TestWithoutTheFlag:
-    """A run without ``--event-log`` is what it was: no Runner, no log, the same report."""
 
 
 class TestTheRunnerSeams:

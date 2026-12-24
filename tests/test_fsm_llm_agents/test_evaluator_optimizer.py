@@ -245,33 +245,6 @@ class _VersionedLLM(LLMInterface):
         return ResponseGenerationResponse(message="ok", reasoning="mock")
 
 
-class TestRefineProducesANewDraft:
-    """Step 3.1: ``refine`` must re-extract ``generated_output`` so each
-    evaluation scores the refined draft, not the first one."""
-
-
-class TestBudgetForcedStopShipsAnEvaluatedOutput:
-    """Plan plan-2026-09-24T091842-c1d5bfbc step 6 (D-007 scan): every entry of
-    ``evaluate`` runs the evaluation and ``judge`` decides the forced pass, so a
-    spent budget cannot ship an output no evaluation saw. Pinned across budgets."""
-
-
-class _PromptRecordingVersionedLLM(_VersionedLLM):
-    def __init__(self) -> None:
-        super().__init__()
-        self.output_prompts: list[str] = []
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        if request.field_name == ContextKeys.GENERATED_OUTPUT:
-            self.output_prompts.append(request.system_prompt)
-        return super().extract_field(request)
-
-
-class TestPreviousOutputStaysOutOfFinalContext:
-    """The redo stash
-    is dropped from ``RunResult.final_context`` only; prompts still see it."""
-
-
 class TestEvaluationFnWrongType:
     """F-AM-03 (plan 5ed71cf2): an evaluator that returns a bool,
     a dict with no ``passed`` or None is a failed evaluation, not a swallowed handler error that
@@ -293,19 +266,6 @@ class TestEvaluationFnWrongType:
                 context = agent.run("Write a poem").outputs
                 assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
                 assert "Evaluation error" in context[ContextKeys.REFINEMENT_FEEDBACK]
-
-
-class _ShortOutputLLM(_PoemLLM):
-    """Extracts ``generated_output``; every reply is a long prose sentence, so
-    a wrongly skipped short artifact would be replaced by this prose."""
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="Here is a long closing sentence that is not the artifact.",
-            reasoning="mock",
-        )
 
 
 class TestShortAnswer:

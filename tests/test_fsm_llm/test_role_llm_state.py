@@ -22,17 +22,6 @@ from tests.test_fsm_llm.test_llm_state import (
     tool_call_reply,
 )
 
-_ROLE_SECTION = (
-    "<role>\n"
-    "<role_persona>\n"
-    "A careful helper\n"
-    "</role_persona>\n"
-    "<role_instructions>\n"
-    "Answer in one line.\n"
-    "</role_instructions>\n"
-    "</role>"
-)
-
 
 def _fsm() -> dict[str, Any]:
     """``_tool_fsm`` with the llm state wearing role ``r`` and a roles table."""

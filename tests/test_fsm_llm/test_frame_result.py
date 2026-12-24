@@ -87,21 +87,6 @@ _HOST = {
 }
 
 
-class _Declared(_Resolver):
-    """A child that declares the key it keeps its answer in."""
-
-    def __init__(self, child: FSMDefinition, answer_key: str | None) -> None:
-        super().__init__(child)
-        self.answer_key = answer_key
-
-    def resolve_target(
-        self, target_id: str, *, conversation_id: str | None = None
-    ) -> ResolvedTarget:
-        return ResolvedTarget(
-            self.child, None, None, answer_key=self.answer_key, outputs=("out",)
-        )
-
-
 class _OnlyChild(_Resolver):
     def resolve_target(
         self, target_id: str, *, conversation_id: str | None = None

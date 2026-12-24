@@ -32,8 +32,6 @@ from fsm_llm_design import (
     EditOutcome,
 )
 
-# read at import: the meta conftest sets the rounds to 0 for the rows written for one build call
-PRODUCT_ROUNDS = MetaDefaults.MAX_REPAIR_ROUNDS
 _MODULE = sys.modules["fsm_llm_design.editlane"]
 
 CLEAN: dict[str, Any] = {
@@ -137,28 +135,6 @@ DUPLICATE = {
 # GREET plus an edit that INTRODUCES a warning: 'done' collects a key no edge gates on
 WARN = {"op": "update_state", "state_id": "done", "required_context_keys": ["name"]}
 GREET_WARN = [*GREET, WARN]
-# an edit that introduces warnings at a NEW state: a collected key no edge gates on, and silence
-EXTRA = [
-    {
-        "op": "add_state",
-        "state_id": "extra",
-        "description": "d",
-        "purpose": "p",
-        "required_context_keys": ["x"],
-    },
-    {
-        "op": "add_transition",
-        "from_state": "ask_day",
-        "target_state": "extra",
-        "description": "Other",
-        "when": {"key": "day", "op": "==", "value": "never"},
-    },
-]
-# the same, but only the SAME code as the baseline's, at the new state (it speaks, so no silence)
-EXTRA_SAME_CODE = [
-    {**EXTRA[0], "response_instructions": "Say it"},
-    EXTRA[1],
-]
 # a state the change would need to exist: refused by the applier
 REFUSED = [{"op": "remove_state", "state_id": "nowhere"}]
 

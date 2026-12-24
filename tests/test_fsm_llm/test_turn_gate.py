@@ -19,7 +19,6 @@ import asyncio
 import contextvars
 import gc
 import json
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -35,8 +34,6 @@ from fsm_llm.engine.fsm.turns import _claim_turn, _release_turn
 from fsm_llm.testing import ScriptedLLM
 
 BOUND_SECONDS = 10.0
-#: A build whose plain threads copy the Context cannot show the plain-thread row.
-THREADS_INHERIT_CONTEXT = bool(getattr(sys.flags, "thread_inherit_context", 0))
 
 
 def _in_thread(
@@ -383,17 +380,6 @@ class TestManagerLevel:
         assert manager.process_message(cid, "hello") == "hi"  # free again
 
 
-class TestAReaderQueuedBehindATurnMeetsAnEndedConversation:
-    """A reader looks the conversation up under ``_lock``, lets go (D-005 of plan 9925aa3a: never
-    block on ``conv_lock`` holding ``_lock``) and waits on the gate. An ``end_conversation``
-    queued before it removes the conversation first, so the reader that gets the gate next must
-    refuse with the not-found error of ``_conversation_entry`` and not return the data of a
-    conversation that no longer exists. Kills: the re-check after the gate removed in either
-    branch of ``_read_under_lock`` (the unbounded and the bounded reader) or in
-    ``set_conversation_state``. The order is read, not assumed: both threads are seen in the
-    gate queue (``_wait_queued``, the one poll of this file) before the turn lets go."""
-
-
 class TestAFanOutIsOneDriver:
     """A ``parallel`` state's branches run in ``settle``, after the turn released the gate. A second
     turn on that conversation is refused at once (never waits) by the settle mark of the root, from
@@ -493,24 +479,6 @@ class TestAFanOutIsOneDriver:
         first.join(BOUND_SECONDS)
         assert not first.is_alive()
         assert self._record(api, cid)["status"] == "ok"
-
-
-class _ParkedReply(ScriptedLLM):
-    """Once armed, the next sync ``generate_response`` sets ``entered`` and waits for
-    ``release`` (a turn parked in its Pass 2, on a plain thread)."""
-
-    armed = False
-
-    def __init__(self) -> None:
-        super().__init__(default_response="r")
-        self.entered, self.release = threading.Event(), threading.Event()
-
-    def generate_response(self, request):
-        if self.armed:
-            self.armed = False
-            self.entered.set()
-            assert self.release.wait(BOUND_SECONDS)
-        return super().generate_response(request)
 
 
 class TestANoticeIsNoTurn:

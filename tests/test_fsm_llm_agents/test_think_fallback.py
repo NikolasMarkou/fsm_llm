@@ -16,19 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents import Agent
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.core.definitions import (
-    DataExtractionResponse,
-    FieldExtractionRequest,
-    FieldExtractionResponse,
-    LLMResponseError,
-    ResponseGenerationRequest,
-    ResponseGenerationResponse,
-)
-from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 
 
@@ -47,12 +36,6 @@ def _make_registry() -> ToolRegistry:
         },
     )
     return registry
-
-
-def _build_reasoning_react(registry: ToolRegistry, settings: dict[str, Any], llm):
-    pytest.importorskip("fsm_llm.reasoning")
-
-    return Agent("reasoning_react", registry, **settings, llm_interface=llm)
 
 
 def _build(pattern: str):
@@ -79,84 +62,6 @@ class TestUnknownToolIsNotEvidence:
         third = handlers.execute_tool(ctx)
         assert third["should_terminate"] is True
         assert third["max_iterations_reached"] is True
-
-
-# D-012 pass-2 regression: core extracts a key only while it is unset, so the
-# unknown-name path must clear tool_name/tool_input like the real-tool path or
-# the model can never select a real tool again.
-class _UnknownThenRealLLM(LLMInterface):
-    """Selects ``made_up`` once, then ``add_numbers`` on every later turn."""
-
-    def __init__(self) -> None:
-        self.names = ["made_up"]
-
-    def _next_name(self) -> str:
-        return self.names.pop(0) if self.names else "add_numbers"
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        values: dict[str, Any] = {
-            "tool_input": {"a": 1, "b": 2},
-            "plan_steps": ["step a", "step b"],
-        }
-        name = request.field_name
-        if name == "tool_name":
-            value: Any = self._next_name()
-        elif name in values:
-            value = values[name]
-        elif name in ("should_terminate", "step_failed", "all_steps_complete"):
-            value = False
-        else:
-            value = "text"
-        return FieldExtractionResponse(
-            field_name=name, value=value, confidence=0.9, reasoning="m", is_valid=True
-        )
-
-    def extract_bulk_data(self, request: Any) -> DataExtractionResponse:
-        return DataExtractionResponse(
-            extracted_data={
-                "tool_name": self._next_name(),
-                "tool_input": {"a": 1, "b": 2},
-                "step_result": "r",
-            }
-        )
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(message="final answer", reasoning="mock")
-
-    def complete(self, request: Any) -> Any:
-        # the reasoning engine's strategy choice is a core classification (a
-        # `complete` call): an outage here is a soft failure, analytical runs
-        raise LLMResponseError("not scripted")
-
-
-def _build_plan_execute(registry: ToolRegistry, settings: dict[str, Any], llm):
-    return Agent("plan_execute", registry, **settings, llm_interface=llm)
-
-
-_UNKNOWN_THEN_REAL_CASES = [
-    pytest.param(_build("react"), id="react"),
-    pytest.param(_build("reflexion"), id="reflexion"),
-    pytest.param(_build_reasoning_react, id="reasoning_react"),
-    pytest.param(_build_plan_execute, id="plan_execute"),
-]
-
-
-def _dict_form_add(calls: list[dict[str, Any]]):
-    def _add(params: dict[str, Any]) -> str:
-        calls.append(params)
-        return _add_numbers(params)
-
-    return _add
-
-
-def _keyword_form_add(calls: list[dict[str, Any]]):
-    def _add(a: int, b: int) -> str:
-        calls.append({"a": a, "b": b})
-        return str(a + b)
-
-    return _add
 
 
 class TestUnknownToolThenRealTool:

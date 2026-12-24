@@ -38,7 +38,6 @@ from fsm_llm.reasoning.constants import (
     ContextKeys,
     Defaults,
     OrchestratorStates,
-    ReasoningType,
 )
 from fsm_llm.reasoning.executables import strategy_registry
 from fsm_llm.reasoning.strategy_files import load_fsm as get_reasoning_fsm
@@ -202,33 +201,8 @@ def _engine(llm: _ScriptedLLM, **options: Any) -> _Solver:
     return _Solver(llm, **options)
 
 
-def _record_histories(
-    engine: _Solver, monkeypatch: pytest.MonkeyPatch
-) -> dict[str, list[dict[str, str]]]:
-    """Record each conversation's history just before the solve ends it."""
-    histories: dict[str, list[dict[str, str]]] = {}
-
-    def prepare(api: Any) -> None:
-        original = api.end_conversation
-
-        def spy(conversation_id: str) -> None:
-            histories.setdefault(
-                conversation_id, api.get_conversation_history(conversation_id)
-            )
-            original(conversation_id)
-
-        monkeypatch.setattr(api, "end_conversation", spy)
-
-    engine.prepare = prepare
-    return histories
-
-
 def _visited(trace_info: dict[str, Any]) -> list[str]:
     return list(trace_info["reasoning_trace"]["steps"])
-
-
-class TestScriptedSolve:
-    """A full solve with push and pop of the deductive strategy FSM."""
 
 
 class TestRetryLoop:
@@ -380,28 +354,6 @@ class _ClaimingLLM(_ScriptedLLM):
         return DataExtractionResponse(extracted_data=dict(self.claims), confidence=0.9)
 
 
-def _replies_from(llm: _ScriptedLLM, state_id: str) -> int:
-    """Pass-2 calls made from ``state_id`` (one per step that ends there)."""
-    tag = f"<current_state>{state_id}</current_state>"
-    return sum(
-        1
-        for r in llm.requests
-        if isinstance(r, ResponseGenerationRequest) and tag in r.system_prompt
-    )
-
-
-# The model never synthesizes a solution but claims it is valid.
-_CLAIMED_VALID_SCRIPT: dict[str, Any] = {
-    key: value
-    for key, value in _VALID_SCRIPT.items()
-    if key != ContextKeys.PROPOSED_SOLUTION
-}
-
-
-class TestHandlerOnlyGate:
-    """A model reply cannot write the validation verdict or the counters (D-054)."""
-
-
 _HYBRID_SCRIPT: dict[str, Any] = {
     **_VALID_SCRIPT,
     "problem_aspects": ["validity"],
@@ -418,41 +370,6 @@ _HYBRID_SCRIPT: dict[str, Any] = {
     "final_hybrid_solution": "Socrates is mortal",
     "reasoning_synthesis": "deduction",
 }
-
-
-# The state the hybrid back edge leaves from, and the loops the file allows it.
-_EVALUATION = "critical_evaluation"
-_HYBRID_LOOPS = 2
-
-
-class TestHybridLoopBound:
-    """The hybrid back edge runs twice at most: the file bounds it by the visit counter."""
-
-
-# The keys the five looped hybrid states extract (required_context_keys).
-_HYBRID_BODY_KEYS = (
-    "problem_aspects",
-    "reasoning_map",
-    "analytical_breakdown",
-    "component_relationships",
-    "logical_conclusions",
-    "reasoning_chain",
-    "creative_insights",
-    "novel_approaches",
-    "evaluation_results",
-)
-
-
-class TestHybridRefinementReExtracts:
-    """The hybrid back edge re-runs the body extractions (F-RS-01)."""
-
-    def _solve(self):
-        llm = _ClaimingLLM(_HYBRID_SCRIPT, claims={"needs_refinement": True})
-        _solution, trace_info = _engine(llm).solve_problem(
-            _PROBLEM,
-            {ContextKeys.PREFERRED_REASONING_TYPE: ReasoningType.HYBRID.value},
-        )
-        return llm, trace_info["final_context"]
 
 
 # problem_components never arrives: problem_analysis never leaves.
@@ -498,11 +415,6 @@ class _CancelsAtReply(_ScriptedLLM):
         if self.replies == self.at:
             self.token.cancel()
         return super().generate_response(request)
-
-
-class TestSpentBudget:
-    """A solve that does not finish has no answer and keeps its partial context (D-014). It moves
-    at every step (``_MovingLLM``): one that stands still stops earlier (``TestAStalledSolve``)."""
 
 
 class TestAStalledSolve:
@@ -694,10 +606,6 @@ class TestFailingPop:
         assert engine.idle()
 
 
-class TestNumericZeroAnswer:
-    """Review pass 15 W4: a calculator result of 0 is an answer."""
-
-
 _CALC = ContextKeys.CALCULATION_RESULT
 _CALC_SCRIPT: dict[str, Any] = {
     "problem_type": "arithmetic",
@@ -761,39 +669,8 @@ class TestCalculatorEvaluatesTheExpression:
         assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
 
 
-class TestCallerCannotDriveTheStrategy:
-    """Review pass 15 note 9: the engine's strategy keys are dropped from a caller's
-    initial_context, and a forged call record cannot skip or redirect the call (D3)."""
-
-
-class TestMalformedClassifierValues:
-    """Review pass 16 C1 (D-060): a badly shaped classifier value from the model never fails
-    the solve; a recommendation that is no strategy name runs ``analytical``."""
-
-
 class _HandlerCrash(RuntimeError):
     """Raised by a patched primitive."""
-
-
-def _crash_on_first_call(monkeypatch: pytest.MonkeyPatch, name: str) -> list[Any]:
-    """Patch ``primitives.name`` (before the solve binds it) to raise ``_HandlerCrash``
-    on its first call and delegate afterwards; returns the list of recorded calls."""
-    function = getattr(primitives, name)
-    calls: list[Any] = []
-
-    def patched(*args: Any) -> Any:
-        calls.append(args)
-        if len(calls) == 1:
-            raise _HandlerCrash(f"{name} crashed")
-        return function(*args)
-
-    monkeypatch.setattr(primitives, name, patched)
-    return calls
-
-
-class TestEachPrimitiveFailureStopsTheSolve:
-    """Review pass 16 W2: one crash of the choice or of the validator ends the solve; a
-    later call would work, so a skipped failure would finish it."""
 
 
 class TestPartialContextReadFailure:
@@ -830,12 +707,6 @@ class TestPartialContextReadFailure:
         assert engine.idle()
 
 
-class TestCallerCannotCarryAClassification:
-    """Review pass 16 note 7: a caller-set classified_problem_type is dropped.
-    With no problem_type in the caller's context the classifier then runs; a
-    carried problem_type still skips it (pass 17 W3, Known open)."""
-
-
 _NON_STR_VALUES = [["logic"], 7, {"kind": "logic"}]
 _NON_STR_IDS = ["list", "number", "dict"]
 
@@ -857,35 +728,6 @@ class TestNonStrProblemType:
 
                 assert result[ContextKeys.VALIDATION_RESULT] is False
                 assert result[ContextKeys.MAX_RETRIES_REACHED] is False
-
-
-class TestTheModelStrategyNeverChooses:
-    """The classification runs after ``strategy_selection`` whatever the caller preset, so the
-    model's ``reasoning_strategy`` (any shape) chooses nothing."""
-
-
-class _InterruptingLLM(_ScriptedLLM):
-    """Raises ``exc`` when asked for ``field`` (an interrupt inside a pushed FSM).
-
-    ``frames_at_raise`` records how many instances the orchestrator manager held
-    at that moment (the orchestrator and the pushed strategy frame: 2).
-    """
-
-    def __init__(self, script: dict[str, Any], field: str, exc: BaseException) -> None:
-        super().__init__(script)
-        self.field = field
-        self.exc = exc
-        self.frames_at_raise: int | None = None
-        self.api: Any = None
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        if request.field_name == self.field:
-            self.frames_at_raise = len(self.api.fsm_manager.instances)
-            raise self.exc
-        return super().extract_field(request)
-
-
-_INTERRUPTS = [KeyboardInterrupt, SystemExit]
 
 
 class TestAnInterruptEndsTheSolve:

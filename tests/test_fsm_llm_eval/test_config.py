@@ -53,10 +53,6 @@ class TestValidation:
             load_config(tmp_path / "missing.json")
 
 
-class TestNoResolverOfItsOwn:
-    """Plan ace7a8c8 D-048 (roadmap 0.15): ``llm.resolve_model`` is the only one."""
-
-
 class TestLLMSettings:
     def test_reserved_llm_kwargs_rejected(self, subtests):
         for key in [

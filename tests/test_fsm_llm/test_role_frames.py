@@ -274,45 +274,6 @@ class TestTheRoleServesTheFrame:
 
 
 # --------------------------------------------------------------------------------------
-class TestAnLlmStateOfTheFrameTakesTheConnection:
-    """The model turns of a graph agent (``react`` and the like) are ``llm`` states, which wear no
-    role of their own: the ambient role is what gives them the connection and the label."""
-
-    @staticmethod
-    def _llm_child() -> dict[str, Any]:
-        final = kc._when("turn", {"==": [{"var": "turn.status"}, "ok"]})
-        return kc._fsm(
-            "LlmKid",
-            "ask",
-            kc._state(
-                "ask",
-                llm={"tools": kc._CompletionTools, "result_key": "turn"},
-                transitions=[kc._go("end", conditions=final)],
-            ),
-            kc._state("end", response_instructions=""),
-        )
-
-    def _run(self, role: dict[str, Any] | None, **kw: Any):
-        conn = ScriptedLLM(replies=["from conn"], default_response="spoken")
-        base = ScriptedLLM(replies=["from base"], default_response="spoken")
-        definition = _role_parent(role=role or {"persona": "p"})
-        if role is None:
-            del definition["states"]["work"]["role"], definition["roles"]
-        api, _ = _api(
-            definition,
-            {"kid": self._llm_child()},
-            base=base,
-            connections={"conn": conn},
-            **kw,
-        )
-        cid, _ = api.start_conversation({"topic": "why"})
-        api.advance(cid)  # push
-        # the transcript of a model turn is an internal key: the host seeds the child's
-        api.update_context(
-            cid, {"_completion_messages": [{"role": "user", "content": "hi"}]}
-        )
-        api.advance(cid)  # the child's model turn
-        return api, cid, base, conn
 
 
 # --------------------------------------------------------------------------------------

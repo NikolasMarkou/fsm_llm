@@ -241,12 +241,6 @@ def fixture_path(case: str) -> Path:
     return FIXTURES / f"{case}.json"
 
 
-def texts_digest() -> str:
-    """One sha256 over every rendered text in case order (hash-seed checks)."""
-    texts = "".join(render(d) for d in fsm_cases().values())
-    return hashlib.sha256(texts.encode()).hexdigest()
-
-
 def index() -> dict[str, dict[str, str]]:
     """``case -> {sha256, fsm_id, digest64}``, the identity of each document."""
     out = {}

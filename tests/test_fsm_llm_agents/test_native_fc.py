@@ -35,7 +35,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolCall
 from tests.agent_reads import run_outcome, tool_calls, trace_of
-from tests.conftest import bind_api_clock
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
@@ -118,28 +117,6 @@ def _stub_provider(
 # ---------------------------------------------------------------------------
 
 
-class TestSystemPolicy:
-    """Standing instructions go in the SYSTEM message, not the user turn.
-
-    Measured on `ollama_chat/qwen3.5:4b` (see decisions.md D-021 of plan
-    bf7ffe24): a role prompt delivered entirely in the user turn
-    produced ZERO writes in 5/5 dispatches; the same text with its standing
-    half moved here produced 4/5. These tests pin the seam: the no-policy path
-    is the base prompt and the policy, when set, lands in the system message
-    and nowhere else.
-    """
-
-    @staticmethod
-    def _first_request(agent, llm, task="q"):
-        agent.run(task)
-        return llm.requests[0].messages
-
-    def _agent(self, llm, **kwargs):
-        return Agent(
-            "native_fc", _registry(), model="mock/model", llm_interface=llm, **kwargs
-        )
-
-
 class _Answer(BaseModel):
     findings_count: int
     needs_explore: bool
@@ -165,13 +142,6 @@ class TestOutputResponseFormatHelper:
 # ---------------------------------------------------------------------------
 
 
-class TestSuccessSignal:
-    """``success`` must distinguish a working run from a doomed one.
-    The old ``bool(answer) or bool(trace_calls)`` reported True on three live
-    runs that wrote nothing and answered nothing.
-    """
-
-
 class TestTerminalConstrainedDecoding:
     """After the loop, when a
     schema is configured and the free-text answer does not validate, make
@@ -186,14 +156,6 @@ class TestTerminalConstrainedDecoding:
         result = agent.run("q")
         assert result.answer == _VALID_PAYLOAD
         assert result.success is True
-
-
-class TestForcedFinalTool:
-    """When ``force_final_tool`` is set and the loop never called that
-    tool, the agent makes EXACTLY ONE post-loop model turn with ``tool_choice``
-    pinned to that function, so the MODEL itself emits the write, run through
-    ``self.tools.execute``. Default ``None`` adds no turn.
-    """
 
 
 class TestMalformedToolCallDegrades:
@@ -214,32 +176,6 @@ class TestMalformedToolCallDegrades:
         assert result.success is False
         assert result.detail["stop_reason"] == StopReason.NO_RESULT
         assert len(llm.requests) == 2
-
-
-class TestMalformedArgumentsAreNotExecuted:
-    """REACT-11 (D-025 of plan 06a5ec0a, carried by D-027 of plan 944e2692): a
-    tool call whose arguments are not a JSON object makes the whole turn
-    malformed in core: no call of it runs, the loop ends, the trace is kept.
-    Driven through the agent's own ``LiteLLMInterface`` with the provider
-    binding stubbed, so the arguments arrive exactly as a provider sends them.
-    """
-
-    @staticmethod
-    def _counting_registry() -> tuple[ToolRegistry, list[dict]]:
-        invocations: list[dict] = []
-
-        def ping(note: str = "") -> str:
-            """Record a call."""
-            invocations.append({"note": note})
-            return f"pong {note}"
-
-        reg = ToolRegistry()
-        reg.register_function(ping, name="ping", description="Record a call.")
-        return reg, invocations
-
-    @staticmethod
-    def _agent(reg: ToolRegistry, **config: Any) -> Agent:
-        return Agent("native_fc", tools=reg, model="mock/model", **config)
 
 
 # ---------------------------------------------------------------------------
@@ -272,12 +208,6 @@ class TestSuccessSeam:
         assert outcome == (False, StopReason.NO_RESULT)
 
 
-class TestRunToolsFinishesPastTheDeadline:
-    """Each model call costs 1.2 s of a 1.0 s budget, so the deadline passes
-    during the first calls turn. e1f63a9 ran that turn's tools; with
-    ``RUN_TOOLS`` removed from ``SECONDS_EXEMPT`` the run raised before."""
-
-
 _K = NativeFCContextKeys
 
 
@@ -297,31 +227,9 @@ class _FakeClock:
         return getattr(time, name)
 
 
-def _timed_recorder(
-    monkeypatch: pytest.MonkeyPatch, script: list[Any], seconds: float
-) -> golden._Recorder:
-    clock = _FakeClock()
-    bind_api_clock(monkeypatch, clock)
-    recorder = golden._Recorder(script)
-
-    def call(**kwargs: Any) -> Any:
-        clock.now += seconds
-        return recorder(**kwargs)
-
-    for binding in golden._BINDINGS:
-        monkeypatch.setattr(binding, call)
-    return recorder
-
-
 def _native(**config: Any) -> Agent:
     settings: dict[str, Any] = {"model": "gpt-4o-mini", "max_iterations": 5, **config}
     return Agent("native_fc", golden._registry(), **settings)
-
-
-class TestPostLoopTurnsFinishPastTheDeadline:
-    """Each call costs 0.6 s of a 1.0 s budget, the loop ends with a final answer at 1.2 s. The
-    forced write and the repair still run and the answer ships (D-032 of plan 944e2692, carried by
-    the ``seconds_exempt_states`` of ``FsmInstance.arun``; step 9.1 of plan f2de25c6, D-050)."""
 
 
 class TestRawArgumentsStayOut:

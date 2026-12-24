@@ -29,10 +29,6 @@ def _registry(**schemas: dict[str, Any] | None) -> ToolRegistry:
     return registry
 
 
-def _by_name(options: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {entry["name"]: entry for entry in options}
-
-
 def _sources(entry: dict[str, Any]) -> dict[str, str]:
     return {p["name"]: p["source"] for p in entry["parameters"]}
 

@@ -167,22 +167,6 @@ class TestUsageShapes:
         assert (usage.calls, usage.usage_missing, usage.total_tokens) == (1, 1, 0)
 
 
-class TestConcurrency:
-    THREADS = 8
-    CALLS = 50
-
-
-class TestUsageMeterLocks:
-    """Review area 1, concern 2: removing any meter lock left every test
-    green. These force the interleaving the locks exclude, so each fails
-    deterministically with its lock removed (no timing luck): the paused
-    thread waits on an event the other thread can only set when it is not
-    excluded. With the lock in place the pause times out and the result is
-    exact; the wait bounds the cost of the passing run."""
-
-    PAUSE = 0.5
-
-
 class TestMeterResetClearsInsideTheLock:
     """Pass 8 warning 6: moving ``self._counts = {}`` out of the locked block
     of ``snapshot`` (mutant M5) survived every test. Here a bump is run

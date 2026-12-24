@@ -165,10 +165,6 @@ def _enter(role: dict[str, Any], **kw: Any) -> API:
     return _api(_conv(**role), **kw)
 
 
-def _wearer(role: dict[str, Any]) -> tuple[str, str]:
-    return ("work", "call") if _CALL_FIELDS & role.keys() else ("start", "conversation")
-
-
 class TestACatalogIsRefusedOrNotAtConstruction:
     def test_a_flagged_tool_with_an_approval_that_asks_passes(self) -> None:
         _enter({"tools": ["mailer", "reader"], "approval": "asks"}, roles=_catalog())

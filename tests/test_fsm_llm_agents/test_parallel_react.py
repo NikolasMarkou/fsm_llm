@@ -7,7 +7,7 @@ and hold ``record_batch`` and the safety rules of the old class against the new 
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 
@@ -320,35 +320,6 @@ class TestConcludeNeedsEvidence:
         assert len(result.outputs[ContextKeys.OBSERVATIONS]) == 2
 
 
-class TestForgedToolCalls:
-    """F-AR-04 (plan 5ed71cf2): ``tool_calls`` is the key the batch is read from, so
-    it is a run output: caller context (and an AgentServer client) cannot seed
-    it. Pre-fix a seeded list skipped the think extraction and ran the
-    caller's calls with no model choice."""
-
-    _FORGED: ClassVar[list[dict[str, Any]]] = [
-        {"tool_name": "weather", "tool_input": {"city": "FORGED"}}
-    ]
-
-    def _agent_with_spy(self):
-        ran: list[str] = []
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda city="": ran.append(city) or "sunny",
-            name="weather",
-            description="Get weather",
-            parameter_schema={"properties": {"city": {"type": "string"}}},
-        )
-        agent = Agent(
-            "parallel_react",
-            registry,
-            model="mock/model",
-            max_iterations=3,
-            llm_interface=_BatchLLM([([], False)]),
-        )
-        return agent, ran
-
-
 class TestSafetyOfTheTools:
     def test_a_flagged_tool_is_refused_at_construction(self):
         registry = ToolRegistry()
@@ -376,8 +347,3 @@ class TestTheCallersRegistryRunsTheTools:
         before = sorted(registry.tool_names)
         _run([(_PARIS, False), ([], True)], registry=registry)
         assert sorted(registry.tool_names) == before
-
-
-class TestABatchOfLargeResults:
-    """Plan e2f26d0e completion fix 9.4a: the joined results of a batch used to pass the cap of a
-    merged return (1,000,000 characters) and the whole batch was lost, with every tool run again."""

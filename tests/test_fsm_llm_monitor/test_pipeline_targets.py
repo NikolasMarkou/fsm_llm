@@ -32,7 +32,6 @@ from fsm_llm_monitor.pipeline import (
     TOOL_AGENTS,
     catalog,
     check_preset,
-    compile_pipeline,
     load_tools,
     pipeline_targets,
     preset_policy,
@@ -286,29 +285,10 @@ def _card(step: str, agent: str, task: str = "", tools=()) -> dict[str, Any]:
     }
 
 
-def _compile(*cards: dict[str, Any], registry=None):
-    return compile_pipeline(
-        _NAME, "a pipeline", list(cards), registry or default_registry()
-    )
-
-
 def _read(fsm, presets, registry=None):
     return read_pipeline(
         _NAME, fsm, presets.__getitem__, registry or default_registry()
     )
-
-
-_FIVE = [
-    _card("a", "react", tools=["lookup"]),
-    _card("b", "orchestrator", tools=["lookup"]),
-    _card("c", "adapt"),
-    _card("d", "reasoning.analytical"),
-    _card("e", "react", "last one", ["lookup"]),
-]
-
-
-class TestCompileAndRead:
-    """Plan 6790f902 step 2: the cards compile to one FSM of ``call`` states and read back whole."""
 
 
 class TestSaveAndOpen:

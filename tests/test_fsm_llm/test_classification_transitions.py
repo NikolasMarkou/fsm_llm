@@ -15,7 +15,6 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from loguru import logger
 
 from fsm_llm.aio import run_sync
 from fsm_llm.constants import (
@@ -68,9 +67,7 @@ from tests.test_fsm_llm.support import (
     _ambiguous_then_blocked_fsm,
     _api,
     _chain,
-    _ClassBulkProv,
     _classification,
-    _classified_bulk_fsm,
     _classified_fsm,
     _ClassifierCapture,
     _classifying_fsm,
@@ -229,25 +226,9 @@ class TestStateTransitionClassificationField:
 # ---------------------------------------------------------------------------
 
 
-class TestClassificationAutoMode:
-    """Test transition_classification=None (auto-generate schema from transitions).
-
-    Classification is always-on and part of core. None means auto-generation
-    from transition descriptions.
-    """
-
-
-class TestClassificationManualMode:
-    """Test transition_classification={...} (user-provided intent descriptions)."""
-
-
 # ---------------------------------------------------------------------------
 # Tests: Schema generation
 # ---------------------------------------------------------------------------
-
-
-class TestBuildTransitionClassificationSchema:
-    """Test _build_transition_classification_schema static method."""
 
 
 # ---------------------------------------------------------------------------
@@ -255,22 +236,9 @@ class TestBuildTransitionClassificationSchema:
 # ---------------------------------------------------------------------------
 
 
-class TestClassificationFallbackBehavior:
-    """Test behavior when classification is disabled or returns fallback.
-
-    Note: Classification is now always-on (absorbed into core). The old
-    LLM decide_transition fallback path has been removed. These tests
-    verify the current classification-based behavior.
-    """
-
-
 # ---------------------------------------------------------------------------
 # Tests: Context storage
 # ---------------------------------------------------------------------------
-
-
-class TestClassificationContextStorage:
-    """Test that classification results are stored in instance context."""
 
 
 # ---------------------------------------------------------------------------
@@ -406,25 +374,6 @@ class TestAmbiguousTransitionExceptionDiscipline:
 # ---------------------------------------------------------------------------
 # Tests: bounded per-pipeline Classifier cache
 # ---------------------------------------------------------------------------
-
-
-def _stay_result() -> ClassificationResult:
-    """A real ``ClassificationResult`` that keeps the conversation in its state."""
-    return ClassificationResult(
-        reasoning="mock",
-        intent=TRANSITION_CLASSIFICATION_FALLBACK_INTENT,
-        confidence=0.9,
-    )
-
-
-def _api_on(fsm_def: FSMDefinition):
-    mock_llm = MagicMock(spec=LLMInterface)
-    configure_mock_extract_field(mock_llm)
-    mock_llm.model = "gpt-4"
-    mock_llm.generate_response.return_value = MagicMock(message="ok", reasoning="mock")
-    api = API.from_definition(fsm_def, llm_interface=mock_llm)
-    conv_id, _ = api.start_conversation()
-    return api, conv_id
 
 
 def _schema(*names: str) -> ClassificationSchema:
@@ -696,70 +645,6 @@ class _RecordingInterface(LLMInterface):
         )
 
 
-def _injected_fsm(mood_model: str | None = None) -> dict[str, Any]:
-    """``start`` (initial) moves to ``route`` deterministically; ``route``
-    owns a ``mood`` classification field and two tied, unconditioned exits
-    (AMBIGUOUS on every turn)."""
-    mood: dict[str, Any] = {
-        "field_name": "mood",
-        "intents": [
-            {"name": "calm", "description": "The user is calm"},
-            {"name": "angry", "description": "The user is upset"},
-        ],
-        "fallback_intent": "calm",
-        "confidence_threshold": 0.5,
-    }
-    if mood_model is not None:
-        mood["model"] = mood_model
-    return {
-        "name": "injected",
-        "description": "Classifier injection",
-        "initial_state": "start",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "Start",
-                "conversation": {
-                    "purpose": "Greet",
-                    "response_instructions": "Greet",
-                },
-                "transitions": [{"target_state": "route", "description": "Begin"}],
-            },
-            "route": {
-                "id": "route",
-                "description": "Route",
-                "conversation": {
-                    "purpose": "Route the request",
-                    "response_instructions": "Respond",
-                    "classification_extractions": [mood],
-                },
-                "transitions": [
-                    {"target_state": "billing", "description": "A billing issue"},
-                    {"target_state": "support", "description": "A device fault"},
-                ],
-            },
-            "billing": {
-                "id": "billing",
-                "description": "Billing",
-                "conversation": {
-                    "purpose": "End",
-                },
-            },
-            "support": {
-                "id": "support",
-                "description": "Support",
-                "conversation": {
-                    "purpose": "End",
-                },
-            },
-        },
-    }
-
-
-def _provider_must_not_be_called(**kwargs: Any) -> Any:
-    raise AssertionError(f"provider binding reached for {kwargs.get('model')!r}")
-
-
 class TestClassifierUsesConversationInterface:
     """A custom ``llm_interface`` given to ``API`` receives every classifier
     request (AMBIGUOUS transitions and ``classification_extractions``); only
@@ -798,39 +683,6 @@ class TestClassifierParameterIsLlmInterface:
 # ---------------------------------------------------------------------------
 # Tests: tie sets the classifier schema cannot hold (F-DV-01)
 # ---------------------------------------------------------------------------
-
-
-def _tie_targets_fsm(targets: list[str]) -> dict[str, Any]:
-    """``a`` (initial) owns one unconditioned, equal-priority exit per target,
-    so every turn in ``a`` is a tie of ``len(targets)`` distinct targets."""
-    states: dict[str, Any] = {
-        "a": {
-            "id": "a",
-            "description": "d",
-            "conversation": {
-                "purpose": "p",
-                "response_instructions": "r",
-            },
-            "transitions": [
-                {"target_state": t, "description": f"go {t}"} for t in targets
-            ],
-        }
-    }
-    for t in targets:
-        states[t] = {
-            "id": t,
-            "description": "d",
-            "conversation": {
-                "purpose": "p",
-                "response_instructions": "bye",
-            },
-        }
-    return {
-        "name": "ties",
-        "description": "d",
-        "initial_state": "a",
-        "states": states,
-    }
 
 
 class TestOversizedTieSets:
@@ -880,7 +732,6 @@ class _StayHarness:
         return _fake_response(json.dumps({"message": "ok", "reasoning": ""}))
 
     def run(self):
-        from fsm_llm.core.definitions import ClassificationResult
 
         classifier = MagicMock()
         if self.intent is None:
@@ -941,15 +792,6 @@ _PROXY = {
 }
 
 
-def _classified_fsm_with_model(model: str | None) -> dict:
-    fsm = _classified_fsm()
-    if model is not None:
-        fsm["states"]["triage"]["conversation"]["classification_extractions"][0][
-            "model"
-        ] = model
-    return fsm
-
-
 class TestClassifierInheritsConnection:
     def test_classification_extraction_gets_key_base_and_timeout(self):
         h = _ConnectionHarness(_classified_fsm(), "buy", **_PROXY)
@@ -977,24 +819,6 @@ class TestClassifierInheritsConnection:
         h.run()
         # LiteLLMInterface's own default (120.0) is inherited, never unbounded
         assert h.classifier_calls[0]["timeout"] == 120.0
-
-
-class TestBelowThresholdClassificationWarns:
-    def _warnings_for(self, confidence: float) -> list[str]:
-        records: list[str] = []
-        sink = logger.add(
-            lambda m: records.append(m.record["message"]), level="WARNING"
-        )
-        # logging.py calls logger.disable("fsm_llm") at import; without enable the
-        # sink sees nothing and the negative case would pass for the wrong reason.
-        logger.enable("fsm_llm")
-        try:
-            with _ClassBulkProv(_classified_bulk_fsm(), "buy", confidence) as p:
-                p.say("hmm maybe something", bulk={"intent": "buy"})
-        finally:
-            logger.remove(sink)
-            logger.disable("fsm_llm")
-        return [r for r in records if "below threshold" in r]
 
 
 def _raw_metadata(api: API, conv_id: str) -> dict[str, Any]:
@@ -1066,24 +890,6 @@ class TestStep03A3:
         assert system.count("</conversation_history>") == 1
 
 
-def _step12_result(confidence: float):
-    from fsm_llm.core.definitions import ClassificationResult
-
-    return ClassificationResult(reasoning="r", intent="a", confidence=confidence)
-
-
-class _CountingInterface(LiteLLMInterface):
-    built = 0
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        type(self).built += 1
-        super().__init__(*args, **kwargs)
-
-
-def _no_such_attribute(request: Any) -> Any:
-    return request.no_such_attribute
-
-
 def _outage(request: Any) -> Any:
     raise LLMResponseError("Completion call failed: provider down")
 
@@ -1131,23 +937,6 @@ class TestClassifierNeedsAnInterfaceWithComplete:
         assert Classifier(_INTENTS, llm_interface=_NoModel(_outage)).model is None
 
 
-def _gated_tie_fsm() -> dict[str, Any]:
-    """``route`` ties ``a``/``b`` until ``skip_a`` is set, then ``b`` wins."""
-    fsm = _tie_fsm()
-    fsm["states"]["route"]["transitions"][0]["conditions"] = [
-        {"description": "a is not skipped", "logic": {"!": [{"var": "skip_a"}]}}
-    ]
-    return fsm
-
-
-class TestTieWithAnInterfaceWithoutCompleteStays:
-    """Review round 3, pass 11 W1 (D-045, D-046): an interface without
-    ``complete`` made every tie turn raise, so the conversation could never
-    leave the state. D-020: the classification fails with
-    ``ClassificationError``, the tie stays, and a later turn that is not a tie
-    still transitions. Fails on the parent f85e07a (``FSMError``)."""
-
-
 def _raising(error: BaseException) -> Any:
     def bug(request: Any) -> Any:
         raise error
@@ -1191,18 +980,3 @@ class TestClassifierSoftFailsOnlyOnItsOwnErrors:
 
         with pytest.raises(ClassificationResponseError):
             Classifier(_INTENTS, llm_interface=_Custom(unreadable)).classify("buy")
-
-
-class TestBlankClassificationModelCountsAsUnset:
-    """A classification entry whose ``model`` is blank or whitespace only is
-    unset (as ``""`` already was): the classifier sends through the
-    conversation's interface instead of building a private one that refuses
-    the model on every turn (plan 0bcc06f1, step 3)."""
-
-    @staticmethod
-    def _pipeline(llm: Any) -> MessagePipeline:
-        pipe = MessagePipeline.__new__(MessagePipeline)
-        pipe.llm_interface = llm
-        pipe._classifier_cache = {}
-        pipe._classifier_cache_lock = threading.Lock()
-        return pipe

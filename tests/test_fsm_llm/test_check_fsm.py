@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fsm_llm.core.verify import FSMValidator
-from fsm_llm.core.verify.check import CheckFinding, CheckReport, check_fsm
+from fsm_llm.core.verify.check import CheckReport, check_fsm
 from tests.state_shapes import raw_state
 
 REPO = Path(__file__).resolve().parents[2]
@@ -164,11 +164,6 @@ class TestLoaderAndValidator:
         assert not report.is_valid
 
 
-class TestRepairText:
-    def _report(self, *findings: CheckFinding) -> CheckReport:
-        return CheckReport("n", findings)
-
-
 class TestRepairScope:
     """Step 3.1: the key-gate warning is shown and not repaired; repair lines are unique and
     a core message that names no fix gets one."""
@@ -239,18 +234,6 @@ class TestPassThroughGate:
         assert _pass_through(check_fsm(fsm)) == []
 
 
-def _example_fsms() -> list[Path]:
-    found = []
-    for path in sorted((REPO / "examples").rglob("*.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if isinstance(data, dict) and "initial_state" in data and "states" in data:
-            found.append(path)
-    return found
-
-
 class TestAsVerdict:
     """``as_verdict``: the verdict of ``fsm-llm-validate`` with the check's own findings
     listed beside it, never inside ``is_valid`` (step 10.1, review 3)."""
@@ -304,34 +287,7 @@ class TestRouterIsNotSilent:
         assert "await_approval" not in _silent_at(check_fsm(body))
 
 
-def _negation(logic: Any) -> dict[str, Any]:
-    return _fsm(
-        _state(
-            "ask",
-            keys=("urgency",),
-            edges=[
-                _edge("phone", "urgency", priority=1, logic=_URGENT),
-                _edge("email", "urgency", priority=2, logic=logic),
-            ],
-        ),
-        _state("phone"),
-        _state("email"),
-    )
-
-
-_URGENT = {"==": [{"var": "urgency"}, "high"]}
 _NOT_HIGH = {"!": [{"var": "urgency"}, "high"]}  # the 9b's wrong "low or medium"
-
-
-def _negation_findings(logic: Any) -> list[CheckFinding]:
-    return [
-        f for f in check_fsm(_negation(logic)).findings if f.code == "negation-operands"
-    ]
-
-
-class TestNegationOperands:
-    """Step 11 (D-036): ``!`` reads its first operand only, so a second one never means
-    what the author wrote."""
 
 
 def _narrates(report: CheckReport) -> list[str]:
@@ -394,30 +350,6 @@ def _fsm_literals_of(path: Path) -> list[dict[str, Any]]:
     return found
 
 
-def _narration_hits() -> set[tuple[str, str]]:
-    hits: set[tuple[str, str]] = set()
-    for path in _example_fsms():
-        data = json.loads(path.read_text(encoding="utf-8"))
-        hits |= {
-            (path.relative_to(REPO).as_posix(), s) for s in _narrates(check_fsm(data))
-        }
-    for path in sorted((REPO / "examples").rglob("*.py")):
-        for data in _fsm_literals_of(path):
-            hits |= {
-                (path.relative_to(REPO).as_posix(), s)
-                for s in _narrates(check_fsm(data))
-            }
-    return hits
-
-
-class TestNarrationStateCorpus:
-    """The rule over the shipped examples, pinned: a later change of the heuristic shows here.
-
-    The four `examples/basic/story_time` states left the set when that example got a
-    classification gate (plan 2026-12-02T201646-fbd481b2 D-006, step 2).
-    """
-
-
 def _hold(*edges: dict[str, Any], **extra: Any) -> dict[str, Any]:
     """``a`` (first) -> ``mid`` (the state under test) -> ``end`` and, when an edge names it,
     ``other``."""
@@ -429,10 +361,6 @@ def _hold(*edges: dict[str, Any], **extra: Any) -> dict[str, Any]:
         [_state("other")] if any(e["target_state"] == "other" for e in edges) else []
     )
     return _story({**middle, **extra}, *others)
-
-
-def _redundant(report: CheckReport) -> list[str]:
-    return [f.state for f in report.findings if f.code == "redundant-gate"]
 
 
 class TestRedundantGate:

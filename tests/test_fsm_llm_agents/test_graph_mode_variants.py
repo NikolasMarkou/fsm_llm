@@ -159,15 +159,6 @@ def _fields(result: Any) -> dict[str, Any]:
     return hf.fields(result, _PARSED.get(id(result)))
 
 
-#: The cells of ``(document, approval, ending, max_iterations)`` whose handler-path result differs from the
-#: graph's, a NAMED deviation (D-017, ``docs/executables.md``): the reflexion cap of the handler path is a
-#: step ceiling that the ``await_approval`` state of the approval variant spends, so the handler stops after
-#: fewer think turns than ``max_iterations``. ``ending`` is the name of the ``_SCRIPTS`` entry.
-_RESULT_DEVIATIONS = {
-    ("reflexion", True, "never_ends", 5),
-    ("reflexion", True, "pass_at_2", 3),
-}
-
 _SCRIPTS = {
     "answered": {},
     "never_ends": _NEVER,

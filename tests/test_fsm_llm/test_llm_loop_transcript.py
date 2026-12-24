@@ -100,13 +100,6 @@ def _data(api: API, cid: str) -> dict[str, Any]:
     return api.fsm_manager.copy_raw_context_data(frame)
 
 
-def _append(talk: list, turn: int) -> dict[str, Any]:
-    return {
-        "talk": [*talk, {"role": "user", "content": f"more {turn}"}],
-        "done": turn >= 3,
-    }
-
-
 class TestAReturnMayWriteTheTranscriptAndNothingElse:
     def test_an_unpaired_transcript_is_refused_before_anything_is_sent(self):
         def grow(talk: list, turn: int) -> dict[str, Any]:

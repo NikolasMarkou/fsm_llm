@@ -8,24 +8,15 @@ from typing import Any
 from pydantic import BaseModel
 
 from fsm_llm.agents import Agent
-from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
-from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
-from tests.test_fsm_llm_agents.support import _Out
 
 
 class SimpleReport(BaseModel):
     title: str
     summary: str
     score: float
-
-
-class DetailedReport(BaseModel):
-    title: str
-    findings: list[str]
-    confidence: float
 
 
 def _agent(schema: type[BaseModel] | None = None) -> Agent:
@@ -70,27 +61,3 @@ class TestAgentOutputSchema:
 
     def test_default_none(self):
         assert _agent().config.output_schema is None
-
-
-class TestStructuredOutputDiagnostic:
-    """A partial-context construction
-    failure must emit a diagnostic instead of being silently swallowed."""
-
-
-class TestStructuredOutputPrefersTheModelsAnswer:
-    """F-AP-01: a context key named like a schema field never replaces the answer."""
-
-    def _agent(self) -> Agent:
-        return Agent(
-            "prompt_chain",
-            output_schema=_Out,
-            chain=[
-                ChainStep(
-                    step_id="s",
-                    name="s",
-                    extraction_instructions="x",
-                    response_instructions="y",
-                )
-            ],
-            llm_interface=PromptGroundedLLM(),
-        )

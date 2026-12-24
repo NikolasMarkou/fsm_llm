@@ -90,21 +90,7 @@ class TestRefusalsKeepTheStrictPolicy:
         self._strict(resp)
 
 
-def _strict_hosts(directive: str) -> set[str]:
-    csp = _client().get("/api/instances").headers["content-security-policy"]
-    for part in csp.split(";"):
-        name, *values = part.split()
-        if name == directive:
-            return {v for v in values if v.startswith("https://")}
-    return set()
-
-
 def _host(url: str) -> str:
     m = re.match(r"(https?://[^/'\"\s)]+)", url)
     assert m, url
     return m.group(1)
-
-
-class TestEveryExternalHostIsCovered:
-    """A font or stylesheet URL on a host the strict policy does not name would
-    be blocked in the browser and look fine in every other test."""

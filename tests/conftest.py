@@ -3,7 +3,6 @@ Global test configuration and fixtures for the entire test suite.
 """
 
 import errno
-import json
 import math
 import os
 import socket
@@ -215,28 +214,6 @@ def write_if_creatable(path: Path, content: bytes = b"x") -> bool:
             return False
         raise
     return True
-
-
-def skip_if_backslash_separates(directory: Path) -> None:
-    """Skip the running test when a backslash in a file name is a path separator.
-
-    Interface contract: call it in the test BODY with a scratch *directory*. It writes
-    ``a\\b.txt`` in a ``_backslash_probe`` folder there and skips (reason: such a name
-    cannot exist) when that made a folder ``a`` (Windows) instead of one file; removes
-    the probe either way. Returns ``None``; the file system is probed, not the platform.
-    """
-    import shutil
-
-    probe = directory / "_backslash_probe"
-    probe.mkdir()
-    try:
-        write_if_creatable(probe / "a\\b.txt")
-        if (probe / "a").is_dir():
-            pytest.skip(
-                "a backslash is a path separator here, so that name cannot exist"
-            )
-    finally:
-        shutil.rmtree(probe, ignore_errors=True)
 
 
 #: Env knob that raises ``timing_factor`` (a positive float; a smaller or
@@ -541,48 +518,6 @@ def mock_llm_interface():
     )
 
     return mock
-
-
-@pytest.fixture
-def sample_fsm_definition(test_fixtures_root):
-    """Load a sample FSM definition for testing."""
-    # Create a minimal FSM definition for testing if fixture doesn't exist
-    minimal_fsm = {
-        "name": "test_fsm",
-        "description": "A minimal FSM for testing",
-        "version": "3.0",
-        "initial_state": "greeting",
-        "states": {
-            "greeting": {
-                "id": "greeting",
-                "description": "Initial greeting state",
-                "conversation": {
-                    "purpose": "Greet the user",
-                },
-                "transitions": [
-                    {
-                        "target_state": "greeting",
-                        "description": "Stay in greeting",
-                        "priority": 100,
-                    }
-                ],
-            }
-        },
-    }
-
-    # Try to load from fixtures, or create minimal one
-    fixtures_fsm_dir = test_fixtures_root / "test_fsm_definitions"
-    fixtures_fsm_dir.mkdir(exist_ok=True)
-
-    minimal_fsm_path = fixtures_fsm_dir / "minimal_fsm.json"
-    if not minimal_fsm_path.exists():
-        with open(minimal_fsm_path, "w", encoding="utf-8") as f:
-            json.dump(minimal_fsm, f, indent=2)
-
-    with open(minimal_fsm_path, encoding="utf-8") as f:
-        fsm_data = json.load(f)
-
-    return FSMDefinition.model_validate(fsm_data)
 
 
 @pytest.fixture

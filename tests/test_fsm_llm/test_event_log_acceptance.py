@@ -12,10 +12,8 @@ Unverified until the Windows run: nothing here opens a file itself (the files ar
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -32,8 +30,6 @@ from tests.test_fsm_llm.event_log_support import _chunk, _reply, tree_bytes
 from tests.test_fsm_llm.test_event_log_producers import (
     _CHILD,
     _FSM,
-    _run,
-    _script,
 )
 
 COMPLETION = "fsm_llm.llm.providers.litellm.completion"
@@ -55,16 +51,6 @@ _PROVIDER_KINDS = {
     "data_extraction",
     "classification",
     "completion",
-}
-#: engine call kind -> the interface method that serves it
-_ENGINE_KINDS = {
-    "greeting": "generate_response",
-    "response_generation": "generate_response",
-    "response_stream": "generate_response_stream",
-    "data_extraction": "extract_bulk_data",
-    "field_extraction": "extract_field",
-    "classification": "complete",
-    "completion": "complete",
 }
 
 
@@ -196,36 +182,6 @@ class TestTheLogTest:
             and e["call_type"] == failed["call_type"]
         )
         assert log.get_blob(retry["prompt_ref"]) == log.get_blob(failed["prompt_ref"])
-
-
-@pytest.fixture(scope="module")
-def engine_pairs(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[tuple[EventLog, list[tuple[dict[str, Any], str, Any]]]]:
-    """Every logged ``llm/request`` of the engine-path scenario paired with the call the double got."""
-    with EventLog(tmp_path_factory.mktemp("engine") / "events") as opened:
-        llm = _script()
-        _, cid, _ = _run(opened, llm)
-        requests = [e for e in opened.read(cid) if e["type"] == "llm/request"]
-        calls = llm.call_history  # every call, the root greeting included
-        assert len(requests) == len(calls) == 10
-        yield opened, [(e, m, r) for e, (m, r) in zip(requests, calls, strict=True)]
-
-
-def _wire(method: str, request: Any) -> list[dict[str, Any]]:
-    """The provider requests a real interface builds for ``request`` (replies are throwaway)."""
-    seen: list[dict[str, Any]] = []
-
-    def completion(**kwargs: Any) -> Any:
-        seen.append(copy.deepcopy(kwargs))
-        return iter([_chunk("x")]) if kwargs.get("stream") else _reply("{}")
-
-    interface = LiteLLMInterface(model="gpt-4o", api_key="sk-unused")
-    with patch(COMPLETION, completion), contextlib.suppress(Exception):
-        result = getattr(interface, method)(request)
-        if method == "generate_response_stream":
-            list(result)
-    return seen
 
 
 class TestStranglerParityOfARealInterface:

@@ -216,10 +216,6 @@ class TestAllLowersTheStatus:
         ]
 
 
-class TestAStartedBranchKeepsRunning:
-    """Known limit (the cancel hazard of ``aoffload``): a thread is never interrupted."""
-
-
 class TestAggregate:
     async def test_it_runs_after_a_failed_join_on_what_came(self) -> None:
         config = _branches(

@@ -86,10 +86,6 @@ class TestWebServer:
         assert resp.status_code in (400, 404)
 
 
-class TestOpenApiVersion:
-    """Live finding D7: the OpenAPI document reported FastAPI's default 0.1.0."""
-
-
 class TestMonitorImports:
     """Verify all public exports import correctly."""
 
@@ -176,72 +172,6 @@ def _minimal_fsm_dict():
     }
 
 
-def _branching_fsm_dict():
-    """Three states, a self-loop, two priorities, one label over 30 chars."""
-    return {
-        "name": "Branching",
-        "description": "Ask until answered, then finish or give up",
-        "initial_state": "ask",
-        "states": {
-            "ask": {
-                "id": "ask",
-                "description": "Ask the question",
-                "conversation": {
-                    "purpose": "Collect the answer",
-                },
-                "transitions": [
-                    {"target_state": "ask", "description": "No answer yet"},
-                    {
-                        "target_state": "done",
-                        "description": "The user gave a complete and usable answer",
-                        "priority": 50,
-                        "conditions": [
-                            {"description": "has answer", "logic": {"var": "answer"}}
-                        ],
-                    },
-                    {"target_state": "gave_up", "description": "", "priority": 200},
-                ],
-            },
-            "done": {
-                "id": "done",
-                "description": "Answered",
-                "conversation": {
-                    "purpose": "Thank",
-                },
-            },
-            "gave_up": {
-                "id": "gave_up",
-                "description": "No answer",
-                "conversation": {
-                    "purpose": "End",
-                },
-            },
-        },
-    }
-
-
-class TestSettingsPageFitsOneScreen:
-    """Settings fits one screen with no vertical scroll from 1280x720 up.
-
-    Measured in headless Chromium (no CI browser): the page is two panels
-    side by side, the form a label | input | hint grid, the shortcuts a
-    grid of columns. These rows pin that structure, so a third stacked
-    section or a return to the flex rows shows up as a diff.
-    """
-
-    _MONITOR_DIR = package_dirs()["fsm_llm_monitor"]
-
-    def _page(self) -> str:
-        html = (self._MONITOR_DIR / "templates" / "index.html").read_text(
-            encoding="utf-8"
-        )
-        start = html.index('<div id="page-settings"')
-        return html[start : html.index("</main>", start)]
-
-    def _css(self) -> str:
-        return (self._MONITOR_DIR / "static" / "style.css").read_text(encoding="utf-8")
-
-
 class TestFSMDictToSnapshot:
     """The info-panel snapshot of a definition dict (`/api/fsm/load`)."""
 
@@ -278,44 +208,6 @@ class TestFSMVisualizeReadsTheCoreGraph:
         assert _graph_error_reason(TypeError("unhashable type: 'list'")) == (
             "the definition has an unexpected shape"
         )
-
-
-class TestRemovedMonitorLegacy:
-    """Names removed in plan-2026-09-30T062855-07ad3f8c step 19 stay gone."""
-
-
-class TestServerFSMEndpoints:
-    """Tests for FSM launch, visualization, and preset endpoints."""
-
-    def setup_method(self):
-        configure(manager=InstanceManager())
-        self.client = TestClient(app)
-
-
-class TestServerInstanceEndpoints:
-    """Tests for instance management endpoints."""
-
-    def setup_method(self):
-        configure(manager=InstanceManager())
-        self.client = TestClient(app)
-
-
-class TestServerConfigEndpoints:
-    """Tests for config and info endpoints."""
-
-    def setup_method(self):
-        configure(manager=InstanceManager())
-        self.client = TestClient(app)
-
-
-_UI_SETTINGS = {
-    "refresh_interval": 2.0,
-    "max_events": 2000,
-    "max_log_lines": 10000,
-    "log_level": "DEBUG",
-    "show_internal_keys": True,
-    "auto_scroll_logs": False,
-}
 
 
 class TestConfigPostMerges:
@@ -384,14 +276,6 @@ class TestDashboardConfigEndpoints:
         data = self.client.get("/api/dashboard/config").json()
         assert data["active"] is True
         assert len(data["config"]["panels"]) == 0
-
-
-class TestServerPresetEndpoints:
-    """Tests for preset scanning and loading."""
-
-    def setup_method(self):
-        configure(manager=InstanceManager())
-        self.client = TestClient(app)
 
 
 class TestServerErrorHandling:

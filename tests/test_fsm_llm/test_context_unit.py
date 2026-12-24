@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
-import decimal
 import math
 import pathlib
 import re
@@ -57,26 +55,12 @@ from tests.test_fsm_llm.support import (
     _PromptSpy,
 )
 
-#: Largest per-character time spread (slowest size over fastest) a linear
-#: pattern may show over a doubling sweep; a quadratic one shows 64x or more.
-#: A RATIO bound: it is never multiplied by ``timing_factor``. A tracer or a
-#: loaded machine slows every size alike, so the ratio does not move, and a
-#: scaled bound only lets a quadratic pattern through (review gate 1, plan
-#: d454fd62 step 58.1). Noise is handled
-#: by retrying the sweep, never by widening the bound.
-_LINEAR_SPREAD = 2.5
-
-
 #: Doubling stops here: a CPU clock that never advances must fail, not loop for ever.
 _MAX_CALLS_PER_SAMPLE = 1 << 24
 #: A sample must span this many ticks of the CPU clock to count as a measurement.
 _SAMPLE_TICKS = 10
 #: ``_cpu_tick`` gives up on a clock that does not move for this long (wall seconds).
 _TICK_PROBE_SECONDS = 2.0
-
-
-def _match_any(patterns, text):
-    return any(p.match(text) for p in patterns)
 
 
 def _cpu_tick(limit_seconds=_TICK_PROBE_SECONDS):
@@ -240,24 +224,6 @@ class TestCpuTick:
 
         with pytest.raises(AssertionError, match="never advanced"):
             _cpu_tick(limit_seconds=0.05)
-
-
-def _settled_spread(sweep, attempts=3):
-    """The lowest ``(spread, detail)`` of up to *attempts* runs of *sweep*.
-
-    Interface contract (the two ratio-based linear-time tests below):
-        - *sweep* is a zero-argument callable returning ``(spread, detail)``.
-        - Stops at the first sweep within ``_LINEAR_SPREAD`` and returns the
-          lowest spread seen otherwise. A stall from load or a tracer inflates
-          one sweep; a quadratic pattern inflates every one, so the retry hides
-          noise and never a defect. The bound is fixed (see ``_LINEAR_SPREAD``).
-    """
-    best = sweep()
-    for _ in range(attempts - 1):
-        if best[0] <= _LINEAR_SPREAD:
-            break
-        best = min(best, sweep(), key=lambda result: result[0])
-    return best
 
 
 class TestCleanContextKeys:
@@ -649,7 +615,6 @@ class TestPasswordKeySpace:
         whose `strip_forbidden_keys` defaults to False), so it is the surface
         where the step-8 under-match actually leaked.
         """
-        from fsm_llm.context.layout import BasePromptBuilder
 
         builder = BasePromptBuilder()
         context = {
@@ -666,13 +631,6 @@ class TestPasswordKeySpace:
 # --------------------------------------------------------------
 # F-13 — case-insensitive internal-prefix matching (SC-10)
 # --------------------------------------------------------------
-
-# Mixed/upper-case spellings of every INTERNAL_KEY_PREFIXES entry.
-MIXED_CASE_INTERNAL_KEYS = ["SYSTEM_foo", "Internal_x", "__Private", "_Hidden"]
-
-
-class TestInternalPrefixCaseInsensitivity:
-    """F-13 / SC-10: verified separately at each call site (site 3 no longer warns, D-026)."""
 
 
 class TestNestedContextCleaning:
@@ -2421,24 +2379,6 @@ _DIAGNOSTIC_UNLISTED_HEADS = (
 _DIAGNOSTIC_LISTED_RESOURCE_NOUNS = frozenset(
     {"session", "job", "run", "lease", "tenant", "batch"}
 )
-_DIAGNOSTIC_OBSERVABILITY_NOUNS = frozenset(
-    {
-        "trace",
-        "correlation",
-        "span",
-        "request",
-        "idempotency",
-        "dedup",
-        "dedupe",
-        "replay",
-        "cursor",
-        "partition",
-        "shard",
-    }
-)
-_DIAGNOSTIC_LISTED_NOUNS = (
-    _DIAGNOSTIC_LISTED_RESOURCE_NOUNS | _DIAGNOSTIC_OBSERVABILITY_NOUNS
-)
 # The wider RESOURCE/PRINCIPAL name FAMILY. This is NOT an approximation of any
 # shipped vocabulary -- `worker`, `pool`, `queue`, `task`, `stage`, `project` and
 # `account` are ordinary English resource/principal nouns that a context key can
@@ -2477,11 +2417,6 @@ def _name_tokens(name: str) -> set:
     return {t for t in re.split(r"[^a-z0-9]+", name.lower()) if t}
 
 
-def _name_carries_a_listed_noun(name: str) -> bool:
-    """DIAGNOSTIC. See `_name_tokens`."""
-    return bool(_name_tokens(name) & _DIAGNOSTIC_LISTED_NOUNS)
-
-
 def _name_carries_a_resource_noun(name: str) -> bool:
     """DIAGNOSTIC. Membership of the wider RESOURCE/PRINCIPAL name family, which
     is a family of English nouns and not a shipped vocabulary."""
@@ -2509,30 +2444,6 @@ _VENDOR_SECRET_PREFIXES: tuple[str, ...] = (
     "xox" + "b-",
     "xox" + "p-",
 )
-
-# The D-009 allowlisted inventory, pinned. Keys are fixture module basenames
-# under `tests/test_fsm_llm/fixtures/`; values are `{prefix: occurrences in the
-# module's SOURCE TEXT}`. `census_key_corpus.py` is `{}` by rule -- it is this
-# plan's own artifact and was authored under a no-vendor-prefix constraint.
-# Re-pin ONLY alongside a deliberate, explained corpus change.
-_KNOWN_VENDOR_PREFIX_INVENTORY: dict[str, dict[str, int]] = {
-    "census_key_corpus.py": {},
-    "context_key_corpus.py": {
-        "AKIA": 4,
-        "gh" + "p_": 3,
-        "glp" + "at-": 1,
-        "shp" + "at_": 1,
-        "sk" + "_live_": 4,
-        "xox" + "b-": 1,
-    },
-    "holdout_key_corpus.py": {
-        "CFP" + "AT-": 2,
-        "gh" + "s_": 1,
-        "pat-" + "eu1-": 2,
-        "shp" + "at_": 2,
-        "sk" + "_live_": 2,
-    },
-}
 
 
 class TestCensusCorpusAdequacy:
@@ -2808,50 +2719,6 @@ class TestCensusCorpusAdequacy:
 # Audit 2026-11-05 (F-SU-01, F-SU-02): digit-suffixed credential names and
 # containers held under an ambiguous `*_key` name.
 # ---------------------------------------------------------------------------
-_AUDIT_PEM = (
-    "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END-----"
-)
-_AUDIT_STRIPE = "sk_live_9mK3aX7yB1nV5rD4jH2kM7"
-_AUDIT_JWT = (
-    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1"
-)
-_DIGIT_SUFFIXED_CREDENTIAL_NAMES = [
-    "private_key2",
-    "ssh_key1",
-    "signing_key1",
-    "key1",
-    "stripe_key2",
-    "secret1",
-    "client_secret2",
-    "credential1",
-    "credentials2",
-    "token2",
-    "access_token2",
-    "oauth_token2",
-    "secrets3",
-    "keys2",
-    "tokens2",
-    "ssh_key1_backup",
-    "CLIENT_SECRET2",
-    "clientSecret2",
-    "Key1",
-]
-
-
-class TestDigitSuffixedCredentialNames:
-    """F-SU-01: a digit run right after key/token/secret/credential is the same
-    name as without it."""
-
-
-_DIFF_ATOMS = ("", "a", "ssh", "order", "max", "csrf", "api", "x_", "A", "_", "1")
-_DIFF_TRIGGERS = ("key", "keys", "token", "tokens", "secret", "secrets", "credential")
-_DIFF_VALUES = (_AUDIT_PEM, _AUDIT_STRIPE, "ORD-1", None, 4096)
-
-
-class TestDigitSuffixDifferential:
-    """Bounded in-repo form of the step-3 differential (the exhaustive run against
-    the parent file lived in the plan scratchpad): appending a digit run to a
-    trigger word never changes the verdict of the name it ends or continues."""
 
 
 class TestContainerValuesUnderAmbiguousKeyNames:
@@ -2896,14 +2763,6 @@ class TestContainerValuesUnderAmbiguousKeyNames:
         assert is_forbidden_context_entry("order_key", BoomDict(a="b")) is True
 
 
-class TestUserVisibleData:
-    """D-003 (plan 0068b055): key policy is `security/` only.
-
-    A user key named ``system`` is an ordinary key; ``_``/``system_``/
-    ``internal_`` keys stay hidden.
-    """
-
-
 class TestCamelCaseSecretKeys:
     def test_hostile_str_subclass_key_is_not_camel_split(self):
         from fsm_llm.constants import is_forbidden_context_entry
@@ -2917,20 +2776,6 @@ class TestCamelCaseSecretKeys:
     def test_camel_case_secret_never_reaches_the_pass2_prompt(self):
         spy = _PromptSpy("hi", initial_context={"newPassword": "S3CRETVALUE-42x"})
         assert "S3CRETVALUE-42x" not in spy.prompt
-
-
-def _d3_1_large_context() -> dict[str, Any]:
-    """Far more than MAX_CONTEXT_FILTER_NODES values, plus a key after them."""
-    return {
-        "doc_embeddings": [[0.1] * 1536 for _ in range(70)],
-        "agent_trace": list(range(150_000)),
-        "z_last": 1,
-        "_internal": "hidden",
-    }
-
-
-def _d3_1_expected() -> dict[str, Any]:
-    return {k: v for k, v in _d3_1_large_context().items() if k != "_internal"}
 
 
 class TestStep08_1:
@@ -2992,23 +2837,6 @@ class TestStep08_1:
         assert not hasattr(filtering, "ContextFilterWorkError")
 
     # -- D5 --------------------------------------------------------------
-
-
-def _d3_2_cycle_elsewhere() -> tuple[dict[str, Any], dict[str, Any]]:
-    """Review pass 2 shape: 1,000 aliases of one 200-key row next to an
-    unrelated self-referential dict. Returns ``(data, row)``."""
-    row = {f"k{i}": i for i in range(200)}
-    node: dict[str, Any] = {"v": 1}
-    node["self"] = node
-    return {"rows": [row] * 1000, "node": node, "z_last": 1}, row
-
-
-class TestStep08_2:
-    """D3: one cycle no longer disables memoisation for the whole graph; a
-    container that can reach no cycle is memoised wherever it sits. D5: under
-    a policy-suffix credential name a container is recursed into, a number is
-    kept only under a count/duration suffix, a string only from a closed set
-    of state words or an ISO date."""
 
     # -- D3 --------------------------------------------------------------
 
@@ -3154,106 +2982,6 @@ class TestStep5ContextSnapshotFilter:
             assert name not in dumped
 
 
-class TestStep5NamedConstants:
-    """The two cross-module context/metadata keys are named constants."""
-
-
-class _Step14Opaque:
-    """A leaf the walker must pass to ``leaf`` untouched (never walked)."""
-
-    def __repr__(self) -> str:
-        return "<opaque>"
-
-
-class _Step14DictSubclass(dict):
-    """A dict subclass: the fast path must NOT take it (full path instead)."""
-
-
-_STEP14_LEAVES: list[Any] = [
-    None,
-    0,
-    7,
-    -1.5,
-    True,
-    False,
-    "",
-    "text",
-    "_internal",
-    b"bytes",
-    {1, 2},
-    frozenset({"x"}),
-    types.MappingProxyType({"inner": [1, 2]}),
-    datetime.date(2026, 9, 22),
-    decimal.Decimal("1.5"),
-    _Step14Opaque(),
-]
-
-
-_STEP14_KEYS: list[Any] = [
-    "a",
-    "_hidden",
-    "password",
-    "b.c",
-    1,
-    2.5,
-    None,
-    True,
-    ("t", 1),
-    frozenset({"k"}),
-]
-
-
-def _step14_flat_inputs() -> list[dict[Any, Any]]:
-    """Deterministic flat roots: every value is a leaf, keys of mixed types."""
-    import random
-
-    rng = random.Random(143)
-    inputs: list[dict[Any, Any]] = [{}]
-    for size in (1, 2, 3, 5, 10):
-        for _ in range(12):
-            keys = rng.sample(_STEP14_KEYS, k=min(size, len(_STEP14_KEYS)))
-            inputs.append({key: rng.choice(_STEP14_LEAVES) for key in keys})
-    return inputs
-
-
-def _step14_run(
-    source: dict[Any, Any], max_depth: int, *, raise_at: int = -1
-) -> tuple[Any, list[tuple[str, Any]]]:
-    """Run the walker with recording hooks; return (result-or-exc, events)."""
-    from fsm_llm.context.filtering import filter_context_tree
-
-    events: list[tuple[str, Any]] = []
-
-    def _should_drop(key: Any, value: Any, full_key: str) -> str | None:
-        events.append(("should_drop", (repr(key), full_key)))
-        if len([e for e in events if e[0] == "should_drop"]) - 1 == raise_at:
-            raise ValueError(f"boom at {full_key}")
-        if not isinstance(key, str):
-            return "non_str"
-        if key.startswith("_") or value is None:
-            return "policy"
-        return None
-
-    def _on_drop(full_key: str, reason: str) -> None:
-        events.append(("on_drop", (full_key, reason)))
-
-    def _leaf(value: Any) -> Any:
-        events.append(("leaf", repr(value)))
-        return ("leafed", repr(value))
-
-    try:
-        result: Any = filter_context_tree(
-            source, max_depth, _should_drop, _on_drop, _leaf
-        )
-    except Exception as exc:  # compared by type and message
-        result = (type(exc), str(exc))
-    return result, events
-
-
-class TestStep14FastPath:
-    """The flat-root fast path skips the Tarjan pre-scan with identical output."""
-
-
 # name -> value. Every entry's class is re-checked against the single oracle
 # (`is_forbidden_context_entry`, `has_internal_prefix`) so the list cannot drift.
 _FORBIDDEN = {
@@ -3336,36 +3064,6 @@ _EXPECTED = {
         "internal_and_forbidden": REDACTED,
         "allowed": KEPT,
     },
-}
-
-
-def _run_filter(name: str, ctx: dict) -> dict:
-    if name == "strip_internal":
-        from fsm_llm.engine.fsm.helpers import _strip_internal_mapping
-
-        return _strip_internal_mapping(ctx)
-    if name in ("clean_default", "clean_strict"):
-        from fsm_llm.context import clean_context_keys
-
-        return clean_context_keys(
-            ctx, "sweep", strip_forbidden_keys=name == "clean_strict"
-        )
-    if name == "prompt":
-        return BasePromptBuilder()._filter_context_for_security(ctx)
-    from fsm_llm.core.redaction import redact_context
-
-    return redact_context(ctx)
-
-
-# position -> (wrap(entry) -> context, unwrap(filtered) -> entry mapping)
-_POSITIONS = {
-    "top": (lambda e: dict(e), lambda out: out),
-    "nested_dict": (lambda e: {"profile": dict(e)}, lambda out: out["profile"]),
-    "list_of_dicts": (lambda e: {"users": [dict(e)]}, lambda out: out["users"][0]),
-    "tuple_of_dicts": (
-        lambda e: {"items": (dict(e),)},
-        lambda out: out["items"][0],
-    ),
 }
 
 

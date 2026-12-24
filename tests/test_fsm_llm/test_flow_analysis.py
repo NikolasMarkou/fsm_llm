@@ -16,11 +16,9 @@ from pathlib import Path
 import pytest
 
 from fsm_llm.core import definitions
-from fsm_llm.core.definitions import FSMDefinition, State
-from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify import flow as flow_analysis
-from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
 from tests.state_shapes import raw_state
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -42,60 +40,6 @@ def _graph(edges: dict[str, list[str]]) -> dict:
     }
 
 
-# 14 hand graphs, expected traps computed by hand (members and components in
-# state-definition order). Cases: self-loop, plain loop, interlocking cycles,
-# two traps, chain, loop with an exit, dangling target, unreachable trap, a
-# diamond into a loop, a ring with a terminal exit, a tail into a loop, a
-# bridge between two loops, members declared out of order, duplicate edges.
-_GOLDEN_GRAPHS = {
-    "self_loop": ({"a": ["a"]}, [["a"]]),
-    "two_state_loop": ({"a": ["b"], "b": ["a"]}, [["a", "b"]]),
-    "interlocking_cycles": (
-        {"a": ["b"], "b": ["a", "c"], "c": ["b"]},
-        [["a", "b", "c"]],
-    ),
-    "two_traps_ordered_by_first_member": (
-        {
-            "s": ["end", "t2", "t1"],
-            "t2": ["t3"],
-            "t3": ["t2"],
-            "t1": ["t1"],
-            "end": [],
-        },
-        [["t2", "t3"], ["t1"]],
-    ),
-    "chain_to_terminal": ({"a": ["b"], "b": ["c"], "c": ["end"], "end": []}, []),
-    "loop_with_exit": ({"a": ["b"], "b": ["a", "end"], "end": []}, []),
-    "dangling_exit_does_not_count": ({"a": ["b"], "b": ["a", "ghost"]}, [["a", "b"]]),
-    "unreachable_trap_is_ignored": ({"a": ["end"], "end": [], "x": ["x"]}, []),
-    "diamond_into_loop": (
-        {"a": ["b", "c"], "b": ["d"], "c": ["d"], "d": ["e"], "e": ["d"]},
-        [["d", "e"]],
-    ),
-    "ring_with_terminal_exit": (
-        {"a": ["b"], "b": ["c"], "c": ["a", "end"], "end": []},
-        [],
-    ),
-    "tail_into_loop": (
-        {"a": ["b"], "b": ["c"], "c": ["d"], "d": ["c"]},
-        [["c", "d"]],
-    ),
-    "bridge_between_two_loops": (
-        {"a": ["b"], "b": ["a", "c"], "c": ["d"], "d": ["c"]},
-        [["a", "b"], ["c", "d"]],
-    ),
-    "members_declared_out_of_order": (
-        {"a": ["b"], "c": ["b"], "b": ["c"]},
-        [["c", "b"]],
-    ),
-    "duplicate_edges": ({"a": ["b", "b"], "b": ["a", "a"]}, [["a", "b"]]),
-}
-
-
-class TestTrapComponentsGolden:
-    """The validator's trap components, pinned across the Tarjan extraction."""
-
-
 # --------------------------------------------------------------
 # strongly_connected_components
 # --------------------------------------------------------------
@@ -104,25 +48,6 @@ class TestTrapComponentsGolden:
 def _scc(edges: dict[str, list[str]]) -> list[list[str]]:
     order = {node: i for i, node in enumerate(edges)}
     return flow_analysis.strongly_connected_components(edges, order)
-
-
-def _brute_force_components(edges: dict[str, list[str]]) -> set[frozenset[str]]:
-    """Components by mutual reachability: the definition, no Tarjan."""
-
-    def reach(start: str) -> set[str]:
-        seen, todo = {start}, [start]
-        while todo:
-            for nxt in edges[todo.pop()]:
-                if nxt not in seen:
-                    seen.add(nxt)
-                    todo.append(nxt)
-        return seen
-
-    reachable = {node: reach(node) for node in edges}
-    return {
-        frozenset(m for m in edges if m in reachable[n] and n in reachable[m])
-        for n in edges
-    }
 
 
 class TestStronglyConnectedComponents:
@@ -141,46 +66,6 @@ class TestStronglyConnectedComponents:
 # --------------------------------------------------------------
 # logic_has_unresolvable_reads
 # --------------------------------------------------------------
-
-_UNRESOLVABLE = {
-    "computed_var_name": {"var": {"cat": ["a", "b"]}},
-    "empty_var_name": {"var": ""},
-    "none_var_name": {"var": None},
-    "numeric_var_name": {"var": 5},
-    "var_without_arguments": {"var": []},
-    "leading_dot_path": {"var": ".a"},
-    "leading_dot_in_list_form": {"var": [".a", 1]},
-    "computed_name_under_and": {
-        "and": [{"==": [{"var": "a"}, 1]}, {"var": {"cat": ["x"]}}]
-    },
-    "empty_name_under_if": {"if": [{"var": "a"}, {"var": ""}, 1]},
-    "empty_name_deep": {"or": [{"and": [{"!": {"var": ""}}]}]},
-    "empty_missing_name": {"missing": ["a", ""]},
-    "computed_missing_name": {"missing": [{"cat": ["a"]}]},
-    "non_string_missing_some_name": {"missing_some": [1, ["a", 5]]},
-    "computed_has_context_name": {"has_context": {"cat": ["a"]}},
-    "empty_has_context_name": {"has_context": ""},
-    "non_string_has_context_name": {"has_context": 3},
-}
-
-_RESOLVABLE = {
-    "none": None,
-    "empty_dict": {},
-    "literal_comparison": {"==": [1, 1]},
-    "plain_var": {"var": "a"},
-    "dotted_var": {"var": "profile.email"},
-    "var_with_default": {"var": ["a", 1]},
-    "var_with_dict_default_is_raw": {"var": ["a", {"var": ""}]},
-    "var_compared": {"==": [{"var": "a"}, {"var": "b"}]},
-    "data_list_is_not_walked": {"in": [{"var": "x"}, [{"var": ""}]]},
-    "missing_names": {"missing": ["a", "b"]},
-    "missing_nothing": {"missing": []},
-    "missing_some_names": {"missing_some": [1, ["a", "b"]]},
-    "missing_some_wrong_arity_reads_nothing": {"missing_some": [1]},
-    "has_context_name": {"has_context": "a"},
-    "has_context_two_argument_form": {"has_context": [{"var": "ctx"}, "k"]},
-    "nested_resolvable": {"and": [{"var": "a"}, {"or": [{"var": "b.c"}]}]},
-}
 
 
 class TestLogicHasUnresolvableReads:
@@ -607,60 +492,6 @@ class TestDifferentialAgainstPathEnumeration:
 # The produced-keys mirror, pinned to the pipeline (D-017 item 7)
 # --------------------------------------------------------------
 
-_HAND_STATES = {
-    "required_and_edge_keys": {
-        "conversation": {
-            "required_context_keys": ["a"],
-        },
-        "transitions": [_edge("t", "b"), _edge("t", "a", "c")],
-    },
-    "classification_owned_key_is_not_minted": {
-        "conversation": {
-            "required_context_keys": ["intent", "z"],
-            "classification_extractions": [_INTENTS],
-        },
-        "transitions": [_edge("t", "intent")],
-    },
-    "explicit_field_wins_over_the_owned_filter": {
-        "conversation": {
-            "classification_extractions": [_INTENTS],
-            "field_extractions": [_field("intent")],
-        },
-        "transitions": [_edge("t", "intent")],
-    },
-    "explicit_field_overrides_a_required_key": {
-        "conversation": {
-            "required_context_keys": ["a"],
-            "field_extractions": [_field("a"), _field("b")],
-        },
-    },
-    "no_edges_no_keys": {},
-    "completion_state_mints_nothing": {
-        "llm": {"response_format_key": "_rf"},
-        "transitions": [_edge("t", "x")],
-    },
-    "unconditional_and_logic_edges": {
-        "transitions": [_edge("t"), _edge("t", logic=_gate("v"))],
-    },
-}
-
-
-def _pipeline_keys(state: State) -> set[str]:
-    return {
-        c.field_name for c in ConversationPass1._build_field_configs_from_state(state)
-    }
-
-
-def _hook_keys(state: State) -> set[str]:
-    return set(kind_of(state).minted_keys(state))
-
-
-class TestMintedKeysHookMatchesThePipeline:
-    """The minting rule is one hook (`KindSpec.minted_keys`); the pipeline builds
-    its configs from it and the analyses read it. These pin that the keys the
-    pipeline mints for are exactly the hook's (plan 2cefeb61 D-017 item 7,
-    plan d454fd62 step 48: the hand mirror is gone)."""
-
 
 # --------------------------------------------------------------
 # G4: analyze_liveness
@@ -917,136 +748,6 @@ class TestAnalyzeLivenessTable:
     def test_every_code_has_a_case(self):
         codes = {c for _, expected, _ in _LIVE_CASES.values() for c, _ in expected}
         assert codes == {_TRAP, _NO_EXIT, _SHADOW, _TIE, _BUDGET}
-
-
-def _random_live_fsm(rng: random.Random):
-    """(states spec, inputs, max_turns); every state is reachable, the last has
-    no edge (so the definition loads), other leaves may be terminal too."""
-    n = rng.randint(2, 7)
-    ids = [f"s{i}" for i in range(n)]
-    targets: dict[str, list[str]] = {sid: [] for sid in ids}
-    for i in range(1, n):
-        targets[ids[rng.randrange(i)]].append(ids[i])
-    for _ in range(rng.randint(0, 4)):
-        targets[rng.choice(ids[:-1])].append(rng.choice(ids))
-    states: dict = {}
-    for sid in ids:
-        edges = []
-        for target in targets[sid]:
-            kind = rng.random()
-            gate = (
-                {"keys": (rng.choice(_KEYS),)}
-                if kind < 0.2
-                else {"logic": _gate(rng.choice(_KEYS))}
-                if kind < 0.5
-                else {}
-            )
-            edges.append(
-                _edge(
-                    target,
-                    *gate.get("keys", ()),
-                    logic=gate.get("logic"),
-                    priority=rng.choice([1, 2, 100]),
-                )
-            )
-        spec: dict = {"transitions": edges}
-        required = [k for k in _KEYS if rng.random() < 0.3]
-        if required:
-            spec["required_context_keys"] = required
-        states[sid] = spec
-    return states, [k for k in _KEYS if rng.random() < 0.25], rng.randint(1, 5)
-
-
-def _liveness_oracle(states, available, max_turns, inputs):
-    """The G4 rules by transitive closure over plain dicts (no SCC code, no
-    shared helper): the expected Counter of (code, state). An edge is
-    unconditional when it has no condition, or no `logic` and every key it
-    requires is guaranteed on arrival (a plain intersection fixpoint here)."""
-    order = list(states)
-    initial = order[0]
-    guaranteed = {initial: frozenset(inputs)}
-    changed = True
-    while changed:
-        changed = False
-        for s in list(guaranteed):
-            for t in states[s]["transitions"]:
-                cond = (t.get("conditions") or [{}])[0]
-                out = guaranteed[s] | set(cond.get("requires_context_keys", ()))
-                target = t["target_state"]
-                new = frozenset(out & guaranteed.get(target, out))
-                if new != guaranteed.get(target):
-                    guaranteed[target], changed = new, True
-
-    def edges(sid):
-        for t in states[sid]["transitions"]:
-            cond = (t.get("conditions") or [{}])[0]
-            reads = set(cond.get("requires_context_keys", ()))
-            if "logic" in cond:
-                reads.add(cond["logic"]["=="][0]["var"])
-            sure = guaranteed.get(sid, frozenset())
-            unconditional = (
-                "logic" not in cond
-                and set(cond.get("requires_context_keys", ())) <= sure
-            )
-            yield t["target_state"], t["priority"], unconditional, reads
-
-    def closure(adj):  # nodes reachable in one or more steps
-        out = {}
-        for s in adj:
-            seen, todo = set(), list(adj[s])
-            while todo:
-                x = todo.pop()
-                if x not in seen:
-                    seen.add(x)
-                    todo.extend(adj[x])
-            out[s] = seen
-        return out
-
-    full = {s: [t for t, *_ in edges(s)] for s in order}
-    reach = {initial} | closure(full)[initial]
-    live: dict[str, list[str]] = {}
-    expected: Counter = Counter()
-    for s in reach:
-        floor = min((p for _, p, u, _ in edges(s) if u), default=None)
-        live[s] = []
-        for target, prio, sure, reads in edges(s):
-            if floor is not None and prio > floor:
-                expected[(_SHADOW, s)] += 1
-            elif sure or reads <= available[s]:
-                live[s].append(target)
-        lowest = min(
-            (p for _, p, u, reads in edges(s) if u or reads <= available[s]),
-            default=None,
-        )
-        if len({t for t, p, u, _ in edges(s) if u and p == lowest}) > 1:
-            expected[(_TIE, s)] += 1
-    g_reach, e_reach = closure({s: full[s] for s in reach}), closure(live)
-    finishing = {
-        s
-        for s in reach
-        if not states[s]["transitions"]
-        or any(not states[t]["transitions"] for t in g_reach[s])
-    }
-
-    def klass(s, closed):
-        return frozenset({s} | {x for x in closed[s] if s in closed[x]})
-
-    traps = {klass(s, g_reach) for s in reach if s in g_reach[s] and s not in finishing}
-    expected.update((_TRAP, min(c, key=order.index)) for c in traps)
-    classes = {klass(s, e_reach) for s in reach}
-    for comp in classes:
-        s = next(iter(comp))
-        exits = {x for m in comp for x in live[m]} - comp
-        if s in e_reach[s] and s not in {m for c in traps for m in c} and not exits:
-            expected[(_NO_EXIT, min(comp, key=order.index))] += 1
-
-    def longest(comp):
-        onward = {klass(x, e_reach) for m in comp for x in live[m]} - {comp}
-        return len(comp) + max((longest(c) for c in onward), default=0)
-
-    if longest(klass(initial, e_reach)) - 1 > max_turns:
-        expected[(_BUDGET, initial)] += 1
-    return expected
 
 
 # --------------------------------------------------------------

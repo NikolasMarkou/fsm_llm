@@ -366,52 +366,6 @@ def _stored(valid_fsm: dict[str, Any]) -> dict[str, Any]:
     return report.definition.model_dump(exclude_defaults=True)
 
 
-def _old_abort_form(s):
-    """What an older version stored: a silent ``abort`` terminal and a priority 0
-    edge to it, gated on the handler-only key ``procedure_abort``."""
-    s["states"]["abort"] = {
-        "id": "abort",
-        "description": "d",
-    }
-    s["states"]["ask"]["transitions"].append(
-        {
-            "target_state": "abort",
-            "description": "The runner aborted the procedure",
-            "priority": 0,
-            "conditions": [
-                {"description": "d", "requires_context_keys": ["procedure_abort"]}
-            ],
-        }
-    )
-    s["handler_only_keys"] = ["procedure_abort"]
-
-
-TAMPER = {
-    "old-abort-form": (_old_abort_form, "priority-reserved"),
-    "compiled-edge-set-to-priority-0": (
-        lambda s: s["states"]["ask"]["transitions"][0].update(priority=0),
-        "priority-reserved",
-    ),
-    "persona-added": (lambda s: s.update(persona="p"), "persona-set"),
-    "roles-added": (lambda s: s.update(roles={"r": {"persona": "p"}}), "roles-set"),
-    "role-added": (
-        lambda s: (
-            s.update(roles={"r": {"persona": "p"}}),
-            s["states"]["ask"].update(role="r"),
-        ),
-        "role-set",
-    ),
-    "dead-edge": (
-        lambda s: _dead_bool_edge({"states": s["states"]}),
-        "edge-unfireable",
-    ),
-    "return-gate-removed": (
-        lambda s: s["states"]["ask"]["transitions"][0].pop("conditions"),
-        "return-key-not-guaranteed",
-    ),
-}
-
-
 class TestVerifyStored:
     def test_a_stored_procedure_passes_as_a_dict_and_as_a_definition(self, valid_fsm):
         stored = _stored(valid_fsm)

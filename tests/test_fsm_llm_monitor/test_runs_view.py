@@ -21,7 +21,6 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm_monitor.server import app, configure, get_manager
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm import spawn_support as spawn
-from tests.test_fsm_llm import test_team_primitives as team_rows
 from tests.test_fsm_llm.test_executable_adapters import _doc
 from tests.test_fsm_llm.test_wait_engine import _definition
 from tests.test_fsm_llm_monitor.support import _manager
@@ -68,28 +67,6 @@ def recorded(tmp_path: Path) -> SimpleNamespace:
     return SimpleNamespace(
         root=tmp_path, waiting=waiting, done=done, parent=parent, child=child
     )
-
-
-class TestTheTeamView:
-    """What leaves of the memory of a ``Runner(team=True)`` tree, read from its ``team-<root>``
-    stream: roster names and key names, never a value, a handle or anything else."""
-
-    @pytest.fixture
-    def team(self, tmp_path: Path) -> SimpleNamespace:
-        registry = spawn.registry(team_rows.crew(), spawn.worker(hold=True))
-        with EventLog(tmp_path) as log:
-            runner = team_rows.team_runner(registry, log)
-            root = runner.start("crew").handle
-            assert root is not None
-            spawn.wait_children(runner)
-            scout = runner._board.roster(root)["scout"]
-            use = team_rows.use
-            use(runner, root, "team_remember", entry="plan", value="hunter2")
-            use(runner, scout, "team_remember", entry="owner", value="hunter2")
-            use(runner, root, "team_remember", entry="api_key", value="hunter2")
-            use(runner, root, "team_claim", entry="job1")
-            runner.close()
-        return SimpleNamespace(root_dir=tmp_path, root=root, scout=scout)
 
 
 # ---- a `call` state in an FSM launch -------------------------------------------------------------

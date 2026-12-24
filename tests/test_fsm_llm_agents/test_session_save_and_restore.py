@@ -12,10 +12,6 @@ from unittest.mock import Mock
 import pytest
 
 
-class TestStreamingTryFinally:
-    """Verify partial streaming stores response in history."""
-
-
 class TestReplayHistoryGuard:
     """Verify the restore seed handles missing FSM instances.
 

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from enum import Enum
 from typing import Any, ClassVar
 
 import pytest
@@ -535,12 +534,6 @@ def _go(how: str, context: RunContext, **kw: Any) -> RunResult:
     return asyncio.run(exe.arun({"topic": "t"}, context=context))
 
 
-class TestSharedLedger:
-    """Plan 7efd5cb4 step 3 (D-004): the body is driven by the hook of the context, so one cancel
-    and one ledger reach it (the long body is three steps and four model calls: the greeting and
-    one reply per step)."""
-
-
 class TestATaskCancel:
     async def test_a_cancel_at_every_model_await_ends_the_conversation_once(
         self, recorded: list[_RecordingAPI]
@@ -619,17 +612,6 @@ class TestTheSyncName:
 
 
 # ---- instantiation, pins, the log -----------------------------------------------------------------
-
-
-class _Pins:
-    def __init__(self) -> None:
-        self.events: list[str] = []
-
-    def pin(self, executable: Any) -> None:
-        self.events.append("pin")
-
-    def unpin(self, executable: Any) -> None:
-        self.events.append("unpin")
 
 
 class TestInstancePinsLog:
@@ -1007,13 +989,3 @@ class TestKindsNamespace:
         registry = ExecutableRegistry(kinds=empty)
         with pytest.raises(ExecutableKindError):
             registry.add_document(_doc())
-
-
-class _Order(str, Enum):
-    ASC = "asc"
-
-
-class TestDeclaredOutputsArePublic:
-    """``RunResult.outputs`` is printed by ``fsm-llm-run``: a declared output is left out of it
-    for a secret name, or for a ``<qualifier>_key`` name over a value with a published
-    credential prefix or PEM armour; the look of a value alone drops nothing."""

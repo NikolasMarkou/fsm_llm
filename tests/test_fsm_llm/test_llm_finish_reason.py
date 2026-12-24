@@ -18,7 +18,6 @@ from litellm.types.utils import Choices, Message, ModelResponse
 
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
-    CompletionRequest,
     CompletionResponse,
     FieldExtractionRequest,
     LLMResponseError,
@@ -27,8 +26,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LiteLLMInterface, cut_off_note
 from fsm_llm.logging import logger
 
-_CUT_ENVELOPE = '{ "message": "CONSOLIDATED LEGAL RISK ASSESSMENT. Recommend'
-_CUT_PROSE = "The assessment covers three areas. First, the contract terms, which"
 _APOLOGY = "I'm sorry, I couldn't generate a proper response. Please try again."
 
 
@@ -117,13 +114,6 @@ class TestFinishReasonLandsOnCompletionResponse:
         assert not CompletionResponse(kind="final", text="x").truncated
 
 
-def _run_complete(llm: LiteLLMInterface, reply: Any) -> CompletionResponse:
-    with _Provider(reply):
-        return llm.complete(
-            CompletionRequest(messages=[{"role": "user", "content": "hi"}])
-        )
-
-
 class TestStructuredParseNamesTheCut:
     def test_bulk_extraction_invalid_json_with_stop_keeps_the_old_message(self):
         with pytest.raises(LLMResponseError) as exc:
@@ -141,19 +131,3 @@ class TestResponseGenerationNeverShipsAHalfEnvelope:
     def test_brace_prose_that_was_not_cut_is_shipped(self):
         message, _ = _generate("{name}, welcome! Glad to help.", "stop")
         assert message == "{name}, welcome! Glad to help."
-
-
-class TestSalvagedCutReplyIsFlagged:
-    """Review pass 3 note 3: the rungs that read a ``message`` out of a cut
-    envelope can ship a partial text; the reply is still flagged ``truncated``,
-    which is what an agent run reads. The wording "a half JSON answer is never
-    shown" covers the unreadable envelope only, which includes a ``message``
-    cut after an escaped quote (the quote does not close it)."""
-
-    @staticmethod
-    def _response(content: str, finish: str | None):
-        llm = LiteLLMInterface("gpt-4o", max_tokens=1000)
-        with _Provider(_reply(content, finish)):
-            return llm.generate_response(
-                ResponseGenerationRequest(system_prompt="s", user_message="u")
-            )

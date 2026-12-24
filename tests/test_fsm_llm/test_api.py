@@ -8,28 +8,19 @@ to ensure tests match real-world usage scenarios with the new architecture.
 from __future__ import annotations
 
 import inspect
-import json
-import tempfile
 import threading
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
 
 from fsm_llm.core.definitions import (
-    FSMDefinition,
     FSMError,
     ResponseGenerationResponse,
-    State,
     StateNotFoundError,
-    Transition,
-    TransitionCondition,
 )
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.kinds import ConversationExecutor
-from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.testing import MockLLM2Interface
@@ -51,207 +42,6 @@ from tests.test_fsm_llm.test_llm_state import _tool_fsm
 # ======================================================================
 # ROBUST FIXTURES WITH COMPLETE FSM DEFINITIONS
 # ======================================================================
-
-
-@pytest.fixture
-def complete_simple_fsm():
-    """Fixture for a complete simple FSM with all Pydantic defaults."""
-    greeting_state = State(
-        id="greeting",
-        description="Greeting state",
-        conversation={
-            "purpose": "Greet the user and ask for their name",
-            "required_context_keys": ["name"],
-            "extraction_instructions": "Extract the user's name from their input",
-            "response_instructions": "Greet the user warmly and ask for their name if not provided",
-        },
-        transitions=[
-            Transition(
-                target_state="farewell",
-                description="Move to farewell when name is collected",
-                conditions=[
-                    TransitionCondition(
-                        description="Name has been provided",
-                        requires_context_keys=["name"],
-                    )
-                ],
-                priority=1,
-                llm_description="User has provided their name",
-            )
-        ],
-    )
-
-    farewell_state = State(
-        id="farewell",
-        description="Farewell state",
-        conversation={
-            "purpose": "Say goodbye to the user",
-            "response_instructions": "Say a personalized goodbye using the user's name",
-        },
-        transitions=[],  # Terminal state
-    )
-
-    return FSMDefinition(
-        name="Simple Greeting FSM",
-        description="A simple greeting FSM for testing",
-        version="4.0",
-        initial_state="greeting",
-        persona="A friendly assistant who loves meeting new people",
-        states={"greeting": greeting_state, "farewell": farewell_state},
-    )
-
-
-@pytest.fixture
-def complete_simple_fsm_dict():
-    """Fixture for simple FSM as a complete dictionary with all required fields."""
-    return {
-        "name": "Simple Greeting FSM",
-        "description": "A simple greeting FSM for testing",
-        "version": "4.0",
-        "initial_state": "greeting",
-        "persona": "A friendly assistant who loves meeting new people",
-        "states": {
-            "greeting": {
-                "id": "greeting",
-                "description": "Greeting state",
-                "conversation": {
-                    "purpose": "Greet the user and ask for their name",
-                    "required_context_keys": ["name"],
-                    "extraction_instructions": "Extract the user's name from their input",
-                    "response_instructions": "Greet the user warmly and ask for their name if not provided",
-                },
-                "transitions": [
-                    {
-                        "target_state": "farewell",
-                        "description": "Move to farewell when name is collected",
-                        "conditions": [
-                            {
-                                "description": "Name has been provided",
-                                "requires_context_keys": ["name"],
-                                "logic": None,
-                                "evaluation_priority": 100,
-                            }
-                        ],
-                        "priority": 1,
-                        "llm_description": "User has provided their name",
-                    }
-                ],
-            },
-            "farewell": {
-                "id": "farewell",
-                "description": "Farewell state",
-                "conversation": {
-                    "purpose": "Say goodbye to the user",
-                    "required_context_keys": None,
-                    "extraction_instructions": None,
-                    "response_instructions": "Say a personalized goodbye using the user's name",
-                },
-                "transitions": [],  # Terminal state
-            },
-        },
-    }
-
-
-@pytest.fixture
-def complex_fsm():
-    """Fixture for a more complex FSM definition."""
-    start_state = State(
-        id="start",
-        description="Starting state",
-        conversation={
-            "purpose": "Initialize the conversation",
-            "response_instructions": "Welcome the user and explain the process",
-        },
-        transitions=[
-            Transition(
-                target_state="collect_info",
-                description="Move to information collection",
-                priority=1,
-            )
-        ],
-    )
-
-    collect_info_state = State(
-        id="collect_info",
-        description="Information collection state",
-        conversation={
-            "purpose": "Collect user information",
-            "required_context_keys": ["user_name", "email"],
-            "extraction_instructions": "Extract the user's name and email address",
-            "response_instructions": "Ask for missing information politely",
-        },
-        transitions=[
-            Transition(
-                target_state="process",
-                description="Process the collected information",
-                conditions=[
-                    TransitionCondition(
-                        description="All required info collected",
-                        requires_context_keys=["user_name", "email"],
-                    )
-                ],
-                priority=1,
-            ),
-            Transition(
-                target_state="error_handling", description="Handle errors", priority=2
-            ),
-        ],
-    )
-
-    process_state = State(
-        id="process",
-        description="Processing state",
-        conversation={
-            "purpose": "Process the user information",
-            "response_instructions": "Confirm processing and provide status updates",
-        },
-        transitions=[
-            Transition(
-                target_state="complete", description="Complete the process", priority=1
-            )
-        ],
-    )
-
-    error_state = State(
-        id="error_handling",
-        description="Error handling state",
-        conversation={
-            "purpose": "Handle any errors that occurred",
-            "response_instructions": "Apologize for the error and offer help",
-        },
-        transitions=[
-            Transition(
-                target_state="collect_info",
-                description="Return to information collection",
-                priority=1,
-            )
-        ],
-    )
-
-    complete_state = State(
-        id="complete",
-        description="Completion state",
-        conversation={
-            "purpose": "Process is complete",
-            "response_instructions": "Thank the user and summarize what was accomplished",
-        },
-        transitions=[],  # Terminal state
-    )
-
-    return FSMDefinition(
-        name="Complex FSM",
-        description="A complex FSM for advanced testing",
-        version="4.0",
-        initial_state="start",
-        persona="A professional consultant who guides users through complex processes",
-        states={
-            "start": start_state,
-            "collect_info": collect_info_state,
-            "process": process_state,
-            "error_handling": error_state,
-            "complete": complete_state,
-        },
-    )
 
 
 @pytest.fixture
@@ -286,21 +76,6 @@ def mock_llm_interface():
     mock_interface.generate_response.return_value = mock_response_generation
 
     return mock_interface
-
-
-@pytest.fixture
-def temp_fsm_file(complete_simple_fsm_dict):
-    """Fixture for a temporary FSM file with complete definition."""
-    with tempfile.NamedTemporaryFile(
-        encoding="utf-8", mode="w", suffix=".json", delete=False
-    ) as f:
-        json.dump(complete_simple_fsm_dict, f, indent=2)
-        temp_path = f.name
-
-    yield temp_path
-
-    # Cleanup
-    Path(temp_path).unlink(missing_ok=True)
 
 
 # ======================================================================
@@ -345,17 +120,9 @@ class TestRobustFSMDefinitionProcessing:
 # ======================================================================
 
 
-class TestRobustInitialization:
-    """Test API initialization with proper FSM definition handling."""
-
-
 # ======================================================================
 # ROBUST CONVERSATION TESTS
 # ======================================================================
-
-
-class TestRobustConversations:
-    """Test conversations with properly validated FSM definitions."""
 
 
 # ======================================================================
@@ -363,17 +130,9 @@ class TestRobustConversations:
 # ======================================================================
 
 
-class TestFSMStacking:
-    """Test FSM stacking functionality with new architecture."""
-
-
 # ======================================================================
 # COMPARISON TESTS
 # ======================================================================
-
-
-class TestFSMDefinitionEquivalence:
-    """Test that different input formats produce equivalent results."""
 
 
 # ======================================================================
@@ -381,19 +140,12 @@ class TestFSMDefinitionEquivalence:
 # ======================================================================
 
 
-class TestRobustEdgeCases:
-    """Test edge cases with proper FSM validation."""
-
-    # Verify transition evaluation mode
+# Verify transition evaluation mode
 
 
 # ======================================================================
 # PERFORMANCE AND INTEGRATION TESTS
 # ======================================================================
-
-
-class TestPerformanceAndIntegration:
-    """Test performance characteristics and integration points."""
 
 
 class TestSameConversationReentrancyIsBounded:
@@ -609,16 +361,6 @@ class TestStep14_1:
         assert sorted(ends) == sorted([*idle_ids, other_id, busy_id])
 
 
-def _c12_pathological_graph() -> list[Any]:
-    """Review pass 2 p2_cyc.py: a 3-way aliased 14-level list chain with a
-    back-edge (a cycle that is itself heavily aliased)."""
-    nodes: list[list[Any]] = [[] for _ in range(14)]
-    for i in range(13):
-        nodes[i].extend([nodes[i + 1]] * 3)
-    nodes[13].append(nodes[0])
-    return nodes[0]
-
-
 class TestStep14_2:
     """Review pass 2 concern 1 (API half): only the lock-timeout refusal
     (``ConversationBusyError``) blocks ``API.end_conversation``; any other
@@ -651,43 +393,6 @@ class TestStep14_2:
         assert conv_id not in api.fsm_manager.instances
         assert ends == [conv_id]
         assert conv_id not in api._ended_conversations
-
-
-class _ParkOnWrite(dict):
-    """Parks the cache write for ``key`` until ``release`` is set."""
-
-    def __init__(self, key: str) -> None:
-        super().__init__()
-        self.key = key
-        self.entered = threading.Event()
-        self.release = threading.Event()
-
-    def __setitem__(self, k, v) -> None:
-        if k == self.key:
-            self.entered.set()
-            self.release.wait(timeout=_JOIN_TIMEOUT_S)
-        super().__setitem__(k, v)
-
-
-class _MeetOnEvict(dict):
-    """The first two evictions meet on a barrier before popping, so two
-    unsynchronised ends pick the same oldest key."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.barrier = threading.Barrier(2, timeout=0.5)
-
-    def pop(self, *args):
-        try:
-            self.barrier.wait()
-        except threading.BrokenBarrierError:
-            pass
-        return super().pop(*args)
-
-
-class TestStep2EndedCacheRace:
-    """P0-1: ``_ended_conversations`` is written, evicted and read only under
-    ``API._stack_lock``."""
 
 
 class TestStep2GetterFallbacks:
@@ -844,7 +549,6 @@ class TestStep3RestoreLockOrder:
     def test_p0_3_api_has_no_manager_lock_reach_in(self):
         import ast
         import importlib
-        import inspect
         import pkgutil
 
         import fsm_llm.engine.api as api_package
@@ -946,105 +650,6 @@ class TestApiTakesNoHandlerKeyword:
             RunContext(api_settings={"handler_timeout": 1.0})
 
 
-# (class, kwarg) -> (API kwarg, non-default value factory, read-back from API)
-class _NoTargets:
-    """A resolver that resolves nothing (a second implementer of the ``TargetResolver`` Protocol)."""
-
-    def resolve_target(self, target_id, *, conversation_id=None):
-        return None
-
-
-_REACHABLE = {
-    ("FSMManager", "llm_interface"): (
-        "llm_interface",
-        None,  # identity: the mock passed to every API below
-        lambda api: api.fsm_manager.llm_interface,
-    ),
-    ("FSMManager", "max_history_size"): (
-        "max_history_size",
-        lambda: 7,
-        lambda api: api.fsm_manager.max_history_size,
-    ),
-    ("FSMManager", "max_message_length"): (
-        "max_message_length",
-        lambda: 1234,
-        lambda api: api.fsm_manager.max_message_length,
-    ),
-    ("FSMManager", "max_fsm_cache_size"): (
-        "max_fsm_cache_size",
-        lambda: 3,
-        lambda api: api.fsm_manager._max_fsm_cache_size,
-    ),
-    # a mapping is checked, then copied read-only: the read-back is equal, not
-    # the same object (see the Mapping branch of the round-trip test)
-    ("FSMManager", "executors"): (
-        "executors",
-        lambda: {"conversation": ConversationExecutor()},
-        lambda api: api.fsm_manager._pipeline._executors,
-    ),
-    # the resolver of the call kind (plan baa37f40 step 10): kept by identity
-    ("FSMManager", "targets"): (
-        "targets",
-        lambda: _NoTargets(),
-        lambda api: api.fsm_manager._pipeline.target_resolver,
-    ),
-    # the role catalog (plan 32019baf step 9): kept by identity
-    ("FSMManager", "roles"): (
-        "roles",
-        lambda: RoleCatalog(),
-        lambda api: api.fsm_manager._pipeline.role_catalog,
-    ),
-    # the tool source of the one namespace (plan 31d45e86 step 6): kept by identity
-    ("FSMManager", "tools"): (
-        "tools",
-        lambda: __import__("fsm_llm.tools", fromlist=["ToolRegistry"]).ToolRegistry(),
-        lambda api: api.fsm_manager._pipeline.tools,
-    ),
-}
-
-
-_EXEMPT = {
-    ("FSMManager", "fsm_loader"): "API builds its own loader over fsm_definition "
-    "and the push_fsm temp definitions; a caller loader would bypass both",
-    ("FSMManager", "data_extraction_prompt_builder"): "API constructs "
-    "default-config prompt builders; custom builders need FSMManager directly",
-    ("FSMManager", "response_generation_prompt_builder"): "API constructs "
-    "default-config prompt builders; custom builders need FSMManager directly",
-    ("FSMManager", "field_extraction_prompt_builder"): "API constructs "
-    "default-config prompt builders; custom builders need FSMManager directly",
-}
-
-
-def _init_kwargs(cls: type) -> set[str]:
-    return {
-        n
-        for n, p in inspect.signature(cls.__init__).parameters.items()
-        if n != "self" and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)
-    }
-
-
-def _sweep_fsm() -> dict[str, Any]:
-    return {
-        "name": "sweep",
-        "description": "d",
-        "initial_state": "a",
-        "states": {
-            "a": {
-                "id": "a",
-                "description": "a",
-                "conversation": {
-                    "purpose": "a",
-                    "response_instructions": "hi",
-                },
-            }
-        },
-    }
-
-
-class TestHistoryAndLengthLimitsAreValidatedAtConstruction:
-    """F-AF-04: a bad limit used to fail every start_conversation instead."""
-
-
 class TestStartConversationErrorContract:
     """F-AF-05 (type) and F-AF-12 (falsy ``initial_context``)."""
 
@@ -1109,16 +714,6 @@ class TestStreamFailureIsLoggedLikeTheSyncTurn:
         assert any("pipeline exploded" in r for r in records)
 
 
-class TestPathDefinitionIsAcceptedEverywhere:
-    """F-AF-19: ``API(Path)`` was refused while ``API.from_file(Path)`` worked."""
-
-    @pytest.fixture
-    def fsm_path(self, tmp_path):
-        path = tmp_path / "fsm.json"
-        path.write_text(json.dumps(_TWO_STATE), encoding="utf-8")
-        return path
-
-
 class TestApiRefusesSettingsBesideAnInjectedInterface:
     """Review area 7, concern 1: ``API(llm_interface=..., seed=7)`` dropped
     the seed silently (native_fc's ``agent.seed`` still reported it)."""
@@ -1169,11 +764,3 @@ class TestApiRefusesEverySettingBesideAnInterface:
             API.from_definition(
                 _tool_fsm(), llm_interface=MockLLM2Interface(), model="gpt-4o"
             )
-
-
-class TestApiSurfaceIsBacked:
-    """``_ApiSurface`` (``engine/api/surface.py``, step 81) declares for mypy only what the
-    mixins and helpers of ``API`` share. mypy cannot tell that a declaration is backed by
-    nothing (a step-81 mutant that declared a member no class defines passed ``make
-    type-check``), so this reads it: every declared attribute or method is defined by a class
-    of the ``API`` MRO (class level) or assigned as ``self.<name>`` in one of them."""

@@ -169,25 +169,6 @@ class _GenerateOnly(LLMInterface):
         raise NotImplementedError
 
 
-class TestAClassifierTheApiCannotRunIsALogFact:
-    """N1: a definition out of the log that needs an interface this API lacks is corrupt."""
-
-    @staticmethod
-    def _classifying() -> dict[str, Any]:
-        child = copy.deepcopy(_KIDS)
-        child["states"]["talk"]["conversation"]["classification_extractions"] = [
-            {
-                "field_name": "i",
-                "intents": [
-                    {"name": "a", "description": "a"},
-                    {"name": "b", "description": "b"},
-                ],
-                "fallback_intent": "a",
-            }
-        ]
-        return child
-
-
 class TestASymlinkedLogIsRefusedBeforeTheLock:
     """N2: the appends of a resume must not land outside the log root."""
 
@@ -226,27 +207,6 @@ class TestAStartIsNeverFiltered:
         assert _raw(api, cid)["_max_iterations"] == 3
 
 
-_BAD_MEMORY: list[Any] = [
-    {"working_memory": "bad"},
-    {"working_memory": ["x"]},
-    {"working_memory": 5},
-    {"working_memory": {}, "hidden_buffers": "abc"},
-    {"working_memory": {}, "hidden_buffers": [1, 2]},
-    {"working_memory": {}, "hidden_buffers": 5},
-    {"working_memory": {}, "hidden_buffers": {"a": 1}},
-]
-_BAD_DELTAS: list[Any] = [
-    {
-        "context": "<redacted>",
-        "internal": "<redacted>",
-    },  # what a DELTA redaction hook stores
-    {"context": "oops", "internal": ["x"]},
-    {"context": [1, 2]},
-    {"internal": 5},
-    {"context": {"x": 1}, "internal": "no"},
-]
-
-
 @pytest.fixture
 def forge_blob(monkeypatch: pytest.MonkeyPatch) -> Any:
     """``forge_blob(state, **fields)``: every state blob ``_forge`` writes for *state* carries
@@ -261,17 +221,6 @@ def forge_blob(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     monkeypatch.setattr(_forks, "_sblob", sblob)
     return lambda state, **fields: extra.setdefault(state, {}).update(fields)
-
-
-def _delta(log: EventLog, tid: str, delta: Any, frame: int) -> None:
-    log.append(
-        tid,
-        EventType.CONTEXT_RECORD,
-        frame=frame,
-        source="u",
-        keys=[],
-        delta_ref=log.put_json(delta),
-    )
 
 
 class TestAForgedBlobIsCorruptAtTheFold:

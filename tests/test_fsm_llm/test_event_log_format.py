@@ -8,10 +8,8 @@ of ``src/fsm_llm/runtime`` (every module, including those later steps add).
 
 from __future__ import annotations
 
-import ast
 import json
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -37,39 +35,6 @@ from fsm_llm.runtime.events import (
     encode_event,
     to_jsonable,
 )
-
-RUNTIME_DIR = Path(__file__).resolve().parents[2] / "src" / "fsm_llm" / "runtime"
-
-#: A literal copy of the types of roadmap row 1.1 (docs/2026_roadmap.md), in its order, then the
-#: three run types of row E2.1 (declared by plan ace7a8c8 D-059), then the notice pair (plan
-#: 9ee64bbc step 10, D-032). The wire strings are the contract; no count is pinned, the enum is
-#: the source of every set below.
-ROADMAP_TYPES = [
-    "turn/start",
-    "llm/request",
-    "llm/response",
-    "provider/error",
-    "extraction",
-    "extraction/miss",
-    "intent/out_of_scope",
-    "transition",
-    "decision",
-    "tool/call",
-    "tool/result",
-    "approval/request",
-    "approval/outcome",
-    "executor/start",
-    "executor/result",
-    "stack/push",
-    "stack/pop",
-    "context/record",
-    "turn/end",
-    "executable/resolve",
-    "run/start",
-    "run/end",
-    "notice/send",
-    "notice/deliver",
-]
 
 
 def _envelope(**fields: Any) -> dict[str, Any]:
@@ -223,45 +188,3 @@ class TestToJsonable:
 # ---------------------------------------------------------------------------------------------
 # The source scan: banned idioms in every module of the runtime layer.
 # ---------------------------------------------------------------------------------------------
-
-
-def _violations(source: str) -> list[str]:
-    """The banned idioms in *source* as ``"<line> <idiom>"`` strings (empty when clean).
-
-    Banned in the runtime layer: ``indent=`` (``json.dumps`` of a deep value allocates
-    gigabytes on 3.14 and 3.15), ``default=str`` (hides an object's ``str`` in the log),
-    a text-mode builtin ``open`` (newline translation and the locale codec on Windows),
-    ``Path.read_text`` and ``write_text`` (the same), ``splitlines`` (it splits on U+2028
-    and U+0085, which would cut one event into three) and ``perf_counter``.
-    """
-    found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.keyword):
-            if node.arg == "indent":
-                found.append(f"{node.value.lineno} indent=")
-            if node.arg == "default" and (
-                isinstance(node.value, ast.Name) and node.value.id == "str"
-            ):
-                found.append(f"{node.value.lineno} default=str")
-        elif isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name) and func.id == "open":
-                mode: ast.expr | None = node.args[1] if len(node.args) > 1 else None
-                for keyword in node.keywords:
-                    if keyword.arg == "mode":
-                        mode = keyword.value
-                binary = (
-                    isinstance(mode, ast.Constant)
-                    and isinstance(mode.value, str)
-                    and "b" in mode.value
-                )
-                if not binary:
-                    found.append(f"{node.lineno} text-mode open")
-        if isinstance(node, ast.Attribute) and node.attr in {
-            "splitlines",
-            "perf_counter",
-            "read_text",
-            "write_text",
-        }:
-            found.append(f"{node.lineno} {node.attr}")
-    return found

@@ -283,13 +283,6 @@ class TestSafety:
             )
 
 
-class TestNoSizeCap:
-    """A library file has no size limit: a record 0.16.0 wrote must keep loading, and one
-    file that could not be read would fail every search of the library."""
-
-    OVER = 64 * 2**20 + 1
-
-
 class TestConcurrency:
     """Eight writers on one record; the lock makes the count exact."""
 

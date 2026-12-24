@@ -17,9 +17,7 @@ from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 from tests.state_shapes import raw_state
 
-_SIDES = (InputSide.FRAME, InputSide.IN_PROCESS, InputSide.REMOTE)
 _INTERNAL = ("_x", "system_x", "internal_x", "__x", "SYSTEM_x", "Internal_x")
-_SECRET_NAMES = ("password", "api_key", "newPassword", "client_secret", "auth_token")
 
 
 def _definition(**top: Any) -> FSMDefinition:

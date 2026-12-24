@@ -264,27 +264,6 @@ class TestEachRoundIsRejudged:
         assert result.answer == "DRAFT-3"
 
 
-class _HighScoreRejectLLM(_TwoRoundLLM):
-    """Checker always says ``checker_passed=False`` but scores 0.9, at or
-    above the default threshold, so the score passes the draft."""
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        name = request.field_name
-        if name == ContextKeys.DRAFT_OUTPUT:
-            return super().extract_field(request)
-        value: Any
-        if name == ContextKeys.CHECKER_PASSED:
-            value = False
-            self.verdicts.append(value)
-        elif name == "quality_score":
-            value = 0.9
-        else:
-            value = "feedback"
-        return FieldExtractionResponse(
-            field_name=name, value=value, confidence=0.9, reasoning="m", is_valid=True
-        )
-
-
 # -------------------------------------------------------------------------
 # Plan plan-2026-09-24T091842-c1d5bfbc step 6 (D-007): the limiter's forced
 # pass must land only on a check turn, so a budget-exhausted run ships a
@@ -340,26 +319,6 @@ class TestLimiterForcesPassOnlyInCheck:
                 assert result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
                 assert result.answer in llm.judged
                 assert result.answer == llm.judged[-1]
-
-
-class _PromptRecordingTwoRoundLLM(_TwoRoundLLM):
-    """``_TwoRoundLLM`` that records every checker-verdict extraction prompt."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.checker_prompts: list[str] = []
-        self.checker_contexts: list[dict[str, Any]] = []
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        if request.field_name == ContextKeys.CHECKER_PASSED:
-            self.checker_prompts.append(request.system_prompt)
-            self.checker_contexts.append(dict(request.context or {}))
-        return super().extract_field(request)
-
-
-class TestPreviousDraftStaysOutOfFinalContext:
-    """The redo stash
-    is dropped from ``RunResult.final_context`` only; prompts still see it."""
 
 
 # -------------------------------------------------------------------------

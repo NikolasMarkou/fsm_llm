@@ -8,7 +8,6 @@ names one wrong implementation and fails on it.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import subprocess
@@ -165,15 +164,6 @@ def _go(port: SubprocessRunPort, doc: Any = None, **kw: Any) -> RunReport:
 
 def _json(report: dict[str, Any]) -> bytes:
     return (json.dumps(report) + "\n").encode()
-
-
-def _tree_hash(root: Path) -> str:
-    digest = hashlib.sha256()
-    for p in sorted(root.rglob("*")):
-        digest.update(p.relative_to(root).as_posix().encode())
-        if p.is_file():
-            digest.update(p.read_bytes())
-    return digest.hexdigest()
 
 
 class TestReports:

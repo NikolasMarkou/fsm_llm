@@ -389,11 +389,6 @@ _PUSHED = {
 }
 
 
-class TestAToolThatMovesTheStack:
-    """plan e2f26d0e D-033: ``update_context`` writes to the TOP frame, so a tool that pushes a
-    frame on its own conversation must not receive the final record in the child."""
-
-
 class TestLoadTimeRefusals:
     @staticmethod
     def _load(inputs: Any) -> FSMDefinition:

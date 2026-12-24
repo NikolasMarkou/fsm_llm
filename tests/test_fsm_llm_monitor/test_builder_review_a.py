@@ -17,10 +17,6 @@ from typing import Any
 
 from .test_builder_design import _doc, _Rig
 
-_FSM_KEYS = {"name", "states", "valid", "mtime", "description"}
-_EXE_KEYS = {"name", "kind", "valid", "mtime", "description"}
-
-
 # --------------------------------------------------------------------------- (a) the listing
 
 

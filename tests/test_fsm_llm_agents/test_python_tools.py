@@ -35,45 +35,6 @@ _MODULE_BOTH_SOURCES = textwrap.dedent(
 )
 
 
-class TestPythonToolLoaderDedupe:
-    """PT-07: a tool in PYTHON_TOOLS and also @tool-decorated is loaded once."""
-
-
-_MODULE_ALIASED_TOOL = textwrap.dedent(
-    """
-    from fsm_llm.agents import tool
-
-
-    @tool
-    def fast_add(a: int, b: int) -> int:
-        \"\"\"Add two numbers.\"\"\"
-        return a + b
-
-
-    fast_add_alias = fast_add
-    another_alias = fast_add
-    """
-)
-
-_MODULE_NAME_COLLISION = textwrap.dedent(
-    """
-    from fsm_llm.agents import tool
-
-
-    @tool(name="lookup")
-    def a_first(query: str) -> str:
-        \"\"\"First lookup.\"\"\"
-        return "first"
-
-
-    @tool(name="lookup")
-    def b_second(query: str) -> str:
-        \"\"\"Second lookup.\"\"\"
-        return "second"
-    """
-)
-
-
 def _capture_warnings(fn):
     from fsm_llm.logging import logger
 
@@ -86,19 +47,6 @@ def _capture_warnings(fn):
         logger.remove(sink_id)
         logger.disable("fsm_llm")
     return result, captured
-
-
-class TestPythonToolLoaderToolAliasDedupe:
-    """The @tool scan dedupes on
-    the tool name against PYTHON_TOOLS and against @tool tools it already loaded."""
-
-
-class TestPythonToolLoaderRemovedNames:
-    """D-039: a tool file that still imports a removed name loads nothing and
-    raises nothing. Edited on purpose by plan 93d78536 step 4 (I-126): the file
-    is still skipped quietly (no exception, no stdout or stderr), and it now ALSO
-    warns the caller, because a trace that is off until logging is enabled is no
-    trace at all."""
 
 
 def _write_broken_and_good(tmp_path: Path) -> Path:
@@ -251,41 +199,6 @@ class TestFromDirectoryWarns:
             )
 
         assert len(logged) == 1 and "boom" in logged[0]
-
-
-_MODULE_TOOL_FIELDS = textwrap.dedent(
-    """
-    from enum import Enum
-    from typing import Optional
-
-    from fsm_llm.agents import ToolAnnotations
-    from fsm_llm.agents import tool
-
-
-    class Mode(str, Enum):
-        fast = "fast"
-        slow = "slow"
-
-
-    @tool(timeout_seconds=5, annotations=ToolAnnotations(read_only=True))
-    def lookup(query: str, mode: Mode = Mode.fast, limit: Optional[int] = None) -> str:
-        \"\"\"Look something up.\"\"\"
-        return query
-    """
-)
-
-
-class TestPythonToolCarriesToolFields:
-    """timeout_seconds, annotations, args_model
-    of a @tool function survive every conversion path."""
-
-    @staticmethod
-    def _check(definition) -> None:
-        assert definition.timeout_seconds == 5.0
-        assert definition.annotations.read_only is True
-        assert definition.args_model is not None
-        props = definition.args_model.model_json_schema()["properties"]
-        assert "mode" in props and "limit" in props
 
 
 def test_to_tool_registry_fills_an_empty_caller_registry() -> None:

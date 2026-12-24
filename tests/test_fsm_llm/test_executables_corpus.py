@@ -17,7 +17,6 @@ from fsm_llm.reasoning.strategy_files import FSM_NAMES
 from tests import executables_corpus as corpus
 
 _CASES = corpus.fsm_cases()
-_REGENERATE = "regenerate: python -m tests.executables_corpus --write"
 
 
 def test_the_index_is_the_recomputed_identity_of_every_case():

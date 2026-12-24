@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 from fsm_llm.core.definitions import DataExtractionResponse
@@ -271,9 +270,3 @@ def wait_children(runner: Runner) -> None:
             assert host.done.wait(max(0.01, deadline - time.monotonic())), (
                 f"child {host.handle} did not finish"
             )
-
-
-def log_root(tmp_path: Path) -> Path:
-    root = tmp_path / "log"
-    root.mkdir(exist_ok=True)
-    return root

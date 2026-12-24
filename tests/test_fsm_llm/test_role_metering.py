@@ -15,8 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm import API, RoleCatalog
-from fsm_llm.core.definitions import LLMUsage
+from fsm_llm import RoleCatalog
 from fsm_llm.llm.usage import _meter_of
 from fsm_llm.testing import ScriptedLLM
 from tests.state_shapes import raw_state
@@ -60,16 +59,6 @@ def _error(seq: int, request_seq: Any):
 
 def _fail(llm: ScriptedLLM, kind: str = "extract") -> None:
     _meter_of(llm).record_error(kind)
-
-
-class _Duck:
-    """An interface with its own ``usage()`` and no ledger."""
-
-    def __init__(self) -> None:
-        self.errors = 0
-
-    def usage(self) -> LLMUsage:
-        return LLMUsage(errors=self.errors)
 
 
 class TestBuiltInterfaces:
@@ -132,20 +121,3 @@ def _fsm() -> dict[str, Any]:
 
 def _scripted(text: str) -> ScriptedLLM:
     return ScriptedLLM(extraction_data={"name": "Ada"}, default_response=text)
-
-
-class TestARoleCallIsMeteredOnItsOwnConnection:
-    def _walk(self) -> tuple[API, RoleCatalog, ScriptedLLM, ScriptedLLM]:
-        base, conn = _scripted("base says"), _scripted("role says")
-        catalog = RoleCatalog({"conn_a": conn})
-        api = API.from_definition(_fsm(), llm_interface=base, roles=catalog)
-        cid, _ = api.start_conversation()
-        api.converse("I am Ada", cid)  # plain -> talk: the reply is the role's
-        api.converse("more", cid)
-        return api, catalog, base, conn
-
-
-class TestARoleNameTheLoaderAcceptsIsAttributed:
-    """The fold and the loader share ONE rule (``is_role_name``): a role named with a leading
-    underscore, or 100 characters long, is a legal role and must not fall in the unattributed
-    bucket (``ROLE_NAME_PATTERN`` is the narrower connection-name rule)."""

@@ -18,7 +18,6 @@ The rows hold the feature from these sides:
 
 from __future__ import annotations
 
-import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -42,16 +41,6 @@ from .test_meta_fsm import _clean, _hollow
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"
 
-GATE_ASK = [
-    {"op": "remove_transition", "from_state": "ask", "target_state": "done"},
-    {
-        "op": "add_transition",
-        "from_state": "ask",
-        "target_state": "done",
-        "description": "Size given",
-        "when": {"key": "size", "op": "exists", "value": ""},
-    },
-]
 SPEAK_DONE = {
     "op": "update_state",
     "state_id": "done",
@@ -86,17 +75,6 @@ def _library(tmp_path: Path, **docs: str) -> Path:
         (tmp_path / folder).mkdir(exist_ok=True)
         shutil.copy(DESIGN / f"{source}.json", tmp_path / folder / f"{name}.json")
     return tmp_path
-
-
-def _damaged_agent_library(tmp_path: Path) -> Path:
-    """The agent fixture with a finding the draft owns (an option the pattern does not have): the
-    warnings of the base pattern are not suggestions (D-022 of plan 030aea07)."""
-    library = _library(tmp_path, helper="agent")
-    path = library / "executables" / "helper.json"
-    document = json.loads(path.read_text(encoding="utf-8"))
-    document["body"]["options"]["bogus"] = 1
-    path.write_text(json.dumps(document), encoding="utf-8")
-    return library
 
 
 # --------------------------------------------------------------------------- (a) suggestions
@@ -189,10 +167,6 @@ class TestRefusals:
 
 
 # --------------------------------------------------------------------------- (e) workflow and agent
-
-
-def _set_agent(task: str) -> str:
-    return _ops({"op": "set_agent", "extends": "plan_execute", "task_template": task})
 
 
 # --------------------------------------------------------------------------- (f) invalid first build

@@ -156,14 +156,6 @@ def _run(
     }
 
 
-#: What the secret reached on the handler loop (measured at 1a6f1063, before it was deleted):
-#: ``(requests, event log files, log lines)`` that hold the value, per row. The graph never exceeds it.
-_HANDLER_BASELINE = {
-    "ran": (2, 1, 2),
-    "tool-failed": (3, 1, 3),
-    "approved": (2, 1, 2),
-    "denied": (3, 1, 3),
-}
 _ROWS: dict[str, dict[str, bool]] = {
     "ran": {},
     "tool-failed": {"fails": True},
@@ -248,11 +240,6 @@ def _record(api: API, cid: str) -> dict[str, Any]:
     return api.fsm_manager.copy_raw_context_data(frame)["call_result"]
 
 
-async def _not_settled(*_args: Any, **_kwargs: Any) -> bool:
-    return False  # the process stops between the commit of the turn and the run of the tool
-
-
-_NO_SETTLE = "fsm_llm.engine.api.call_push.settle_primitive"
 _START = {"tool_input": {"password": _SECRET}}
 
 
@@ -312,16 +299,6 @@ def _model_report(call, state_fields=None):
     )
     assert load_executable(document, origin="operator")[0] is not None
     return [m for m in report.errors if m.startswith("[model] ")]
-
-
-# reads that hand a nested credential on, whatever the first segment is called
-_NESTED_READS = (
-    {"var": "cfg.api_key"},
-    {"var": ["cfg.0.password", "none"]},
-    {"cat": ["x", {"var": "cfg.auth.token"}]},
-    {"map": [{"var": "accounts"}, {"var": "password"}]},
-    {"reduce": [{"var": "accounts"}, {"var": "current.api_key"}, ""]},
-)
 
 
 class TestWhatAModelMayNotRead:

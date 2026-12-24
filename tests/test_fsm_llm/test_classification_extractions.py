@@ -11,9 +11,6 @@ import pytest
 from litellm.exceptions import RateLimitError
 
 from fsm_llm.aio import run_sync
-from fsm_llm.constants import (
-    MAX_MULTI_INTENTS,
-)
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
     FieldExtractionPromptBuilder,
@@ -22,7 +19,6 @@ from fsm_llm.context.layout import (
 from fsm_llm.core.definitions import (
     ClassificationError,
     ClassificationExtractionConfig,
-    ClassificationPromptConfig,
     ClassificationResponseError,
     ClassificationResult,
     ClassificationSchema,
@@ -34,7 +30,6 @@ from fsm_llm.core.definitions import (
     LLMResponseError,
     State,
     Transition,
-    TransitionCondition,
 )
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.api.conversation import API
@@ -44,8 +39,6 @@ from fsm_llm.engine.kinds.conversation.executor import (
 )
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
-from fsm_llm.logging import logger
-from tests.state_shapes import raw_state
 from tests.test_fsm_llm.support import (
     _A4_TRANSITION_KEY,
     _a3_api,
@@ -518,44 +511,9 @@ class TestMultiIntentIntentsMustBeAList:
 # ----------------------------------------------------------
 
 
-class TestMultiIntentTruncationWarning:
-    @staticmethod
-    def _parse(n_intents: int, max_intents: int) -> list:
-        names = [f"intent{i}" for i in range(n_intents)]
-        clf = Classifier(
-            schema=ClassificationSchema(
-                intents=_make_intents(*names),
-                fallback_intent=names[0],
-            ),
-            model="gpt-4o",
-            config=ClassificationPromptConfig(max_intents=max_intents),
-        )
-        data = {
-            "intents": [
-                # Distinct descending confidences so the cut is unambiguous.
-                {"intent": name, "confidence": 0.99 - i * 0.05}
-                for i, name in enumerate(names)
-            ]
-        }
-
-        records: list = []
-        sink_id = logger.add(
-            lambda message: records.append(message.record), level="WARNING"
-        )
-        # fsm_llm calls logger.disable("fsm_llm") at import; without this the
-        # sink receives nothing and the negative case passes for the wrong reason.
-        logger.enable("fsm_llm")
-        try:
-            result = clf._parse_multi(data)
-        finally:
-            logger.remove(sink_id)
-
-        assert len(result.intents) == min(n_intents, MAX_MULTI_INTENTS)
-        return [r["message"] for r in records]
-
-    # max_intents is now bounded at construction (1..MAX_MULTI_INTENTS), so the
-    # over-return this class exercises is the LLM ignoring the prompt's cap, not
-    # a config asking for more than the result model holds.
+# max_intents is now bounded at construction (1..MAX_MULTI_INTENTS), so the
+# over-return this class exercises is the LLM ignoring the prompt's cap, not
+# a config asking for more than the result model holds.
 
 
 class TestClassificationPromptConfigValidation:
@@ -603,11 +561,6 @@ class TestClassificationPromptConfigValidation:
 
         assert not mock_completion.called, "classifier must not be built"
         assert "sentiment" not in api.get_data(conv_id)
-
-
-_NON_ASCII_NAMES = ["café", "名前", "naïve_intent", "буя", "intent_µ"]
-_ASCII_OK_NAMES = ["buy", "buy_now", "_private", "Intent2", "a", "A_1_b"]
-_ASCII_BAD_NAMES = ["2fast", "buy-now", "buy now", "buy!", "", "buy\n", "buy\n\n"]
 
 
 class TestIntentNameCharsetMatchesSiblingIdentifiers:
@@ -668,32 +621,6 @@ class TestIntentNameCharsetMatchesSiblingIdentifiers:
 # ----------------------------------------------------------
 # NL1: classification thinking-recovery must read reasoning_content
 # ----------------------------------------------------------
-
-
-class TestClassifierReasoningContentRecovery:
-    """RED-before regression for NL1 (plan-2026-07-21T072826-e3131cc2).
-
-    `Classifier._extract_response` recovered reasoning-only replies with
-    `getattr(msg, "thinking", None)` only. The installed litellm range RENAMES
-    the raw `thinking` field to `reasoning_content` and DELETES `thinking`
-    before building the Message (see llm.py D-002 / C2). So on the project's own
-    `DEFAULT_LLM_MODEL = ollama_chat/qwen3.5:4b`, a classification reply that
-    puts its JSON in `reasoning_content` with empty `content` used to raise
-    `ClassificationResponseError("LLM returned empty content")` instead of being
-    recovered — crashing AMBIGUOUS-transition resolution.
-
-    Driven by a REAL `litellm.types.utils.Message`, never a `.thinking` stub:
-    a stub is GREEN on the broken pre-fix code (it never probes the gap), which
-    is exactly how the original C2 bug shipped. See llm.py TestReasoningContentRecovery.
-    """
-
-
-class TestClassificationNaNConfidence:
-    """G6: a ``NaN`` confidence must NOT be silently promoted to ``1.0`` (max
-    certainty), which would pass any threshold. ``float('nan')`` is
-    what real ``json.loads('{"confidence": NaN}')`` yields, so it is passed to
-    the already-parsed ``data`` dict exactly as production would.
-    """
 
 
 class _ClassifiedHarness:
@@ -848,186 +775,7 @@ class TestStep04A4:
         assert mirrored == {"error": "down", "fallback": True}
 
 
-def _a5_config(field_name: str) -> ClassificationExtractionConfig:
-    return ClassificationExtractionConfig(
-        field_name=field_name,
-        intents=[
-            IntentDefinition(name="buy", description="wants to buy"),
-            IntentDefinition(name="browse", description="just looking"),
-        ],
-        fallback_intent="browse",
-        confidence_threshold=0.5,
-    )
-
-
-def _a5_fsm(
-    fields: tuple[str, ...] = ("intent",),
-    handler_only_keys: list[str] | None = None,
-) -> FSMDefinition:
-    """``greet`` owns no extraction and always moves to ``triage`` (one
-    unconditioned transition, DETERMINISTIC); ``triage`` owns one
-    classification field per name in ``fields`` and never leaves (its one
-    transition is gated on a key nobody sets), so no second transition runs."""
-    states = {
-        "greet": State(
-            id="greet",
-            description="Greet",
-            conversation={
-                "purpose": "Say hello",
-                "response_instructions": "Respond",
-            },
-            transitions=[Transition(target_state="triage", description="Always")],
-        ),
-        "triage": State(
-            id="triage",
-            description="Triage",
-            conversation={
-                "purpose": "Route the shopper",
-                "response_instructions": "Respond",
-                "classification_extractions": [_a5_config(f) for f in fields],
-            },
-            transitions=[
-                Transition(
-                    target_state="done",
-                    description="Never",
-                    conditions=[
-                        TransitionCondition(
-                            description="never set",
-                            logic={"==": [{"var": "never_set_flag"}, True]},
-                        )
-                    ],
-                )
-            ],
-        ),
-        "done": State(
-            id="done",
-            description="Done",
-            conversation={
-                "purpose": "End",
-            },
-            transitions=[],
-        ),
-    }
-    return FSMDefinition(
-        name="a5_fsm",
-        description="A5 FSM",
-        initial_state="greet",
-        states=states,
-        handler_only_keys=handler_only_keys or [],
-    )
-
-
-def _a5_self_loop_fsm() -> FSMDefinition:
-    """``triage`` owns ``intent``; its only passing transition is an
-    unconditioned self-loop (the edge to ``done`` is gated on a key nobody
-    sets)."""
-    never = TransitionCondition(
-        description="never set", logic={"==": [{"var": "never_set_flag"}, True]}
-    )
-    states = {
-        "triage": State(
-            id="triage",
-            description="Triage",
-            conversation={
-                "purpose": "Route the shopper",
-                "response_instructions": "Respond",
-                "classification_extractions": [_a5_config("intent")],
-            },
-            transitions=[
-                Transition(target_state="triage", description="Again"),
-                Transition(
-                    target_state="done", description="Never", conditions=[never]
-                ),
-            ],
-        ),
-        "done": State(
-            id="done",
-            description="Done",
-            conversation={
-                "purpose": "End",
-            },
-            transitions=[],
-        ),
-    }
-    return FSMDefinition(
-        name="a5_loop", description="A5 loop", initial_state="triage", states=states
-    )
-
-
-class TestStep05A5:
-    """A5: after a transition into a different state, each of that state's
-    classification fields that is still unset (absent or None) is classified
-    on the same message, one classifier call per field. Self-loops,
-    agent-managed FSMs and already-set fields cost no call; a framework ``result_key`` is
-    never classified, a listed ``handler_only_keys`` entry is."""
-
-
-_TOOL = {"type": "function", "function": {"name": "f"}}
-_FAILED_EDGE = {
-    "target_state": "end",
-    "description": "failed",
-    "conditions": [
-        {
-            "description": "c",
-            "requires_context_keys": ["synthesis_result"],
-            "logic": {
-                "in": [{"var": "synthesis_result.status"}, ["failed", "aborted"]]
-            },
-        },
-    ],
-}
 _NEVER = {
     "description": "never",
     "logic": {"==": [{"var": "never_set_flag"}, True]},
 }
-_KIND_STATES = {
-    "completion_result": {
-        "llm": {"tools": [_TOOL]},
-        "transitions": [{"target_state": "end", "description": "go"}],
-    },
-    "synthesis_result": {
-        "synthesize": {"goal": "g", "return_keys": ["k"], "on_failure": "end"},
-        "transitions": [_FAILED_EDGE],
-    },
-}
-
-
-def _closed_fsm(
-    result_key: str, *, after_transition: bool, required: bool = False
-) -> dict[str, Any]:
-    """State ``a`` classifies two fields: ``intent`` (listed in
-    ``handler_only_keys``) and one named like the ``result_key`` of the completion
-    or synthesize state ``c``. ``a`` is the initial state, or is entered from
-    ``start`` on the first message."""
-
-    def state(sid: str, **spec: Any) -> dict[str, Any]:
-        return raw_state({"id": sid, "description": "d", "purpose": "p", **spec})
-
-    fields = [
-        {**_a5_config(name).model_dump(), "required": required}
-        for name in ("intent", result_key)
-    ]
-    to_c = {"target_state": "c", "description": "never", "conditions": [_NEVER]}
-    states = {
-        "a": state("a", classification_extractions=fields, transitions=[to_c]),
-        "c": state("c", **_KIND_STATES[result_key]),
-        "end": state("end"),
-    }
-    if after_transition:
-        states["start"] = state(
-            "start", transitions=[{"target_state": "a", "description": "always"}]
-        )
-    return {
-        "name": "closed",
-        "description": "d",
-        "initial_state": "start" if after_transition else "a",
-        "handler_only_keys": ["intent"],
-        "states": states,
-    }
-
-
-class TestResultKeyClosedToClassification:
-    """D-002 of plan 52ce5464 (option A, approved by the owner): the ``result_key``
-    of a completion or synthesize state is written by that kind alone, so no
-    classification channel (Pass 1, its retry, after a transition) may write it; a
-    listed ``handler_only_keys`` entry stays classifiable on all of them."""

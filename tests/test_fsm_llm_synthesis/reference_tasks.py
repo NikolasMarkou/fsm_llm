@@ -23,9 +23,7 @@ the run propagates.
 
 from __future__ import annotations
 
-import contextlib
 import re
-from pathlib import Path
 from typing import Any, NamedTuple
 
 from tests.state_shapes import raw_state
@@ -33,7 +31,6 @@ from tests.state_shapes import raw_state
 SYNTH, HAND = "synth-fsm", "hand-fsm"
 
 POLICY = {"max_turns": 10, "max_repair_rounds": 3, "sim_trials": 2, "max_sim_turns": 8, "max_simulation_seconds": 300, "max_simulation_calls": 400, "max_simulation_rounds": 2, "min_pass_rate": 0.5}  # fmt: skip
-MAX_USER_TURNS = 14  # the bench's LIMITS["max_user_turns"]
 FALLBACK, OPENER = "Sorry, could you say that again?", "Hello."
 
 
@@ -176,7 +173,6 @@ def squash(value: Any) -> str:
     return re.sub(r"[\W_]+", "", str(value)).lower()
 
 
-NEGATORS = frozenset("not no never nor neither without except instead rather or and but".split())
 
 
 def holds(gold: str, value: Any, banned: frozenset[str]) -> bool:
@@ -187,71 +183,4 @@ def holds(gold: str, value: Any, banned: frozenset[str]) -> bool:
     return squash(value) == squash(gold) or any(len(a + b) <= 2 and not banned & {*a, *b} for a, b in spans)  # fmt: skip
 
 
-def grade(task: Task, values: dict[str, Any] | None, late: list[str], used: int) -> dict[str, Any]:
-    """Correct = every key is its gold (``holds``, the grader of every arm) AND the family check: branch,
-    no question about the other branch after the branch value; retry, the rule answered twice. ``values``
-    is what each key came back as, cut at 80 characters, for a later offline re-grade."""
-    values = values or {}
-    labels = task.spec if task.family == "route" else task.spec[0] if task.family == "branch" else ()
-    banned = NEGATORS | {w for lab in labels for w in re.findall(r"\w+", lab.lower())}  # a list of the task's labels fails
-    per_key = {k: values.get(k) is not None and holds(g, values[k], banned) for k, g in task.gold.items()}
-    other = bool(task.other) and any(re.search(task.other, a, re.I) for a in late)
-    checks = {"other_branch": not other, "reask": task.family != "retry" or used >= 2}
-    kept = {k: None if values.get(k) is None else str(values[k])[:80] for k in task.gold}
-    return {"correct": all(per_key.values()) and all(checks.values()), "per_key": per_key, "checks": checks, "values": kept}
 # fmt: on
-
-
-def drive_fsm(
-    arm: str, task: Task, lib_dir: Path, llms: dict[str, Any]
-) -> dict[str, Any]:
-    """Arms S and H on one host, one bare ``API`` with a ``SynthesisRegistry``, one library
-    path: user turns until the conversation ends or ``MAX_USER_TURNS``. Returns the row's FSM
-    fields."""
-    import fsm_llm.synthesis as syn
-    from fsm_llm import API
-    from fsm_llm.simulation import Simulator
-    from fsm_llm.synthesis.gates import GATES
-
-    hand = arm == HAND
-    policy = syn.SynthesisPolicy(**POLICY, require_simulation=not hand)
-    library, keys = syn.FSMLibrary(lib_dir), tuple(task.gold)
-    if hand:
-        # H is seeded through the compiler's own gates, with gates_passed = GATES
-        # only: G6b did not run on a hand-written child and is never claimed. Do
-        # NOT write G6b here and do NOT compile: H makes zero strong calls.
-        gates = syn.run_gates(hand_fsm(task), policy, return_keys=keys)
-        assert gates.definition is not None, (
-            f"{task.id}: the hand child fails the gates"
-        )
-        library.put(gates.definition, goal=task.goal, inputs_required=(), return_keys=keys, synthesizing_model="hand-written", gates_passed=GATES, lifecycle="verified")  # fmt: skip
-    sim = None if hand else Simulator(llms["sim"], llms["compile"], allow_same_model=True)  # fmt: skip
-    registry = syn.SynthesisRegistry(llms["compile"], policy=policy, library=library, simulator=sim)  # fmt: skip
-    host = host_definition(task)
-    api = API.from_definition(definition=host, llm_interface=llms["run"], **registry.api_options())  # fmt: skip
-    conv, _ = api.start_conversation()
-    user, said, turns = User(task.users), OPENER, []
-    try:
-        for _ in range(MAX_USER_TURNS):
-            replies = [
-                api.converse(said, conv),
-                *(
-                    s.response
-                    for s in api.run_until_terminal(
-                        conv, max_steps=200, stop_at_conversation=True
-                    )
-                ),
-            ]
-            reply = "\n".join(r for r in replies if r)
-            turns.append([said[:300], reply[:300]])
-            if api.has_conversation_ended(conv):
-                break
-            said = user.reply(reply)
-        data = api.get_data(conv)
-    finally:
-        with contextlib.suppress(Exception):
-            api.end_conversation(conv)
-    result = data.get("synthesis_result") or {}
-    grades = grade(task, {k: data.get(k) for k in keys}, user.late, user.used[0])
-    return {**grades, "status": result.get("status"), "reason": result.get("reason"),
-            "turns": len(turns), "confused_turns": user.confused, "transcript": turns}  # fmt: skip

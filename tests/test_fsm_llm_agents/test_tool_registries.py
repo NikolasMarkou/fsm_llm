@@ -8,7 +8,7 @@ from typing import Annotated
 import pytest
 
 from fsm_llm.agents import CachingToolRegistry, RetryingToolRegistry, tool
-from fsm_llm.tools import ToolAnnotations, ToolCall, ToolRegistry
+from fsm_llm.tools import ToolCall, ToolRegistry
 
 
 @tool
@@ -206,22 +206,3 @@ class TestCacheSkipsGatedCalls:
         registry.execute(call, gated=True)
         registry.execute(call)
         assert paid == [10, 10]
-
-
-class TestRetryingRegistryRespectsApproval:
-    @staticmethod
-    def _failing(
-        registry: RetryingToolRegistry, runs: list[str], flagged: bool
-    ) -> None:
-        def pay(amount: str) -> str:
-            runs.append(amount)
-            raise RuntimeError("gateway down")
-
-        # Idempotent, so only the approval flag decides (step 5 retry rule).
-        registry.register_function(
-            pay,
-            name="pay",
-            description="d",
-            requires_approval=flagged,
-            annotations=ToolAnnotations(idempotent=True),
-        )

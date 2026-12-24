@@ -14,10 +14,6 @@ from tests.pattern_fsms import build_debate_fsm
 from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_states
 
 
-class TestDebateAgentCreation:
-    """Tests for debate agent initialization."""
-
-
 class TestDebateFSM:
     """Tests for build_debate_fsm function."""
 
@@ -42,10 +38,6 @@ class TestDebateFSM:
     def test_default_task_description(self):
         fsm = build_debate_fsm()
         assert fsm["description"] == "Debate agent"
-
-
-class TestConsensusTypedExtraction:
-    """D-009: ``judge`` declares ``consensus_reached`` as a typed bool extraction."""
 
 
 class _NullJudgeLLM(_DecisionLLM):
@@ -112,7 +104,3 @@ class TestDebateNullExtraction:
                     False,
                     "forced_pass",
                 )
-
-
-class TestDebateUsesTheBaseAnswerLookup:
-    """F-AP-11: the success key is separate from the answer keys."""

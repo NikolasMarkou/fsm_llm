@@ -48,10 +48,6 @@ def _danger_registry(name: str = "danger") -> ToolRegistry:
     return registry
 
 
-#: the tool the file lists by name (``native_fc.json`` carries a placeholder tool called ``sample``)
-_TOOL = {"rewoo": "danger", "native_fc": "sample"}
-
-
 def _make(doc: dict[str, Any], tools: ToolRegistry | None, **kw: Any) -> Any:
     registry = ExecutableRegistry()
     registry.add_document(doc)

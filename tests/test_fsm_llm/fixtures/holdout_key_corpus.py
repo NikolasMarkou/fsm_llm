@@ -539,18 +539,3 @@ HOLDOUT_KNOWN_FAIL_OPEN: frozenset[str] = frozenset(
         "asana_pat_token",
     }
 )
-
-HOLDOUT_KNOWN_OVER_STRIPPED: frozenset[str] = frozenset(
-    {
-        # `"trace-a1b2c3d4-span-0007"` -- an ordinary observability identifier
-        # that clears the length floor with a mixed character class and enough
-        # entropy to look generated. It IS generated; it just is not secret.
-        # This is the honest, measured cost of the generic shape arm, and it is
-        # the axis with headroom (S-1): over-strip 2.0% against a 15% bound.
-        "span_link_key",
-        # `"focus.outline.2px.offset-2"` -- a design-system token, the canonical
-        # non-credential use of the word "token", struck by the same arm for the
-        # same reason.
-        "focus_ring_token",
-    }
-)

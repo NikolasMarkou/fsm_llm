@@ -21,8 +21,6 @@ from fsm_llm.core.definitions.schema import (
 from fsm_llm.core.verify import FSMValidator
 from tests.state_shapes import raw_state
 
-_ROLE_FIELDS = set(Role.model_fields)
-
 
 def _state(state_id: str, **extra: Any) -> dict[str, Any]:
     state: dict[str, Any] = {
@@ -208,23 +206,6 @@ class TestFieldsPerKind:
             _load(body)
 
 
-def _accepted_cases() -> list[dict[str, Any]]:
-    conversation = _body({"r": {"persona": "p", "model": "fast"}})
-    conversation["states"]["end"]["role"] = "r"
-    call = _body({"r": {"tools": ["a"], "approval": "ok"}}, work=_call_state(role="r"))
-    return [_body(), _body({"unused": {"persona": "p"}}), conversation, call]
-
-
-def _refused_cases() -> list[dict[str, Any]]:
-    unknown = _body({"r": {"persona": "p"}})
-    unknown["states"]["end"]["role"] = "nope"
-    wrong_field = _body({"r": {"tools": ["a"]}})
-    wrong_field["states"]["end"]["role"] = "r"
-    on_synthesize = _body({"r": {"persona": "p"}}, solve=_synthesize_state(role="r"))
-    bad_name = _body({"bad-name": {"persona": "p"}})
-    return [unknown, wrong_field, on_synthesize, bad_name]
-
-
 class TestTheValidatorIsNeverStricter:
     """`FSMValidator` builds the same `FSMDefinition`, so it inherits every loader rule."""
 
@@ -249,14 +230,6 @@ def _with_state_role(value: Any) -> dict[str, Any]:
     body = _body({"r": {}})
     body["states"]["end"]["role"] = value
     return body
-
-
-def _loader_messages(body: dict[str, Any]) -> list[str]:
-    try:
-        FSMDefinition(**body)
-    except ValidationError as error:
-        return [str(item["msg"]) for item in error.errors()]
-    return []
 
 
 # Every way a role can be refused, one body each (plan 32019baf step 6): the pydantic-level
@@ -300,25 +273,6 @@ _REFUSED_BY_THE_LOADER = {
     ),
 }
 _REFUSED_BY_THE_LOADER["shared_role_call_field"]["states"]["end"]["role"] = "r"
-
-# Bodies the loader accepts, edges included: nothing here may be an error of the validator.
-_ACCEPTED_BY_THE_LOADER = {
-    "no_roles": _body(),
-    "null_state_role": _with_state_role(None),
-    "empty_role": _conversation_role({}),
-    "smallest_budget": _call_role({"max_seconds": 1e-9}),
-    "integer_budget": _call_role({"max_seconds": 30}),
-    "name_of_the_longest_length": _conversation_role({"model": "a" * 64}),
-    "role_name_at_the_cap": _body({"a" * 100: {"persona": "p"}}),
-    "empty_tools_on_call": _call_role({"tools": []}),
-    "shared_role_common_fields": _body(
-        {"r": {"persona": "p", "instructions": "i", "model": "fast"}},
-        work=_call_state(role="r"),
-    ),
-    "unused_role": _body({"r": {"persona": "p"}}),
-    "completion_without_role": _body({}, tools=_completion_state()),
-    "role_on_completion": _body({"r": {}}, tools=_completion_state(role="r")),
-}
 
 
 class TestValidatorParityForRoles:

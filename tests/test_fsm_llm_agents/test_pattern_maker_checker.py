@@ -22,7 +22,6 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.definitions.executable_instance import InstantiationError
-from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run
 from tests.pattern_fsms import build_maker_checker_fsm
@@ -272,10 +271,3 @@ class TestTheRulesOfTheGraph:
         assert result.outputs[ContextKeys.REVISION_COUNT] == 3
         assert result.detail["stop_reason"] == "forced_pass"
         assert result.answer == "d-2"
-
-
-class TestTheMakerCheckerExecutableIsTheFile:
-    def _exe(self):
-        registry = ExecutableRegistry()
-        registry.load_sources()
-        return registry.get("maker_checker")

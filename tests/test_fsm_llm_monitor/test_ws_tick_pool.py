@@ -31,12 +31,6 @@ def _client() -> tuple[TestClient, object]:
     return TestClient(app), mgr
 
 
-def _first_tick(client: TestClient) -> dict:
-    with client.websocket_connect("/ws") as ws:
-        ws.send_text(json.dumps({"type": "auth", "api_key": ""}))
-        return ws.receive_json()
-
-
 class TestASaturatedDefaultPoolDoesNotStallATick:
     def test_the_async_gather_finishes_while_the_default_executor_is_blocked(self):
         _, mgr = _client()

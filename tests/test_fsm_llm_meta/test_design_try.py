@@ -30,7 +30,6 @@ from fsm_llm_design import (
 )
 from fsm_llm_design.tryrun import TurnRecord
 
-from .conftest import workflow_reply
 from .test_design_session import CountingLLM, _ops, _prompt, say
 from .test_meta_fsm import _bad, _clean
 
@@ -84,29 +83,8 @@ def _fsm_session(
     return session, llm, fake
 
 
-def _wf_session(port: FakePort, *edits: Any) -> tuple[DesignSession, CountingLLM]:
-    llm = CountingLLM(
-        builds=[workflow_reply(("a", "reasoning.analytical", "input")), *edits],
-    )
-    session = DesignSession(
-        llm,
-        config=MetaBuilderConfig(model="m", max_repair_rounds=0),
-        run_ports={"workflow": port, "agent": port},
-    )
-    session.start("a workflow with one step", artifact_type="workflow")
-    assert session.send("build it").kind is ReplyKind.BUILD
-    return session, llm
-
-
 def _sent(llm: CountingLLM) -> int:
     return len(llm.requests) + len(llm.replies)
-
-
-def _traffic(llm: CountingLLM) -> str:
-    """Every byte the scripted model was sent, as one string."""
-    return "\n".join(
-        m["content"] for r in llm.requests for m in r.messages if m.get("content")
-    ) + "\n".join(str(r) for r in llm.replies)
 
 
 def _change_of(prompt: str) -> str:

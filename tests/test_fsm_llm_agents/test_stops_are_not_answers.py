@@ -33,14 +33,11 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents import Agent, run_guards
-from fsm_llm.agents.adapt_subtasks import adapt_subtasks
-from fsm_llm.agents.run_guards import RunEndingErrorHolder, ending_error_of
+from fsm_llm.agents.run_guards import ending_error_of
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunContext
-from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.conftest import bind_api_clock
@@ -86,17 +83,6 @@ def _cancelled() -> RunContext:
     return RunContext(cancel=token)
 
 
-def _forced(**outputs: Any) -> RunResult:
-    """What an ``Agent`` run returns when ``max_iterations`` forced the stop: the answer ships."""
-    return RunResult(
-        status=Status.ABORTED,
-        reason=Reason.BUDGET_SPENT,
-        answer="partial",
-        outputs=outputs,
-        detail={"stop_reason": "max_iterations"},
-    )
-
-
 def _spent(budget: str = "steps") -> RunResult:
     return RunResult(
         status=Status.ABORTED,
@@ -105,73 +91,8 @@ def _spent(budget: str = "steps") -> RunResult:
     )
 
 
-def _cancel_value() -> RunResult:
-    return RunResult(status=Status.ABORTED, reason=Reason.CANCELLED)
-
-
 def _outage() -> RunResult:
     return RunResult(status=Status.FAILED, reason=Reason.PROVIDER_ERROR)
-
-
-def _suspension(reason: Reason = Reason.NEEDS_USER_INPUT) -> RunResult:
-    """What ``FsmInstance.arun`` returns for a run its loop stopped without ending."""
-    return RunResult(
-        status=Status.ABORTED,
-        reason=reason,
-        detail={"kind": "fsm", "suspended": True, "steps_done": 3},
-    )
-
-
-def _stalled_run() -> RunResult:
-    """A REAL run of an FSM body that waits for a user message: the run loop's dwell rule stops it after
-    three steps (``aborted/needs_user_input``); a tree without the rule spends its ten steps
-    (``aborted/budget_spent``), so a row built on it fails there."""
-    asked = {"description": "named", "requires_context_keys": ["name"]}
-    document = {
-        "schema": "fsm-llm/executable",
-        "schema_version": "2.0",
-        "id": "asks_the_name",
-        "contract": {"inputs": ["task"], "outputs": []},
-        "body": {
-            "fsm": {
-                "name": "Asks",
-                "description": "waits for a name",
-                "initial_state": "ask",
-                "states": {
-                    "ask": {
-                        "id": "ask",
-                        "description": "ask",
-                        "conversation": {
-                            "purpose": "Get the name",
-                            "required_context_keys": ["name"],
-                            "extraction_instructions": "Extract the name.",
-                            "response_instructions": "Ask the name.",
-                        },
-                        "transitions": [
-                            {
-                                "target_state": "done",
-                                "description": "named",
-                                "conditions": [asked],
-                            }
-                        ],
-                    },
-                    "done": {
-                        "id": "done",
-                        "description": "done",
-                        "conversation": {
-                            "purpose": "Thank",
-                            "response_instructions": "Thanks.",
-                        },
-                    },
-                },
-            }
-        },
-    }
-    executable = ExecutableRegistry().add_document(document)
-    model = ScriptedLLM(extraction_data={}, default_response="What is your name?")
-    return executable.run(
-        {"task": "t"}, context=RunContext(llm_interface=model, max_steps=10)
-    )
 
 
 class TestTheTwoPredicates:
@@ -322,23 +243,6 @@ class TestMemoryStoresNothingWhenARunStopsBeforeItConcludes:
         assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
         assert result.answer is None
         assert memory.items == []
-
-
-class TestAdaptTellsAForcedStopFromASpentBudget:
-    def _run(self, first: RunResult) -> tuple[list[str], RunEndingErrorHolder]:
-        ran: list[str] = []
-
-        def run_subtask(text: str, depth: int) -> RunResult:
-            ran.append(text)
-            if text == "a":
-                return first
-            return RunResult(status=Status.OK, answer="done " + text)
-
-        holder = RunEndingErrorHolder()
-        adapt_subtasks(
-            {"subtasks": ["a", "b", "c"], "operator": "AND"}, run_subtask, 3, holder
-        )
-        return ran, holder
 
 
 class _Three(ScriptedModel):

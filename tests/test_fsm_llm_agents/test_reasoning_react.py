@@ -24,14 +24,6 @@ def _dummy_tool(params):
     return "dummy result"
 
 
-class TestReasoningReactAgentImport:
-    """Tests for optional import handling."""
-
-
-class TestReasonReToolAutoRegistration:
-    """Tests for auto-registration of the reason pseudo-tool."""
-
-
 class TestReasoningReactAgentConfig:
     """Tests for reasoning_react agent configuration."""
 
@@ -131,15 +123,6 @@ class TestReasonToolInputAndShadowing:
             assert agent.tools.execute(call).success
         assert len(runs) == 1
         assert registry.cache_hits == 1
-
-
-class TestReasonToolSolveFailure:
-    """A solve that raises or does not end ``ok`` (e.g. a spent budget, D-014 of plan
-    944e2692) becomes a failed tool call, never a crash of the run."""
-
-
-class TestReasonToolRunsASolve:
-    """The ``reason`` tool runs a real solve on the agent's interface."""
 
 
 class TestTheSolveIsFoundByName:

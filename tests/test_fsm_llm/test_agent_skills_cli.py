@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 
 import fsm_llm_skills.cli as skills_cli
-from fsm_llm_skills import AgentSkill, SkillCatalog, SkillIssue
 from fsm_llm_skills import catalog as skills_catalog
 from fsm_llm_skills.cli import main
 from fsm_llm_skills.errors import SkillError
@@ -95,19 +94,6 @@ def clean(tmp_path: Path) -> Path:
     _skill(root, "alpha", files={"references/guide.md": "Guide text.\n", "x.txt": "x"})
     _skill(root, "beta", description="Second skill.")
     return root
-
-
-def _stub_catalog(
-    monkeypatch: pytest.MonkeyPatch, *, issues: tuple[SkillIssue, ...] = ()
-) -> None:
-    """Make the CLI load a catalog whose strings were built WITHOUT the models'
-    own control-stripping, so only the CLI's printing can keep them off the
-    terminal."""
-    skill = AgentSkill.model_construct(
-        name=_HOSTILE, description=_HOSTILE, resources=(f"r{_ESC}[31m.md",)
-    )
-    catalog = SkillCatalog([skill], issues=issues)
-    monkeypatch.setattr(skills_cli, "load_skills", lambda *a, **k: catalog)
 
 
 class TestValidate:

@@ -14,7 +14,6 @@ import socket
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from types import SimpleNamespace
 
 import pytest
 
@@ -24,15 +23,12 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.fsm_definitions import loop_field_context_keys
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
-    BulkExtractionRequest,
     FieldExtractionConfig,
     FieldExtractionRequest,
-    ResponseGenerationRequest,
 )
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
-from tests.agent_reads import watch
 from tests.host_tools_support import gate_name, gate_tools, with_evaluator
 
 
@@ -66,13 +62,6 @@ class TestPromptGroundedLLM:
         response = llm.extract_field(_field_request(field_name="country"))
 
         assert response.value is None
-
-
-class TestDebateGrounding:
-    """RC1 probe: debate's critique is asked of a prompt that lacks the proposition."""
-
-    PROPOSITION = "Remote work raises output for focused engineering tasks."
-    CRITIQUE = "It ignores the cost to team cohesion."
 
     # Step 19 moved debate to typed per-field extraction (was xfail-strict).
 
@@ -400,12 +389,6 @@ def _failing_evaluation(output: str, context: dict) -> object:
     from fsm_llm.agents.definitions import EvaluationResult
 
     return EvaluationResult(passed=False, score=0.1, feedback="more imagery")
-
-
-def _passing_evaluation(output: str, context: dict) -> object:
-    from fsm_llm.agents.definitions import EvaluationResult
-
-    return EvaluationResult(passed=True, score=0.9, feedback="good")
 
 
 def _lookup_registry(runs: list[str]) -> object:
@@ -801,56 +784,6 @@ def _debate_derived(consensus: bool = False) -> dict:
     }
 
 
-class TestDebateLoop:
-    """Step 19 (PAT-03): each round extracts fresh grounded values, the answer
-    is the conclude reply, and only conclude speaks."""
-
-    def _run(self, num_rounds=2, **derived_kw):
-        llm = _TurnAwareLLM(
-            _debate_derived(**derived_kw),
-            responses={"conclude": _CONCLUDE_TEXT},
-        )
-        result = Agent("debate", max_rounds=num_rounds, llm_interface=llm).run(
-            _DEBATE_TASK
-        )
-        return llm, result
-
-
-class _SequenceLLM(PromptGroundedLLM):
-    """Replies with ``replies`` in call order (one per sample)."""
-
-    def __init__(self, replies: list[str]) -> None:
-        super().__init__()
-        self.replies = list(replies)
-
-    def generate_response(self, request: ResponseGenerationRequest):
-        super().generate_response(request)
-        from fsm_llm.core.definitions import ResponseGenerationResponse
-
-        return ResponseGenerationResponse(message=self.replies.pop(0), reasoning="seq")
-
-
-class TestSelfConsistencyVote:
-    """Step 19 (PAT-05): the vote counts the final ``Answer:`` line, and
-    ``confidence`` is the winning share."""
-
-    REPLIES = (
-        "Adding them gives 41.\nAnswer: 41",
-        "Six times seven is 42.\nAnswer: 42",
-        "The product is forty-two.\n**Answer:** 42.",
-        "Computing 6*7 we get the value below.\nanswer:  42",
-    )
-
-    def _run(self, replies):
-        agent = Agent(
-            "self_consistency",
-            model="mock/model",
-            num_samples=len(replies),
-            llm_interface=_SequenceLLM(replies),
-        )
-        return agent.run("What is 6 times 7?")
-
-
 # ---------------------------------------------------------------------------
 # Step 20: PromptChain, MakerChecker, EvaluatorOptimizer (PAT-06/PAT-11)
 # ---------------------------------------------------------------------------
@@ -970,23 +903,6 @@ def _maker_checker_derived() -> dict[str, object]:
     }
 
 
-class TestMakerCheckerLoop:
-    """Step 20 (PAT-11): the maker and reviser write grounded typed drafts, the
-    reviser sees the checker's feedback, and only ``output`` speaks."""
-
-    def _run(self):
-        llm = _TurnAwareLLM(_maker_checker_derived())
-        agent = Agent(
-            "maker_checker",
-            max_iterations=10,
-            maker_instructions="Write a haiku.",
-            checker_instructions="Check the syllables.",
-            max_revisions=3,
-            llm_interface=llm,
-        )
-        return llm, agent.run(_MC_TASK)
-
-
 class TestEvaluatorOptimizerLoop:
     """Step 20 (PAT-11): generate/refine extract a typed ``generated_output``
     whose refine prompt shows the evaluator's feedback, and only ``output``
@@ -1027,49 +943,6 @@ class TestEvaluatorOptimizerLoop:
         assert not llm.calls("extract_bulk_data")
         for request in _field_requests(llm, ContextKeys.GENERATED_OUTPUT):
             assert ContextKeys.AGENT_TRACE not in request.context
-
-
-class TestCutOffArtifactEnvelopeNeverShips:
-    """Fix 20.1 (D-050): a real ``LiteLLMInterface`` whose ``generated_output``
-    reply is an extraction envelope cut off by ``max_tokens`` must not ship
-    the envelope as the EvalOpt answer (live eval_opt_structured did)."""
-
-    _CUT = (
-        '{"field_name": "generated_output", "value": "{\\"name\\": '
-        '\\"Carbonara\\", \\"steps\\": [\\"Boil the wat'
-    )
-
-    def _run(self):
-        from fsm_llm.agents.definitions import EvaluationResult
-        from fsm_llm.llm import LiteLLMInterface
-
-        seen: list[str] = []
-
-        def reply(messages, call_type, response_format=None, *, temperature=None):
-            if call_type == "field_extraction":
-                content = self._CUT
-            elif call_type == "data_extraction":
-                content = '{"extracted_data": {}, "confidence": 1.0}'
-            else:
-                content = '{"message": "Done."}'
-            return SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
-            )
-
-        llm = LiteLLMInterface(model="test", api_key="test")
-        llm._make_llm_call = reply  # type: ignore[method-assign]
-
-        def evaluate(out: str, _ctx: dict) -> EvaluationResult:
-            seen.append(out)
-            return EvaluationResult(passed=True, score=1.0, feedback="ok")
-
-        agent = Agent(
-            "evaluator_optimizer",
-            max_iterations=6,
-            **with_evaluator(evaluate),
-            llm_interface=llm,
-        )
-        return seen, agent.run("Write a carbonara recipe as JSON")
 
 
 _REWOO_TASK = "What is the capital of France?"
@@ -1142,113 +1015,6 @@ class TestREWOOOutcome:
         assert _spoken_states(llm) <= {"solve"}
 
 
-class TestOrchestratorWorkers:
-    """Step 21 (PAT-10): excess subtasks are recorded as skipped, and a
-    worker's budget or timeout error ends the run."""
-
-    def _agent(self, worker, max_workers: int = 5):
-        llm = PromptGroundedLLM(
-            facts={
-                "subtasks": (["part one", "part two"], "Plan the trip"),
-                "final_answer": ("A plan", "Plan the trip"),
-            }
-        )
-        return Agent(
-            "orchestrator",
-            max_iterations=8,
-            worker_factory=worker,
-            max_workers=max_workers,
-            llm_interface=llm,
-        )
-
-
-_SILENT_TASK = "Plan the trip"
-_SILENT_ROOT_ATTEMPT = "Direct answer to the root task."
-
-
-def _silent_orchestrator_run() -> tuple[object, PromptGroundedLLM]:
-    """One delegation round: one subtask, collected as soon as it is back."""
-
-    def worker(subtask: str) -> RunResult:
-        return RunResult(answer=f"done {subtask}", status=Status.OK)
-
-    llm = _TurnAwareLLM(
-        {
-            ContextKeys.SUBTASKS: lambda _t, _ctx: ["pick dates"],
-            ContextKeys.ALL_COLLECTED: lambda _t, ctx: bool(
-                ctx.get(ContextKeys.WORKER_RESULTS)
-            ),
-        },
-        responses={
-            "orchestrate": "Splitting the work.",
-            "delegate": "The workers are done.",
-            "collect": "Reviewing the results.",
-            "synthesize": "The trip: dates first.",
-        },
-    )
-    agent = Agent(
-        "orchestrator", max_iterations=12, worker_factory=worker, llm_interface=llm
-    )
-    return agent.run(_SILENT_TASK), llm
-
-
-def _silent_adapt_run(*, decompose: bool) -> tuple[object, PromptGroundedLLM]:
-    """The root attempt is judged a failure when ``decompose`` and split into
-    one subtask; every subtask attempt succeeds."""
-
-    def is_root(ctx: dict) -> bool:
-        return ctx.get(ContextKeys.TASK) == _SILENT_TASK
-
-    llm = _TurnAwareLLM(
-        {
-            ContextKeys.ATTEMPT_RESULT: lambda _t, ctx: (
-                _SILENT_ROOT_ATTEMPT if is_root(ctx) else "Answer for the subtask."
-            ),
-            ContextKeys.ATTEMPT_SUCCEEDED: lambda _t, ctx: (
-                not (decompose and is_root(ctx))
-            ),
-            ContextKeys.SUBTASKS: lambda _t, _ctx: ["pick dates"],
-            ContextKeys.OPERATOR: lambda _t, _ctx: "AND",
-        },
-        responses={
-            "attempt": "Attempt reply text.",
-            "assess": "Assess reply text.",
-            "decompose": "Decompose reply text.",
-            "combine": "Combined final reply.",
-        },
-    )
-    agent = Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm)
-    return agent.run(_SILENT_TASK), llm
-
-
-class TestIntermediateStatesAreSilent:
-    """F-AR-05 (D-013): Orchestrator ``orchestrate``/``delegate``/``collect``
-    and ADaPT ``attempt``/``assess``/``decompose`` make no reply call. Only
-    ``synthesize`` and ``combine`` speak, so a run makes 3 to 5 fewer model
-    calls. Mocked evidence only: whether a small model judges as well without
-    the narration is the carried row F-AR-05-LIVE."""
-
-
-class TestForcedStopBeforeTheSpeakingState:
-    """PIN (D-013, review #11): a run closed from outside before its speaking
-    state ships ``ErrorMessages.NO_ANSWER`` (``success=False``, stop reason
-    ``ended``). On the parent (8a62490) the intermediate narration shipped as
-    the answer ("Splitting the work.", "Attempt reply text."): the intermediate
-    states spoke, so the last non-empty reply was one of them."""
-
-    @staticmethod
-    def _closing(pattern, stop_at, **settings):
-        """The ``Agent`` of *pattern* whose run is closed from outside at step *stop_at*."""
-        agent = Agent(pattern, **settings)
-
-        def close(api, conversation_id, iteration):
-            if iteration == stop_at:
-                api.end_conversation(conversation_id)
-
-        watch(agent, on_step=close)
-        return agent
-
-
 def _no_trace_run_requests(pattern: str) -> tuple[PromptGroundedLLM, dict]:
     """Run ``pattern`` through the real API on the grounded fake with a
     caller hint; returns the fake and the caller context used."""
@@ -1304,11 +1070,6 @@ _NARROWED_FIELDS: dict[str, list[str]] = {
 }
 
 
-class TestCoveredStatesMakeNoBulkCall:
-    """plan 07ad3f8c step 10 (D-031): REWOO ``plan_all`` and the orchestrator's
-    ``orchestrate`` / ``collect`` extract through their typed fields only."""
-
-
 class TestNarrowedPlannerFields:
     """Fix 21.1 (review loops #7): the fields core used to auto-mint with the
     whole context (``agent_trace`` included) are explicit typed configs whose
@@ -1329,55 +1090,6 @@ class TestNarrowedPlannerFields:
                         assert ContextKeys.TASK in request.context, name
                         if pattern != "debate":
                             assert request.context.get("audience") == hint["audience"]
-
-
-def _field_instructions(fsm: dict, state: str) -> dict[str, str]:
-    return {
-        f["field_name"]: f["extraction_instructions"]
-        for f in fsm["states"][state]["conversation"].get("field_extractions", [])
-    }
-
-
-class TestGeneratedFieldsAreComposed:
-    """Step 21 sweep: live qwen3.5:4b returned null for the Reflexion
-    reflection/lessons and PlanExecute step_result ("not in the user
-    message"); every generated text field opens with the compose sentence,
-    the tool selection fields do not."""
-
-    _SENTENCE = "compose it yourself now and never return null"
-
-
-# Step 24 (API-01): the only evidence for the tool call is in the instructions.
-_POLICY = "Follow POLICY-7: look every fact up before answering."
-_POLICY_FACTS: dict[str, tuple[object, str]] = {
-    "tool_name": ("lookup", "POLICY-7"),
-    "tool_input": ({"query": "capital of France"}, "POLICY-7"),
-    "should_terminate": (True, "is Paris"),
-}
-
-
-def _spoken_replies(llm: PromptGroundedLLM) -> list:
-    """Pass-2 requests (core makes none for a silent state)."""
-    return llm.calls("generate_response")
-
-
-class TestAgentInstructions:
-    """Step 24 (API-01): ``system_prompt`` / ``AgentSettings.instructions``
-    reach the prompts the model decides on, and silent states stay silent."""
-
-    def _react(self, *args: object, **kwargs: object):
-        from fsm_llm.agents import create_agent
-
-        runs: list[str] = []
-        llm = PromptGroundedLLM(facts=_POLICY_FACTS, default_response="Paris")
-        agent = create_agent(
-            *args,  # type: ignore[arg-type]
-            tools=_lookup_registry(runs),
-            max_iterations=6,
-            llm_interface=llm,
-            **kwargs,
-        )
-        return runs, llm, agent.run("What is the capital of France?")
 
 
 # ---------------------------------------------------------------------------
@@ -1403,20 +1115,6 @@ def _haiku_evaluation(out: str, _ctx: dict) -> object:
 # should_terminate is grounded only once the lookup observation ("is Paris")
 # is in the think prompt, so turn 1 selects the tool and turn 2 concludes.
 _NO_TERMINATE = {k: v for k, v in _REACT_FACTS.items() if k != "should_terminate"}
-
-
-class _PlantingLLM(PromptGroundedLLM):
-    """Every bulk extraction also returns ``planted`` (a model writing
-    framework keys through a state's bulk call)."""
-
-    def __init__(self, planted: dict, **kwargs: object) -> None:
-        super().__init__(**kwargs)  # type: ignore[arg-type]
-        self.planted = dict(planted)
-
-    def extract_bulk_data(self, request: BulkExtractionRequest):
-        response = super().extract_bulk_data(request)
-        response.extracted_data.update(self.planted)
-        return response
 
 
 class TestSuccessReflectsWhoConcluded:

@@ -29,7 +29,7 @@ import asyncio
 import json
 import re
 from collections.abc import Callable
-from typing import Any, ClassVar
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -37,7 +37,6 @@ import pytest
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.agent import Agent
 from fsm_llm.agents.constants import Defaults, StopReason
-from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.outcome import TRACE_INPUT_OMITTED
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.definitions import AgentError
@@ -49,7 +48,6 @@ from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.agent_reads import spied, tool_calls, watch
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
-from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
 
@@ -609,29 +607,6 @@ class TestAGraphToolRunsOncePerCall:
         assert {"result1", "result2", "result3"} <= set(re.findall(r"result\d", text))
 
 
-class TestAFailedToolIsNotAnUnknownOutcome:
-    """Step 8 smoke (plan b6b24aef): a tool that raised ran and FAILED; only a timeout is an unknown outcome.
-
-    The first live run found the failed-call state writing ``[TOOL OUTCOME UNKNOWN] ... stopped waiting``
-    for every failed call, so the model was told a tool that raised might still be running.
-    """
-
-    @staticmethod
-    def _raising() -> ToolRegistry:
-        registry = ToolRegistry()
-
-        def boom(params: dict) -> str:
-            raise RuntimeError("no such file")
-
-        registry.register_function(
-            boom,
-            name="search",
-            description="Tool search {x}",
-            parameter_schema={"properties": {"x": {"type": "string"}}},
-        )
-        return registry
-
-
 class TestTheHitlRuleOfAGraphPattern:
     def _document(self, *, claim: bool, gated: bool) -> dict[str, Any]:
         document = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
@@ -673,39 +648,3 @@ def _unused(
     _: Callable[..., Any],
 ) -> None:  # keeps the typing import honest for the module
     return None
-
-
-def _limit_agent(name: str, model: Any) -> Any:
-    config = {"model": "mock-model"}
-    if name == "debate":
-        return Agent("debate", **config, llm_interface=model)
-    if name == "evaluator_optimizer":
-        return Agent(
-            "evaluator_optimizer",
-            **with_evaluator(lambda *a: True),
-            **config,
-            llm_interface=model,
-        )
-    if name == "prompt_chain":
-        step = ChainStep(
-            step_id="one",
-            name="one",
-            extraction_instructions="e",
-            response_instructions="r",
-        )
-        return Agent("prompt_chain", chain=[step], **config, llm_interface=model)
-    return Agent(name, tools=runs._tools(), **config, llm_interface=model)
-
-
-class TestTheCallerKeyLimit:
-    """A pattern's prompts list at most 256 keys: more is an ``AgentError`` about the caller's keys."""
-
-    #: caller keys each pattern can list: 256 less the keys the pattern lists itself
-    LIMITS: ClassVar[dict[str, int]] = {
-        "debate": 254,
-        "evaluator_optimizer": 254,
-        "prompt_chain": 254,
-        "react": 253,
-        "reflexion": 252,
-        "rewoo": 254,
-    }

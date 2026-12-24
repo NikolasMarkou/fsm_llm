@@ -19,28 +19,6 @@ from fsm_llm.eval import EvalError
 from tests.test_fsm_llm_eval.support import scorer
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-# The key sets of the first committed `examples` run (2026-04-01, commit 4025a78,
-# `evaluation/2026-04-01_23-35_4025a78_qwen3.5-4b/results.json`, since deleted;
-# recoverable with `git show 72388e6^:<that path>`). The format is pinned here so
-# the file itself is not needed.
-_HISTORICAL_TOP_KEYS = {
-    "date",
-    "git_commit",
-    "model",
-    "health_score",
-    "total_examples",
-    "distribution",
-    "results",
-}
-_HISTORICAL_RESULT_KEYS = {
-    "name",
-    "category",
-    "score",
-    "failures",
-    "duration",
-    "exit_code",
-    "timed_out",
-}
 
 _OK_SCRIPT = """\
 import os, sys

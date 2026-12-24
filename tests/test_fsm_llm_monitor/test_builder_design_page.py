@@ -10,17 +10,14 @@ import re
 from tests.test_fsm_llm_regression.support import package_dirs
 
 _MONITOR = package_dirs()["fsm_llm_monitor"]
-_HTML = (_MONITOR / "templates" / "index.html").read_text(encoding="utf-8")
 _CSS = (_MONITOR / "static" / "style.css").read_text(encoding="utf-8")
 _DESIGN = (_MONITOR / "static" / "pages" / "builder_design.js").read_text(
     encoding="utf-8"
 )
 _BUILDER = (_MONITOR / "static" / "pages" / "builder.js").read_text(encoding="utf-8")
-_APP = (_MONITOR / "static" / "app.js").read_text(encoding="utf-8")
 
 _MARK = "/* === BUILDER DESIGN WORKSPACE"
 _BLOCK = _CSS[_CSS.index(_MARK) :]
-_TABS = ["draft", "diagram", "diff", "checks", "try", "versions"]
 
 
 class TestTheStylesheetBlock:

@@ -27,13 +27,6 @@ def _make_agent(num_samples, max_workers):
     )
 
 
-def _answer_encodes_temperature(monkeypatch):
-    """Make the sample deterministic: the answer encodes the temperature."""
-    monkeypatch.setattr(
-        _TAKE, lambda context, **_kw: {"sample": f"t{context['temperature']:.4f}"}
-    )
-
-
 class TestParallelSelfConsistency:
     def test_parallel_drops_failed_samples(self, monkeypatch):
         def fake(context, **_kw):
@@ -79,8 +72,3 @@ class TestParallelContextAndBudget:
             )
         assert started == []
         assert isinstance(holder.error, AgentTimeoutError)
-
-
-class TestLargeSamples:
-    """Plan e2f26d0e completion fix 9.4a: samples whose joined size passed the cap of a merged
-    return (1,000,000 characters) ended the run as "All samples failed"."""

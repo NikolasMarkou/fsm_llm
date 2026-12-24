@@ -23,15 +23,6 @@ from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from tests.test_fsm_llm_synthesis.conftest import good_fsm
 
 FACTS = RoleFacts(connections=("fast", "strong"), tools={}, approvals={})
-NO_CONNECTIONS = RoleFacts(connections=(), tools={}, approvals={})
-
-MAXIMAL: dict[str, Any] = {
-    "name": "reviewer",
-    "persona": "A careful reviewer.",
-    "instructions": "Check the draft line by line.\nName every defect.",
-    "model": "strong",
-    "context_scope": {"read_keys": ["draft", "topic"]},
-}
 
 
 def _errors(spec: object, facts: RoleFacts | None = FACTS) -> list[str]:

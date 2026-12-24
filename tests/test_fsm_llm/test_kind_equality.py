@@ -25,7 +25,6 @@ import pytest
 from tests.test_fsm_llm import kind_corpus as kc
 
 _BASELINE = kc.read_baseline()
-_GROUPS = sorted({name.split("/", 1)[0] for name in _BASELINE["cases"]})
 _SCENARIOS = sorted(_BASELINE["scenarios"])
 _SHOWN = 300
 

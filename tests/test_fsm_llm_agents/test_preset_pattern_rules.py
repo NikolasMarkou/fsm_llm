@@ -53,20 +53,6 @@ def _keywords(base: str) -> dict[str, Any]:
     return {**runs._kw(runs.ScriptedModel()), **needs.get(base, {})}
 
 
-_BASES = [
-    "adapt",
-    "debate",
-    "maker_checker",
-    "native_fc",
-    "orchestrator",
-    "parallel_react",
-    "plan_execute",
-    "prompt_chain",
-    "reflexion",
-    "rewoo",
-    "self_consistency",
-]
-
 _FORGED = {
     "attempt_result": "FORGED",
     "attempt_succeeded": True,

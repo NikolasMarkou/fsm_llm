@@ -165,7 +165,3 @@ class TestAgentSettingsIntegerBound:
     def test_a_huge_float_for_an_int_field_is_refused_too(self):
         with pytest.raises(ValueError):
             _agent(max_tokens=1e30)
-
-
-class TestApprovalRequest:
-    """Tests for ApprovalRequest model."""

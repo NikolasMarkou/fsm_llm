@@ -173,32 +173,6 @@ def agent_reply(
 
 
 @pytest.fixture
-def populated_fsm_builder() -> _FsmDocument:
-    """FSM builder with some states and transitions already added."""
-    b = _FsmDocument()
-    b.set_overview("GreetingBot", "A simple greeting bot", persona="Friendly assistant")
-    b.add_state("greeting", "Greet the user", "Welcome the user and ask their name")
-    b.add_state(
-        "ask_name",
-        "Ask for name",
-        "Extract user name",
-        extraction_instructions="Extract the user's name",
-        response_instructions="Greet them by name",
-    )
-    b.add_state("farewell", "Say goodbye", "End the conversation")
-    b.add_transition("greeting", "ask_name", "User responds to greeting")
-    b.add_transition(
-        "ask_name",
-        "farewell",
-        "Name has been collected",
-        conditions=[
-            {"description": "Name is set", "logic": {"has_context": "user_name"}}
-        ],
-    )
-    return b
-
-
-@pytest.fixture
 def meta_config() -> MetaBuilderConfig:
     """Default test config."""
     return MetaBuilderConfig(

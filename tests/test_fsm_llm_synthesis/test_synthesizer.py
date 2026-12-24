@@ -31,7 +31,6 @@ from fsm_llm.synthesis import (
     SynthesisRefusedError,
     SynthesisRegistry,
     digest_of,
-    run_gates,
 )
 from fsm_llm.synthesis import reply as reply_module
 from fsm_llm.synthesis.constants import APPROVAL_UNTRUSTED_LABEL
@@ -42,7 +41,6 @@ from fsm_llm.synthesis.prompts import (
     system_prompt,
 )
 from fsm_llm.synthesis.reply import _judge, _repair_brackets, normalise_extraction
-from fsm_llm.synthesis.simulation import run_g6b
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.test_fsm_llm_synthesis.conftest import (
     ByTurn,
@@ -166,15 +164,6 @@ class TestFailedRounds:
         assert len(llm.requests) == 1  # the second round was never sent
 
 
-def _slipped_reply() -> str:
-    """The shape of the logged smoke reply (synth-fsm c1): an object whose
-    ``states`` object is closed with ``]``; the parser breaks at line 90 column 3.
-    It also holds a trailing comma, so ``_repair_brackets`` cannot read it."""
-    rows = ",\n".join(f'    "s{i}": {{"id": "s{i}"}}' for i in range(87))
-    # the trailing comma is a second error the bracket repair cannot fix (D-097)
-    return '{\n  "states": {\n' + rows + "\n  ]\n, }"
-
-
 def _finding_text(reply: Any) -> str:
     report = _judge(
         reply if isinstance(reply, CompletionResponse) else final_reply(reply),
@@ -214,10 +203,6 @@ _SWAPS = [  # (a reply with mismatched closers, the object it means)
     ('{"s": "say \\"hi]\\" ]", "t": {"u": 1]}', {"s": 'say "hi]" ]', "t": {"u": 1}}),
     ('Here:\n```json\n{"a": {"b": 1]}\n```\nDone', {"a": {"b": 1}}),
 ]
-
-
-class TestUnknownOperatorRepair:
-    """D-099 end to end: the turn after an unknown operator names every operator."""
 
 
 class TestBracketRepair:
@@ -593,7 +578,6 @@ class TestApprovalRequest:
 
 
 SCENARIOS = [{"kind": "off_topic", "turns": ["hello there"]}]
-GATES_6A = ["G1", "G2", "G3", "G4", "G5", "G6a"]
 REQUIRE = SynthesisPolicy(require_simulation=True)
 
 
@@ -782,18 +766,6 @@ def _text_of(data: dict[str, Any], state: str = "ask") -> Any:
     return data["states"][state]["conversation"].get("extraction_instructions")
 
 
-def _with_seats(text: str) -> dict[str, Any]:
-    """The retry shape with a second extracted key, ``seats``, read by the same gate."""
-    data = _retry(text)
-    ask = data["states"]["ask"]
-    ask["conversation"]["field_extractions"].append(
-        {"field_name": "seats", "field_type": "int", "extraction_instructions": "n"}
-    )
-    gate = ask["transitions"][0]["conditions"][0]
-    gate["logic"] = {"and": [{">": [{"var": "seats"}, 0]}, gate["logic"]]}
-    return data
-
-
 class Literal(ByTurn):
     """``ByTurn`` whose bulk pass reads its instructions literally: a key the user
     said comes back under its own name only when the instructions name it, else
@@ -875,21 +847,3 @@ class TestNormaliseExtraction:
         assert _normal(over) is over
         wide = _retry("x" * 4990)  # the state's own 5000 limit binds past the policy's
         assert normalise_extraction(wide, 10_000) is wide
-
-
-class _NoWriter(ScriptedLLM):
-    def __init__(self) -> None:
-        super().__init__([json.dumps({"scenarios": []})] * 4, model="writer")
-
-
-def _happy(data: dict[str, Any], keys: tuple[str, ...], policy: Any = None) -> Any:
-    policy = policy or SynthesisPolicy()
-    definition = run_gates(data, policy, return_keys=keys).definition
-    return run_g6b(
-        Simulator(ByTurn(), _NoWriter()),
-        definition,
-        goal="g",
-        inputs=(),
-        return_keys=keys,
-        policy=policy,
-    )

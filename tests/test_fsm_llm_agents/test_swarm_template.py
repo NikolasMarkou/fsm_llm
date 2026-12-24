@@ -200,7 +200,3 @@ class TestTheTwoRunFacts:
         memory = WorkingMemory()
         _swarm(_member("loop", "loop"), max_handoffs=2, memory=memory).run("bill")
         assert memory.get(BUFFER_METADATA, "handoff_count") == 2
-
-
-class TestMembersWearRoles:
-    """Phase 3B exit: each member wears a role on its own scripted connection."""

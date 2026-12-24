@@ -140,14 +140,6 @@ class TestOneSourceWithTheRoleCatalog:
         assert adopt_context_tools(None, "x") == "x"
 
 
-def object_resolver() -> Any:
-    class _Nothing:
-        def resolve_target(self, target_id, *, conversation_id=None):
-            return None
-
-    return _Nothing()
-
-
 class TestTheMountIsALazyOverlay:
     def test_an_unknown_id_is_still_not_found(self):
         registry = ExecutableRegistry()

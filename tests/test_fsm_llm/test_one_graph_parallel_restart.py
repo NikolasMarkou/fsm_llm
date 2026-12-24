@@ -77,7 +77,3 @@ class TestAResumeAfterACancelNeverRerunsABranch:
             assert _record(again, frame)["reason"] == "run_lost"
             again.close()
         assert CALLS == ["hold:a"]  # nothing ran again
-
-
-class TestACrashOffsetSweep:
-    """The record a crash can leave is one of three, and each ends the same way."""

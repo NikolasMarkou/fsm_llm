@@ -8,8 +8,6 @@ rather than private helpers.
 import concurrent.futures
 import os
 import re
-import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -88,39 +86,6 @@ from tests.test_fsm_llm.test_prompts_unit import (
 from tests.test_fsm_llm.test_prompts_unit import (
     _make_state as _make_prompt_state,
 )
-
-# Capturing loguru output MUST go through a subprocess. ``contextlib.redirect_stdout``
-# lies here: loguru binds the stream object at ``logger.add()`` time, so a redirect
-# installed afterwards is simply not the stream the handler writes to.
-_SENTINEL = "SENTINEL_LOG_LINE_12345"
-
-
-def _run_logging_snippet(body: str) -> subprocess.CompletedProcess:
-    script = (
-        "from fsm_llm.logging import setup_logging, logger\n"
-        # loguru installs a default stderr handler at import that this library
-        # never removes. Drop it first, or every stderr count is off by one for
-        # reasons unrelated to what these tests are pinning.
-        "logger.remove()\n"
-        f"{body}\n"
-        f"logger.info({_SENTINEL!r})\n"
-    )
-    return subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=True,
-    )
-
-
-class TestStreamSinkReentrancyGuard:
-    """B5 — repeated ``setup_logging(sink=...)`` must not duplicate stream handlers.
-
-    The ``sink="file"`` branch has always been guarded by
-    a flag of its own; the stderr/stdout branch was not, so every
-    call appended another handler and each log line was emitted once per call.
-    """
 
 
 class TestRunnerContextLoggingRedaction:

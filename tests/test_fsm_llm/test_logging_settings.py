@@ -10,12 +10,9 @@ resets the handlers around each test and clears the two environment variables.
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -29,8 +26,6 @@ from fsm_llm.constants import (
     LOG_SINK_STDOUT,
 )
 from fsm_llm.logging import (
-    _make_json_sink,
-    prepare_log_record,
     reset_handlers,
     setup_logging,
 )
@@ -58,19 +53,6 @@ class TestLevelIsNormalised:
     def test_unknown_explicit_level_still_raises(self):
         with pytest.raises(ValueError):
             setup_logging(sink=LOG_SINK_STDOUT, level="loud")
-
-
-def _json_lines(emit):
-    buf = io.StringIO()
-    logger.enable("fsm_llm")
-    hid = logger.add(
-        _make_json_sink(buf), level="DEBUG", filter=prepare_log_record, colorize=False
-    )
-    try:
-        emit()
-    finally:
-        logger.remove(hid)
-    return [json.loads(line) for line in buf.getvalue().splitlines()]
 
 
 class TestFileLoggingHandlerId:
@@ -102,28 +84,6 @@ class TestFileLoggingHandlerId:
 
 
 _FSM = _REPO / "examples" / "basic" / "form_filling" / "fsm.json"
-
-
-def _stderr_of(args, env_extra=None):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("FSM_LLM_LOG")}
-    env.pop("LOGURU_LEVEL", None)
-    env.update(env_extra or {})
-    proc = subprocess.run(
-        [sys.executable, *args],
-        capture_output=True,
-        text=True,
-        cwd=str(_REPO),
-        env=env,
-        timeout=120,
-    )
-    proc.stderr = _plain(proc.stderr)
-    return proc
-
-
-_LIB = logger.patch(lambda r: r.update(name="fsm_llm.sample"))
-
-
-_BAD_FORMAT = {ENV_LOG_FORMAT: "text"}
 
 
 class TestUnknownEnvFormatDoesNotCrashTheCommands:

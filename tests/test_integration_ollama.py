@@ -34,8 +34,6 @@ from tests.conftest import ollama_available
 # ---------------------------------------------------------------------------
 
 MODEL = "ollama_chat/qwen3.5:9b-q8_0"
-# Disable thinking mode for qwen3.5 to get cleaner JSON output
-MODEL_KWARGS = {"extra_body": {"options": {"num_predict": 200}}}
 EXAMPLE_DIR = Path(__file__).parent.parent / "examples"
 SIMPLE_GREETING_FSM = str(EXAMPLE_DIR / "basic" / "simple_greeting" / "fsm.json")
 

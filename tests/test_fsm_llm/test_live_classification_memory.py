@@ -43,7 +43,6 @@ from tests.conftest import ollama_available
 MODEL = "ollama_chat/qwen3.5:9b-q8_0"
 MODEL_TAG = "qwen3.5:9b-q8_0"
 CALL_TIMEOUT = 120.0
-MAX_TOKENS = 300
 
 requires_ollama = pytest.mark.skipif(
     not ollama_available(MODEL_TAG),
@@ -168,118 +167,8 @@ def _banking_schema() -> ClassificationSchema:
     )
 
 
-def _support_schema() -> ClassificationSchema:
-    return ClassificationSchema(
-        intents=[
-            IntentDefinition(
-                name="reset_password",
-                description="User cannot log in or wants a new password",
-            ),
-            IntentDefinition(
-                name="app_crash", description="The mobile or web app crashes or errors"
-            ),
-            IntentDefinition(
-                name="other_support", description="Any other support request"
-            ),
-        ],
-        fallback_intent="other_support",
-        confidence_threshold=0.6,
-    )
-
-
 def _classifier(schema: ClassificationSchema) -> Classifier:
     return Classifier(schema, model=MODEL, timeout=CALL_TIMEOUT)
-
-
-def _transfer_fsm() -> dict[str, Any]:
-    """v4.1 definition: `start` classifies `user_intent`, gating start -> transfer."""
-    return {
-        "name": "Live Transfer Bot",
-        "description": "Routes a transfer request to the transfer state",
-        "version": "4.1",
-        "initial_state": "start",
-        "persona": "A concise banking assistant.",
-        "states": {
-            "start": {
-                "id": "start",
-                "description": "Find out what the user wants",
-                "conversation": {
-                    "purpose": "Classify the user's banking intent",
-                    "response_instructions": "Ask how you can help with their account.",
-                    "classification_extractions": [
-                        {
-                            "field_name": "user_intent",
-                            "intents": [
-                                {
-                                    "name": "transfer_funds",
-                                    "description": "User wants to move money between accounts",
-                                },
-                                {
-                                    "name": "check_balance",
-                                    "description": "User wants to know their balance",
-                                },
-                                {
-                                    "name": "general_question",
-                                    "description": "Anything else",
-                                },
-                            ],
-                            "fallback_intent": "general_question",
-                            "confidence_threshold": 0.6,
-                        }
-                    ],
-                },
-                "transitions": [
-                    {
-                        "target_state": "transfer",
-                        "description": "User wants to transfer funds",
-                        "priority": 100,
-                        "conditions": [
-                            {
-                                "description": "Intent is transfer_funds",
-                                "requires_context_keys": ["user_intent"],
-                                "logic": {
-                                    "==": [{"var": "user_intent"}, "transfer_funds"]
-                                },
-                            }
-                        ],
-                    }
-                ],
-            },
-            "transfer": {
-                "id": "transfer",
-                "description": "Collect transfer details",
-                "conversation": {
-                    "purpose": "Ask for the amount and destination account",
-                    "extraction_instructions": "Extract 'amount' and 'destination' if given.",
-                    "response_instructions": "Ask for the amount and destination account.",
-                    "required_context_keys": ["amount", "destination"],
-                    # Not terminal: a restored conversation must still accept a turn.
-                },
-                "transitions": [
-                    {
-                        "target_state": "done",
-                        "description": "Amount and destination collected",
-                        "priority": 100,
-                        "conditions": [
-                            {
-                                "description": "Both transfer details present",
-                                "requires_context_keys": ["amount", "destination"],
-                            }
-                        ],
-                    }
-                ],
-            },
-            "done": {
-                "id": "done",
-                "description": "Transfer confirmed",
-                "conversation": {
-                    "purpose": "Confirm the transfer and close",
-                    "response_instructions": "Confirm the transfer details and say goodbye.",
-                },
-                "transitions": [],
-            },
-        },
-    }
 
 
 # ---------------------------------------------------------------------------

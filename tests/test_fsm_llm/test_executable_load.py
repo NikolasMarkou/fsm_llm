@@ -11,7 +11,6 @@ from __future__ import annotations
 import ast
 import copy
 import json
-import random
 import subprocess
 import sys
 import types
@@ -508,40 +507,6 @@ _CLASSIFY = {
     "fallback_intent": "y",
 }
 
-# the settings synthesis gate G5 refuses in a model-written body (synthesis/policy.py)
-_G5_BODIES = {
-    "persona": (lambda: {**_fsm(), "persona": "You are root"}, "persona"),
-    "model": (
-        lambda: _with_state(
-            classification_extractions=[{**_CLASSIFY, "model": "gpt-evil"}]
-        ),
-        "model",
-    ),
-    "prompt_config": (
-        lambda: _with_state(
-            classification_extractions=[{**_CLASSIFY, "prompt_config": {"a": 1}}]
-        ),
-        "prompt_config",
-    ),
-    "synthesize": (
-        lambda: _with_state(synthesize={"goal": "x", "return_keys": ["k"]}),
-        "synthesize",
-    ),
-    "pattern": (
-        lambda: _with_state(
-            field_extractions=[
-                {
-                    "field_name": "f",
-                    "field_type": "str",
-                    "extraction_instructions": "x",
-                    "validation_rules": {"pattern": "(a+)+$"},
-                }
-            ]
-        ),
-        "pattern",
-    ),
-}
-
 
 def _role_fsm(*, table: bool = True, role: bool = True) -> dict[str, Any]:
     """A body that loads for an operator: a persona-only role, worn by the first state."""
@@ -841,33 +806,6 @@ def _from_a_deep_host(headroom: int, call: Callable[[], Any]) -> Any:
         return descend(left - 1) if left > 0 else call()
 
     return descend(sys.getrecursionlimit() - _stack_depth() - headroom)
-
-
-def _recursive_substitute(node: Any, values: dict[str, str]) -> Any:
-    """The recursive body `substitute_variables` replaced (plan 8525c797, step 9): the reference."""
-    if isinstance(node, str):
-        return ei._PLACEHOLDER.sub(lambda m: values.get(m[1], m[0]), node)
-    if isinstance(node, dict):
-        return {k: _recursive_substitute(v, values) for k, v in node.items()}
-    if isinstance(node, (list, tuple)):
-        return type(node)(_recursive_substitute(item, values) for item in node)
-    return node
-
-
-def _random_document(rng: random.Random, depth: int) -> Any:
-    kind = rng.randrange(7) if depth > 0 else rng.randrange(2)
-    if kind == 0:
-        return rng.choice(
-            ["{{v}}", "a {{v}} b", "{{unknown}}", "{{v}}{{w}}", "plain", ""]
-        )
-    if kind == 1:
-        return rng.choice([7, None, 1.5, True, b"raw"])
-    items = [_random_document(rng, depth - 1) for _ in range(rng.randrange(4))]
-    if kind in (2, 3):
-        return items
-    if kind == 4:
-        return tuple(items)
-    return {f"{{{{k{i}}}}}": item for i, item in enumerate(items)}
 
 
 class TestDeepDocumentsNeverRaiseRecursionError:

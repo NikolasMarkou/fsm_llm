@@ -25,11 +25,9 @@ import yaml
 import fsm_llm_okf as okf_module
 import fsm_llm_okf.bundle as bundle_module
 import fsm_llm_okf.checker as checker_module
-import fsm_llm_okf.links as links_module
 import fsm_llm_okf.loader as loader_module
 import fsm_llm_okf.models as models_module
 import fsm_llm_okf.parser as parser_module
-import fsm_llm_okf.reading as reading_module
 import fsm_llm_okf.writer as writer_module
 from fsm_llm.constants import (
     OKF_SUMMARY_FIELD_CHARS,
@@ -309,14 +307,6 @@ class TestScalarCoercion:
         assert concept.status == "Frozen"
         assert codes == ["status-unknown"]
         assert not concept.is_deprecated and not concept.is_draft
-
-
-class TestTimestamp:
-    """``parse_okf_datetime`` is 3.10-safe and documents every warning."""
-
-
-class TestTrust:
-    """The tier follows ``verified[].by`` only and is a claim, not authority."""
 
 
 class TestStaleness:
@@ -972,39 +962,6 @@ class TestBridgeLayering:
 # Writer (step 4)
 # --------------------------------------------------------------
 
-_FULL_DOC = """---
-type: Dataset
-title: Customer Orders
-description: 'One row per order: includes the ''status'' column'
-resource: /data/orders.md
-tags:
-- sales
-- orders
-sources:
-- id: warehouse
-  resource: /data/warehouse.md
-  last_modified: '2026-01-02T03:04:05+00:00'
-usage_window: '2026-02-01T00:00:00+00:00'
-generated:
-  by: agent/test
-  at: '2026-03-01T10:00:00+00:00'
-verified:
-- by: human:alice
-  at: '2026-03-02T10:00:00+00:00'
-status: stable
-stale_after: '2027-01-01T00:00:00+00:00'
-zeta: last
-alpha:
-  nested:
-  - 1
-  - two
-  - true
----
-# Body
-
-See [warehouse](/data/warehouse.md).
-"""
-
 
 def _tree(root: Path) -> dict[str, bytes]:
     return {
@@ -1590,24 +1547,6 @@ class TestOkfContextReachesThePrompt:
 # Step 2.1: a malformed built-in YAML tag never escapes the parser
 # --------------------------------------------------------------
 
-_BAD_TAGS = [
-    "k: !!timestamp x",
-    "k: !!bool x",
-    "k: !!int",
-    "k: !!float",
-]
-_ERROR_NAME = r"^[A-Za-z]+(Error|Exception)\b"
-
-
-def _bad_tag_bundle(root: Path, frontmatter: str) -> Path:
-    return _write(
-        root,
-        {
-            "bad.md": f"---\ntype: T\n{frontmatter}\n---\nbody\n",
-            "good.md": _doc("Note", "fine\n"),
-        },
-    )
-
 
 class TestMalformedBuiltInTags:
     """PyYAML constructors raise AttributeError, KeyError, IndexError and more."""
@@ -1661,13 +1600,6 @@ class TestEveryYamlTagIsTotal:
 # Step 2.1: zero-width joiners that spell words are kept
 # --------------------------------------------------------------
 
-_PERSIAN = "می‌خواهم"
-_FAMILY = "\U0001f469‍\U0001f4bb‍\U0001f680"
-
-
-class TestJoinersBetweenCharactersSurvive:
-    """ZWNJ, ZWJ and soft hyphen are part of Persian, Indic and emoji text."""
-
 
 # --------------------------------------------------------------
 # Step 2.1: timestamp-nonstandard
@@ -1711,20 +1643,6 @@ class TestTimestampNonstandard:
             assert isinstance(concept.flags(), list)
 
 
-# Every module of the package (not `cli`, which has its own tests): a "this name must not exist"
-# check reads all of them, because the package facade alone would pass vacuously.
-_OKF_MODULES = (
-    okf_module,
-    models_module,
-    parser_module,
-    links_module,
-    bundle_module,
-    loader_module,
-    checker_module,
-    writer_module,
-    reading_module,
-)
-
 # A patch aims at the module that performs the lookup, never at the package facade:
 # `fsm_llm_okf` is a package of modules (step 83), so a name read by several modules is
 # patched in each of them. Each tuple holds the modules whose lookup a test observes, and
@@ -1732,7 +1650,6 @@ _OKF_MODULES = (
 # read by `parser` too, but no test sees that lookup, so it is patched in `checker` only.
 _CLOCK_READERS = (bundle_module, loader_module, checker_module)  # `time`
 _ISSUE_CAP_READERS = (models_module, checker_module)  # `OKF_MAX_ISSUES`
-_LINK_RESOLVERS = (bundle_module, checker_module)  # `_link_candidates`
 
 
 def _patch_in(
@@ -1881,14 +1798,6 @@ class TestPerFileCatchAll:
         assert [i.path for i in bundle.issues if i.code == "parse-failed"] == ["log.md"]
 
 
-class TestHardlinks:
-    """D-017: hardlinks are NOT detected, a linked file loads like any other."""
-
-
-class TestReservedAndSafeNames:
-    """One reserved-name rule (casefolded) and one id-safety rule for load and write."""
-
-
 class TestIdCollisions:
     """Ids with one lookalike key all load; the loader only warns (D-017)."""
 
@@ -1937,16 +1846,7 @@ class TestIdCollisions:
         assert not (tmp_path / "out").exists()
 
 
-class TestLoaderTrims:
-    """Behaviour-neutral clean-ups of review note 13."""
-
-
 _LONE = "bad \ud800 surrogate"
-
-
-class TestWriteEncodesBeforeWriting:
-    """A lone surrogate cannot become UTF-8; it is refused in the validation
-    pass, naming the concept, not after earlier files were written."""
 
 
 class TestWriteRefusesUnwritableTargets:
@@ -1972,19 +1872,6 @@ class TestWriteRefusesUnwritableTargets:
             write_bundle(bundle, out)
 
         assert not out.exists()
-
-
-class TestWriteRoundTripOfCoercibleStrings:
-    """Strings that plain YAML 1.1 would re-read as another type must come back
-    as the same strings (the dumper quotes them)."""
-
-    TRICKY: ClassVar[list[str]] = ["yes", "True", "0.10", "1:30", "null", "off", "1e3"]
-
-
-_SURROGATE_REPRO = (
-    '{"entries":[{"id":"a","text":"first ok"},'
-    '{"id":"b","text":"bad \\ud800 surrogate"}]}'
-)
 
 
 class TestMemoryExportSurvivesLoneSurrogates:
@@ -2027,10 +1914,6 @@ class TestMemoryExportSurvivesLoneSurrogates:
         assert "\ufffd" in again.get("memory/b").body
 
 
-class TestSharedCoreHelpers:
-    """Step 7.1: one capped-line helper, one paging helper, one close-id helper."""
-
-
 # --------------------------------------------------------------
 # Step 4.2: the lone-surrogate scan is iterative and capped (D-017 item 1)
 # --------------------------------------------------------------
@@ -2044,18 +1927,6 @@ def _nested(depth: int) -> list[Any]:
         node.append(child)
         node = child
     return root
-
-
-def _cyclic_map() -> dict[str, Any]:
-    cyc: dict[str, Any] = {"a": 1}
-    cyc["self"] = cyc
-    return cyc
-
-
-def _cyclic_list() -> list[Any]:
-    cyc: list[Any] = ["x"]
-    cyc.append(cyc)
-    return cyc
 
 
 class TestExportOfHostileMetadataNeverRaises:
@@ -2073,11 +1944,6 @@ class TestExportOfHostileMetadataNeverRaises:
 # Step 3.3: the check phase is bounded, link resolution is cheap, every
 # metadata cut warns, loaded implies writable (D-018)
 # --------------------------------------------------------------
-
-
-def _link_flood(count: int, links: int = 1_000) -> OKFBundle:
-    """*count* concepts, each repeating one broken link *links* times."""
-    return _mem(**{f"d{i % 5}__c{i}": "[](a.md)" * links for i in range(count)})
 
 
 class TestCheckPhaseDeadline:
@@ -2230,10 +2096,6 @@ def _load_errors(root: Path) -> list[str]:
     return [i.code for i in load_bundle(root).issues if i.severity == "error"]
 
 
-def _long_strings_meta() -> dict[str, Any]:
-    return {f"s{i}": "x" * 2_000 for i in range(100)}
-
-
 class TestWrittenImpliesLoadable:
     def test_a_hand_built_oversize_frontmatter_is_refused_and_nothing_is_written(
         self, tmp_path: Path
@@ -2365,34 +2227,8 @@ class TestIndexIsBounded:
         assert text.endswith("* ... and 5 more concepts\n")
 
 
-class _Prio(enum.IntEnum):
-    HIGH = 1
-
-
 class _Color(str, enum.Enum):
     RED = "red"
-
-
-class _MyFloat(float):
-    pass
-
-
-class _MyInt(int):
-    pass
-
-
-class _MyStr(str):
-    pass
-
-
-class TestExportedMetadataTypesNeverRaise:
-    @staticmethod
-    def _entries(odd: Any) -> list[dict[str, Any]]:
-        rows: list[dict[str, Any]] = [
-            {"id": f"e{i}", "text": f"entry {i}", "metadata": {"source": "chat"}}
-            for i in range(100)
-        ]
-        return [*rows, {"id": "odd", "text": "one odd entry", "metadata": odd}]
 
 
 class TestDepthIsCheckedBesideASurrogate:
@@ -2437,11 +2273,3 @@ class _Clock:
 
     def monotonic(self) -> float:
         return self.now
-
-
-class TestCheckBundleReportsTheDeadlineOnce:
-    """F-OK-06: ``backlinks`` already stored the frozen deadline issue."""
-
-
-class TestOkfModuleSurface:
-    """F-OK-12: a static ``__all__`` and no private alias only tests need."""

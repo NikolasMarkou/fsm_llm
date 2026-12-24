@@ -4,16 +4,12 @@ from __future__ import annotations
 
 import json
 import os
-import threading
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-from tests.conftest import cpu_timer
-from tests.test_fsm_llm.support import _JOIN_TIMEOUT_S
 
 
 @contextmanager
@@ -36,10 +32,6 @@ def _library_records(level: str):
     finally:
         logger.remove(sink_id)
         logger.disable("fsm_llm")
-
-
-class TestRunnerUsesAPI:
-    """Verify runner uses API class instead of FSMManager."""
 
 
 class TestRedactContextRecurses:
@@ -139,11 +131,6 @@ class TestRedactContextRecurses:
         assert "re.compile" not in source
         for literal in ("password", "api_key", "secret", "token"):
             assert f'r"{literal}' not in source
-
-
-class TestRedactContextNonStringKeys:
-    """D-017 / concern 7: a non-str key cannot be pattern-matched, so it
-    bypasses redaction entirely. Behaviour is unchanged -- but announced."""
 
 
 class TestRunnerJsonDumpsSurvivesNonJsonNativeContextValues:
@@ -387,35 +374,6 @@ class TestRunnerSurvivesUnencodableOutput:
         assert "bad \\u2603" in self._text(err)
 
 
-def _aliased_tower(levels: int, *, as_list: bool = False) -> dict:
-    """A dict whose every level holds the SAME child three times: 3**levels
-    paths over only ``levels + 1`` distinct containers."""
-    node: Any = {"leaf": "x", "password": "buried"}
-    for _ in range(levels):
-        node = [node, node, node] if as_list else {"a": node, "b": node, "c": node}
-    return {"root": node}
-
-
-def _redact_in_thread(payload: Any, timing_factor: float) -> tuple[bool, float, Any]:
-    """Run ``redact_context`` in a daemon thread so a super-linear walk FAILS
-    the test at the join timeout (scaled by *timing_factor*) instead of hanging
-    the suite."""
-
-    from fsm_llm.core.redaction import redact_context
-
-    box: dict[str, Any] = {}
-
-    def _work() -> None:
-        with cpu_timer(thread=True) as timer:
-            box["result"] = redact_context(payload)
-        box["elapsed"] = timer.elapsed
-
-    worker = threading.Thread(target=_work, daemon=True)
-    worker.start()
-    worker.join(_JOIN_TIMEOUT_S * timing_factor)
-    return worker.is_alive(), box.get("elapsed", float("inf")), box.get("result")
-
-
 class TestStep13RunnerRedaction:
     """Step 13 (D-016): ``redact_context`` had no cycle guard and no
     memo. 3-way aliasing at depth 16 is 3**16 paths (more than 20 s), and a
@@ -489,35 +447,6 @@ class TestStep13RunnerRedaction:
         assert not any("SECRET" in m for m in messages)
 
 
-class TestRunnerPrintsNothingForASilentReply:
-    """The runner CLI logs no empty ``System:`` line (consumers review)."""
-
-    def _system_lines(self, greeting: str, reply: str) -> list[str]:
-        mock_api = MagicMock()
-        mock_api.start_conversation.return_value = ("conv-1", greeting)
-        mock_api.has_conversation_ended.side_effect = [False, True]
-        mock_api.converse.return_value = reply
-        mock_api.get_data.return_value = {}
-        lines: list[str] = []
-        with (
-            patch.dict(os.environ, {"LLM_MODEL": "test-model"}, clear=True),
-            patch("fsm_llm.runner.load_env_file"),
-            patch("fsm_llm.runner.API.from_file", return_value=mock_api),
-            patch("fsm_llm.runner.setup_file_logging"),
-            patch("builtins.input", return_value="hello"),
-            patch("fsm_llm.runner.logger") as logger,
-        ):
-            from fsm_llm.runner import main
-
-            assert main("/tmp/t.json", 5, 1000) == 0
-            lines = [
-                call.args[0]
-                for call in logger.info.call_args_list
-                if call.args and str(call.args[0]).startswith("System:")
-            ]
-        return lines
-
-
 class TestRunnerRefusesAStateItCannotRunInOneLine:
     """Step 11 (D-034): `fsm-llm` registers no executor and no target resolver, so an FSM
     holding a `call` or a `synthesize` state used to end in a raw MissingExecutorError
@@ -550,35 +479,6 @@ class TestRunnerRefusesAStateItCannotRunInOneLine:
             assert self._run(monkeypatch, tmp_path, broken) == 1
         err = capsys.readouterr().err
         assert err.startswith("Error: ") and "cannot run" not in err
-
-
-class TestRunnerReportsAStartupFailureInOneLine:
-    """B17: a bad ``LLM_TEMPERATURE`` / ``LLM_MAX_TOKENS`` or an ``--fsm`` file that is no
-    FSM definition ended ``fsm-llm`` in a traceback. Each is one ``Error:`` line, exit 1."""
-
-    @pytest.fixture(autouse=True)
-    def _isolated(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("LLM_MODEL", "scripted")
-        monkeypatch.delenv("LLM_TEMPERATURE", raising=False)
-        monkeypatch.delenv("LLM_MAX_TOKENS", raising=False)
-
-    _GOOD = json.dumps(
-        {
-            "name": "ok",
-            "description": "d",
-            "initial_state": "a",
-            "states": {
-                "a": {
-                    "id": "a",
-                    "description": "a",
-                    "conversation": {
-                        "purpose": "p",
-                    },
-                }
-            },
-        }
-    )
 
 
 def _role_fsm(role: dict[str, Any]) -> dict[str, Any]:

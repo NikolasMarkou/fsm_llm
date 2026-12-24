@@ -93,26 +93,14 @@ class MockLLM(LLMInterface):
 # ================================================================
 
 
-class TestSchemaEnforcedOutput:
-    """Tests for response_format on ResponseGenerationRequest."""
-
-
 # ================================================================
 # Feature #11: Invocation State (Hidden Metadata Buffer)
 # ================================================================
 
 
-class TestInvocationState:
-    """Tests for hidden metadata buffer in WorkingMemory."""
-
-
 # ================================================================
 # Feature #2: Response Streaming
 # ================================================================
-
-
-class TestResponseStreaming:
-    """Tests for streaming response generation."""
 
 
 # ================================================================

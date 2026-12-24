@@ -31,7 +31,6 @@ from tests.test_fsm_llm.test_call_settle import (
 from tests.test_fsm_llm.test_call_state import _call, _parent
 from tests.test_fsm_llm.test_one_graph_call_revisit import _definition as _loop
 
-_HISTORY = "_inherited_history"
 _SUMMARY = "_sub_conversation_summary"
 
 
@@ -44,14 +43,6 @@ async def _pushed(**config: Any):
     await flow.api.aconverse("hello there", flow.cid)
     assert flow.depth() == 2
     return flow
-
-
-def _child_data(flow: Any) -> dict[str, Any]:
-    return flow.api.fsm_manager.copy_raw_context_data(flow.child_frame())
-
-
-def _child_history(flow: Any) -> list[dict[str, str]]:
-    return flow.api.fsm_manager.get_conversation_history(flow.child_frame())
 
 
 def _speaking(name: str) -> dict[str, Any]:

@@ -28,8 +28,6 @@ from tests.conftest import posix_only, skip_if_root, symlink_or_skip
 from tests.test_fsm_llm.test_check_executable import _ALLOW, _graph
 from tests.test_fsm_llm.test_executable_load import _fsm
 
-_RESERVED = ("react", "debate", "reasoning.analytical")
-
 
 def _good(**fields: Any) -> dict[str, Any]:
     doc = _graph()

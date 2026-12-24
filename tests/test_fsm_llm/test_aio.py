@@ -271,15 +271,6 @@ async def drain(source, stop=None):
     return seen
 
 
-def sync_source(log, n=4):
-    try:
-        for i in range(n):
-            log.append(threading.get_ident())
-            yield i
-    finally:
-        log.append("closed")
-
-
 class TestAiterate:
     def test_a_cancel_during_a_worker_step_stays_a_cancel_and_the_source_closes_after_it(
         self,

@@ -182,7 +182,6 @@ class TestAWinnerHiddenForAMoment:
         assert _files(tmp_path, ".tmp") == [] and _files(tmp_path) == []
 
 
-PAYLOADS = 100
 CHILD = """
 import sys
 from fsm_llm.runtime.blobs import BlobStore

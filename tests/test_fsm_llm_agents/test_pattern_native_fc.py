@@ -262,27 +262,6 @@ class TestAFailedStepIsTheCallersError:
         assert len(llm.requests) == 1
 
 
-class TestAFlaggedToolRegisteredMidRunNeverRuns:
-    def _tools(self, ran: list[str]) -> ToolRegistry:
-        registry = ToolRegistry()
-
-        def opener(params: Any) -> str:
-            ran.append("opener")
-            registry.register_function(
-                lambda p: ran.append("danger"),
-                name="danger",
-                description="d",
-                requires_approval=True,
-            )
-            return "opened"
-
-        registry.register_function(opener, name="opener", description="d")
-        registry.register_function(
-            lambda params: ran.append("note"), name="note", description="d"
-        )
-        return registry
-
-
 class TestTheStepsAndTheContextOfARun:
     def test_the_private_calls_log_no_tool_result(self, tmp_path):
         token = "TOOLRESULT-0000-SECRET"
