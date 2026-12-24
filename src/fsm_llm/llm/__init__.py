@@ -2,7 +2,7 @@
 
 ``LLMInterface`` has one request primitive, ``complete`` (tool calling, plain and structured
 completion), and the calls of the 2-pass pipeline: ``extract_field`` and ``extract_bulk_data``
-(Pass 1), ``generate_response`` and ``generate_response_stream`` (Pass 2). Each has an async
+(Pass 1), ``generate_response`` (Pass 2). Each has an async
 twin (``acomplete`` and so on). The layer imports only ``core`` and the kernel.
 
 ``completion``, ``embedding`` and ``get_supported_openai_params`` are NOT names of this

@@ -1,6 +1,6 @@
 """The one Pass-1 seam of ``MessagePipeline`` (``Pass1Mixin``): extraction through the state's
 executor, the context commit, transition evaluation and execution, then the new state's
-``aafter_transition``. Shared by the sync and the stream turn.
+``aafter_transition``.
 """
 
 from __future__ import annotations

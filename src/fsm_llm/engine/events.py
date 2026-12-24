@@ -371,17 +371,14 @@ async def abegin_turn(handle: TurnHandle | None) -> None:
 def _outcome(error: type[BaseException] | None, unchanged: bool) -> TurnOutcome:
     """The outcome of a turn, from its error type and whether the state blob is unchanged.
 
-    No error is ``committed``; an interrupt is ``interrupted``; ``GeneratorExit`` (a stream
-    closed early) is ``abandoned``; any other error is ``rolled_back`` when the end state
-    equals the start one and ``abandoned`` when it does not (a partial Pass 1 commit the
-    pipeline keeps). The compare covers the whole blob, history and summary included.
+    No error is ``committed``; an interrupt is ``interrupted``; any
+    other error is ``rolled_back`` when the end state equals the start one and ``abandoned``
+    when it does not (a partial Pass 1 commit the pipeline keeps). The compare covers the whole blob, history and summary included.
     """
     if error is None:
         return TurnOutcome.COMMITTED
     if issubclass(error, (KeyboardInterrupt, SystemExit)):
         return TurnOutcome.INTERRUPTED
-    if issubclass(error, GeneratorExit):
-        return TurnOutcome.ABANDONED
     return TurnOutcome.ROLLED_BACK if unchanged else TurnOutcome.ABANDONED
 
 
@@ -394,7 +391,7 @@ def _write_end(
     log = handle.scope.log
     end_ref = _ref(log, end_blob)
     outcome = _outcome(error, end_ref == handle.start_ref)
-    # The type name of the exception that ended the turn, never its text; a cancel, an interrupt and a closed stream are told by `outcome` alone.
+    # The type name of the exception that ended the turn, never its text; a cancel and an interrupt are told by `outcome` alone.
     failed: dict[str, Any] = {}
     if error is not None and issubclass(error, Exception):
         failed["error_type"] = error.__name__

@@ -6,10 +6,9 @@ and never adds them. Tokens, calls and errors are counted; cost is not. The fold
 a blob.
 
 An event is one call: an ``llm/response`` with all three inline token integers is an
-answered call with usage, any other response (an engine-logged reply, a stream,
+answered call with usage, any other response (an engine-logged reply,
 ``unrecorded: true``) counts as ``usage_missing``, and a ``provider/error`` is a call that
-raised. One difference from the meter: a stream that raises while it is read is one error
-here, where the meter, which counts at the send, saw an answered call.
+raised.
 """
 
 from __future__ import annotations
@@ -62,7 +61,7 @@ def _records(
         if by_role:
             key = roles.pop(event.get("request_seq"), USAGE_UNATTRIBUTED_ROLE)  # type: ignore[arg-type]
         else:
-            key = usage_kind(call_type, event.get("stream") is True)
+            key = usage_kind(call_type)
         yield UsageRecord(
             key,
             kind == _RESPONSE,
@@ -73,7 +72,7 @@ def _records(
 def usage_from_events(events: Iterable[Mapping[str, Any]]) -> LLMUsage:
     """The usage the ``llm/response`` and ``provider/error`` events of *events* describe.
 
-    Keyed by ``usage_kind(call_type, stream)``; every other event is skipped.
+    Keyed by ``usage_kind(call_type)``; every other event is skipped.
     """
     return fold(_records(events))
 

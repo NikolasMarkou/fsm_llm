@@ -38,15 +38,10 @@ class SendMixin:
         ``abegin_send`` fails closed, so a refusing observer stops the call before it
         is made.
         """
-        kind, meter = self._kind_and_meter(call_params, call_type)
+        # The usage meter is per instance and fed by the send family only: no process-global counter, no counting in public methods.
+        kind, meter = usage_kind(call_type), _meter_of(self)
         token = await abegin_send(call_params, call_type=call_type)
         return kind, meter, token
-
-    def _kind_and_meter(
-        self, call_params: dict[str, Any], call_type: str
-    ) -> tuple[str, _UsageMeter]:
-        # The usage meter is per instance and fed by the send family only: no process-global counter, no counting in public methods, no usage read off a stream.
-        return usage_kind(call_type, bool(call_params.get("stream"))), _meter_of(self)
 
     def _failed_send(
         self,
@@ -69,18 +64,15 @@ class SendMixin:
         response: Any,
     ) -> Any:
         """A request that returned: the meter, the observer, the cut-off warning; the reply."""
-        meter.record(kind, None if call_params.get("stream") else response)
+        meter.record(kind, response)
         await aend_send(token, response)
         return self._warn_if_cut(call_params, call_type, response)
 
     def _warn_if_cut(
         self, call_params: dict[str, Any], call_type: str, response: Any
     ) -> Any:
-        # finish_reason "length" is read here, once per non-streamed reply: warn, never raise, and never add a second check beside this one.
-        if (
-            not call_params.get("stream")
-            and _finish_reason(response) == FINISH_REASON_LENGTH
-        ):
+        # finish_reason "length" is read here, once per reply: warn, never raise, and never add a second check beside this one.
+        if _finish_reason(response) == FINISH_REASON_LENGTH:
             logger.warning(
                 f"Reply from '{call_params.get('model', self.model)}' "
                 f"({call_type}) was cut off at "

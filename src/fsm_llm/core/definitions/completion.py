@@ -155,7 +155,7 @@ class LLMCallCounts(BaseModel):
 
     ``calls`` counts every provider request, the failed ones included;
     ``errors`` the requests that raised; ``usage_missing`` the answered
-    requests whose reply carried no token usage (every streamed call). The
+    requests whose reply carried no token usage. The
     token fields sum the usage of the replies that carried one. Frozen.
     """
 
@@ -175,7 +175,7 @@ class LLMUsage(LLMCallCounts):
     """A snapshot of an LLM interface's (or an embedder's) usage counters.
 
     The inherited fields are the totals over every kind; ``by_kind`` holds
-    the same counters per call kind (``generate``, ``stream``, ``extract``,
+    the same counters per call kind (``generate``, ``extract``,
     ``classify``, ``complete``; ``embed`` for ``LiteLLMEmbedder``; only kinds
     with at least one call appear) and
     sums to the totals. A snapshot is a copy: later calls do not change it.

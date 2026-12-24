@@ -3,9 +3,7 @@ after the turn.
 
 The executor of such a state only DECIDES: it writes a ``running`` record, which rolls back
 with the turn. ``settle`` runs in the turn entries after the manager released the
-conversation: at the START and the END of ``aconverse`` and ``aadvance``, at the START and at
-the NORMAL end of a stream. Never in a stream ``finally``: an abandoned stream defers to the
-next entry's start. A ``BaseException`` leaves the record ``running`` and the next entry
+conversation: at the START and the END of ``aconverse`` and ``aadvance``. A ``BaseException`` leaves the record ``running`` and the next entry
 requests it again.
 """
 
@@ -53,16 +51,6 @@ if TYPE_CHECKING:
 _MAX_ROUNDS = 4 * DEFAULT_MAX_STACK_DEPTH
 
 
-class Settled(list[str]):
-    """The greetings ``settle`` collected (a ``list`` of text, empty when it pushed none).
-
-    ``changed`` is true when a round pushed a child, popped one or wrote a record: the entry that
-    called ``settle`` saves the session again only then.
-    """
-
-    changed: bool = False
-
-
 @dataclass
 class CallMarks:
     """What ``settle`` remembers in memory, guarded by ``API._stack_lock`` and never persisted.
@@ -97,7 +85,7 @@ class CallMarks:
 # Settle reads target, inputs and budgets from the parent's own definition, never the record; one merge per pop; never catch a cancel or hold a lock across an await.
 async def settle(
     api: _ApiSurface, root_id: str, *, wake: bool = False, waiting_only: bool = False
-) -> Settled:
+) -> list[str]:
     """Apply the record at the top of ``root_id``'s stack, one pop or push per round.
 
     Idempotent. Returns the greetings of the children it pushed. It never waits on the
@@ -112,7 +100,7 @@ async def settle(
     wait, or a pending approval, whose approver is asked again): no pop and no push, so no
     greeting can be lost. An error of the pop propagates and the next settle retries.
     """
-    settled = Settled()
+    settled: list[str] = []
     frames = frame_stacks(api).snapshot(root_id)
     if not any(_call_states(frame) for frame in frames):
         return settled
@@ -138,7 +126,6 @@ async def settle(
                 api, root_id, settled, waiting_only
             ):
                 rounds += 1
-                settled.changed = True
             done = True
         finally:
             # the release and the read of a wake are ONE hold, so a notice queued while
@@ -176,14 +163,12 @@ def _call_states(frame: FSMStackFrame) -> list[State]:
 
 
 async def upkeep_before_turn(
-    api: _ApiSurface, root_id: str, settled: Settled
-) -> Settled:
+    api: _ApiSurface, root_id: str, settled: list[str]
+) -> list[str]:
     """The upkeep of a program frame after the settle of a turn entry: an upkeep that raised
     pops its frame before the turn runs (``frames.before_turn``)."""
     if before_turn(api, root_id):
-        more = await settle(api, root_id)
-        settled.extend(more)
-        settled.changed = settled.changed or more.changed
+        settled.extend(await settle(api, root_id))
     return settled
 
 

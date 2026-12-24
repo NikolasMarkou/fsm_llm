@@ -1,14 +1,11 @@
-"""The turn drivers of ``MessagePipeline`` (``DriverMixin``): one turn or streamed turn, for a
+"""The turn drivers of ``MessagePipeline`` (``DriverMixin``): one turn, for a
 message (``aprocess``) or without one (``aadvance``). A sync turn steps the same bodies.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
-from contextlib import aclosing
 
-from fsm_llm.aio import asteps
 from fsm_llm.constants import METADATA_KEY_TRANSITION_CLASSIFICATION
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -22,22 +19,8 @@ from .records import _TurnRecord, _TurnSnapshot
 from .surface import _PipelineSurface
 
 
-def _logged_as(
-    conversation_id: str, steps: AsyncGenerator[str, None]
-) -> AsyncGenerator[str, None]:
-    """``steps`` with the turn's logger context (``conversation_id``, ``package``) bound only
-    WHILE a step runs: loguru resets its token in the Context that set it, and a stream may be
-    closed in another one (the asyncgen finalizer)."""
-    return asteps(
-        lambda: logger.contextualize(
-            conversation_id=conversation_id, package="fsm_llm"
-        ),
-        steps,
-    )
-
-
 def _clear_turn_records(instance: FSMInstance) -> None:
-    """Drop what belongs to the previous turn alone, in both turn bodies.
+    """Drop what belongs to the previous turn alone.
 
     The cut-off record and the introspection records: without the clear an earlier reply
     or tie decision would show as this turn's (a silent state runs no Pass 2, a BLOCKED or
@@ -51,7 +34,7 @@ def _clear_turn_records(instance: FSMInstance) -> None:
 
 
 class DriverMixin(_PipelineSurface):
-    """The turn and stream turn drivers."""
+    """The turn driver."""
 
     # ----------------------------------------------------------
     # Full 2-pass processing
@@ -101,7 +84,7 @@ class DriverMixin(_PipelineSurface):
     ) -> None:
         """Raise ``FSMError`` before any work when the current state is terminal.
 
-        The one guard of ``aadvance`` and ``aadvance_stream``: a terminal state runs no
+        The guard of ``aadvance``: a terminal state runs no
         extraction and no LLM call, and leaves the history alone.
         """
         if not self.get_state(instance, conversation_id).transitions:
@@ -170,82 +153,6 @@ class DriverMixin(_PipelineSurface):
             ):
                 # A cancelled turn is rolled back whole, Pass 1 included: this one arm wraps everything after the snapshot; restore, then re-raise, never swallow.
                 # An interrupt (KeyboardInterrupt, SystemExit) is rolled back the same way so a retry does not step twice; never widen this to BaseException or wrap it.
-                # GeneratorExit here is the close of a suspended coroutine with no partial reply to keep; never add it to `_stream_turn`, where it is abandonment.
+                # GeneratorExit here is the close of a suspended coroutine with no partial reply to keep.
                 snapshot.restore(instance)
                 raise
-
-    def aprocess_stream(
-        self, instance: FSMInstance, message: str, conversation_id: str
-    ) -> AsyncGenerator[str, None]:
-        """Run Pass 1 fully, then yield the Pass 2 reply as it arrives."""
-        return _logged_as(
-            conversation_id, self._stream_turn(instance, message, conversation_id)
-        )
-
-    async def aadvance_stream(
-        self, instance: FSMInstance, conversation_id: str
-    ) -> AsyncGenerator[str, None]:
-        """The stream turn with no user message; a silent state yields no chunk. ``FSMError``
-        at the first step when the current state is terminal."""
-        self._require_non_terminal(instance, conversation_id)
-        async with aclosing(
-            _logged_as(
-                conversation_id, self._stream_turn(instance, None, conversation_id)
-            )
-        ) as chunks:
-            async for chunk in chunks:
-                yield chunk
-
-    async def _stream_turn(
-        self, instance: FSMInstance, user_message: str | None, conversation_id: str
-    ) -> AsyncGenerator[str, None]:
-        """Run one turn of the current state, streaming Pass 2: the single stream turn body.
-
-        The rollback rules are those of ``_run_turn``, except ``GeneratorExit`` (a consumer
-        that stopped), which restores nothing and keeps the partial reply.
-        """
-        # One stream turn body for a message turn and a message-free step; never add a second generator or fold this body into `_run_turn`.
-        # Snapshot before Pass 1 here too (the guard of `_run_turn` never runs for a stream); the inner arms catch Exception only, so GeneratorExit keeps the partial reply.
-        snapshot = _TurnSnapshot.capture(instance)
-
-        try:
-            # The same clear as in `_run_turn`, after the snapshot; never drop it from the stream body.
-            _clear_turn_records(instance)
-
-            # As in `_run_turn`: Pass 1 stays unwrapped.
-            # Pass 1: Data extraction + transition (runs fully)
-            try:
-                (
-                    extraction_response,
-                    transition_occurred,
-                    previous_state,
-                ) = await self._aexecute_extraction_and_transition_pass(
-                    instance, user_message, conversation_id
-                )
-            except Exception:
-                # As in `_run_turn`: only the cleared records come back.
-                snapshot.restore_turn_records(instance)
-                raise
-
-            try:
-                # Pass 2: Stream response generation
-                async with aclosing(
-                    self._stream_response_generation_pass(
-                        instance,
-                        user_message,
-                        extraction_response,
-                        transition_occurred,
-                        previous_state,
-                        conversation_id,
-                    )
-                ) as chunks:
-                    async for chunk in chunks:
-                        yield chunk
-            except Exception:
-                # GeneratorExit deliberately does NOT reach here.
-                snapshot.restore(instance)
-                raise
-        except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
-            # As in `_run_turn`: a cancel or an interrupt rolls the whole turn back and keeps no partial reply; `aclose` is abandonment and never reaches this arm.
-            snapshot.restore(instance)
-            raise

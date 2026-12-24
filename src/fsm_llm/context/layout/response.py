@@ -21,7 +21,6 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         transition_occurred: bool = False,
         previous_state: str | None = None,
         user_message: str | None = "",
-        plain_text_response: bool = False,
         context: dict[str, Any] | None = None,
         rejected_corrections: dict[str, Any] | None = None,
         extraction_failed: bool = False,
@@ -37,8 +36,6 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
                 the prompt then asks for the state's output and for no acknowledgement
                 of a message or a state change. A string, ``""`` included (the
                 greeting), builds the conversational prompt.
-            plain_text_response: Ask for plain user-facing text instead of the
-                ``{"message", "reasoning"}`` JSON envelope (the streaming path).
             context: Optional context view for ``<current_context>``, already scoped
                 by ``context_scope.read_keys``. ``None`` uses ``instance.context.data``.
             rejected_corrections, extraction_failed: see
@@ -95,11 +92,7 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         sections.extend(self._build_enhanced_context_section(instance, context))
 
         # Response format
-        sections.extend(
-            self._build_response_format_section(
-                plain_text_response, user_message=user_message
-            )
-        )
+        sections.extend(self._build_response_format_section(user_message=user_message))
 
         # Guidelines
         sections.extend(
@@ -308,26 +301,13 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
         ]
 
     def _build_response_format_section(
-        self, plain_text: bool = False, *, user_message: str | None = ""
+        self, *, user_message: str | None = ""
     ) -> list[str]:
         """Build the response format section.
 
-        ``plain_text=True`` replaces the JSON envelope with a plain-text
-        instruction (the streaming path). ``user_message=None`` keeps both formats
-        and drops their conversational notes.
+        ``user_message=None`` drops the conversational notes.
         """
         if user_message is None:
-            if plain_text:
-                return [
-                    "<response_format>",
-                    "Respond with plain text only: the output itself.",
-                    "",
-                    "Important:",
-                    "\t- Do NOT use JSON, curly braces, or markdown code fences",
-                    "\t- Do NOT include your reasoning or any field names",
-                    "</response_format>",
-                    "",
-                ]
             return self._build_response_format(
                 json_schema="""
             {
@@ -344,20 +324,6 @@ class ResponseGenerationPromptBuilder(BasePromptBuilder):
                     "The output goes inside `message`; never reply with the bare text",
                 ],
             )
-        if plain_text:
-            # The streaming path yields raw deltas, so its prompt must not demand the JSON envelope (it leaked to the user and into history); do NOT strip the envelope from the token stream or unwrap only at persist time.
-            return [
-                "<response_format>",
-                "Respond with plain text only: the natural, user-facing reply.",
-                "",
-                "Important:",
-                "\t- Do NOT use JSON, curly braces, or markdown code fences",
-                "\t- Do NOT include your reasoning or any field names",
-                "\t- Acknowledge new information when appropriate",
-                "\t- Guide toward the current state's purpose when needed",
-                "</response_format>",
-                "",
-            ]
         return self._build_response_format(
             json_schema="""
             {

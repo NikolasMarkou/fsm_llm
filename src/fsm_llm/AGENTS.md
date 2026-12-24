@@ -15,7 +15,7 @@ Purpose: The import package of the distribution `llm-fsm`. The repository root `
 | --- | --- |
 | `__init__.py` | The public surface of `import fsm_llm`: one static `__all__`, `disable_warnings` |
 | `__version__.py`, `py.typed` | The version string; the typing marker |
-| `aio.py` | The sync and async seam: `run_sync`, `iterate_sync`, `acall`, `acall_stream`, `aiterate`, `aoffload`, `aoffload_all`, `asteps`, `async_name`, `SuspendedInSyncModeError` |
+| `aio.py` | The sync and async seam: `run_sync`, `acall`, `aoffload`, `aoffload_all`, `async_name`, `SuspendedInSyncModeError` |
 | `constants.py` | Defaults, hard caps, environment names, reserved context keys, the JsonLogic allow-list, CLI exit codes; re-exports the public filter names of `security` |
 | `env.py` | `load_env(path=None, *, override=False)`: the one `.env` reader |
 | `fileio.py` | `atomic_write`, `replace_with_retry`, `read_bytes`, `open_bytes`, and the private helpers the OKF and Skills editors share |
@@ -33,7 +33,7 @@ Purpose: The import package of the distribution `llm-fsm`. The repository root `
 - `__init__.py` imports no subpackage, neither `tools` nor `policy`, and no distribution of `packages/`: no eager import and no module `__getattr__` loader. `tests/test_fsm_llm_regression/test_import_laziness.py` pins the loaded set.
 - A kernel module imports no layer package, subpackage, `testing` or entry module (`.importlinter`, contract `kernel-imports-no-layer`). Nothing imports an entry module (`__main__`, `runner`, `run_cli`).
 - Never put this folder itself on `sys.path`: its `logging.py` would shadow the standard library module.
-- `aio.py`: the async body is the one body and the sync name is the `run_sync` or `iterate_sync` wrapper, never the reverse. A coroutine that really suspends in sync mode raises `SuspendedInSyncModeError`. `aoffload_all` is the one fan-out of the library.
+- `aio.py`: the async body is the one body and the sync name is the `run_sync` wrapper, never the reverse. A coroutine that really suspends in sync mode raises `SuspendedInSyncModeError`. `aoffload_all` is the one fan-out of the library.
 - `aio.py`: a cancelled `aoffload` returns at once and its worker thread keeps running; no thread is ever interrupted.
 - `env.py` is the one module that imports python-dotenv. Loading is opt-in only: no call at import, no implicit load, the search starts at the working directory. A blank process variable counts as unset.
 - `cli_support.load_env_file` is the one place a bad `--env-file` becomes a one-line failure. Never echo a byte of the file.

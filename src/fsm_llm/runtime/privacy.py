@@ -66,7 +66,7 @@ class RedactionKind(str, Enum):
 #: The hook of ``EventLog(redact=)``: ``(kind, value) -> value``.
 RedactionHook = Callable[[RedactionKind, Any], Any]
 
-_PROVIDER_CALL = ("source", "call_type", "stream", "purpose")
+_PROVIDER_CALL = ("source", "call_type", "purpose")
 
 #: The fields a ``shape`` event may carry: names, ids, counts, codes and flags. No reference,
 #: no text, no value. A type absent here carries no field at all.
@@ -80,7 +80,6 @@ SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
                 *_PROVIDER_CALL,
                 "request_seq",
                 "finish_reason",
-                "abandoned",
                 "model",
                 "prompt_tokens",
                 "completion_tokens",
