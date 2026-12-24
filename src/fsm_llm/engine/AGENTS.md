@@ -120,7 +120,7 @@ Wire strings (do not rename):
 Run from the git root with `.venv/bin/python -m pytest tests/test_fsm_llm/<file>`. No default test calls a network or a model.
 
 - Locks, gate, budgets: `test_fsm_lock_order.py`, `test_turn_gate.py`, `test_turn_budgets.py`.
-- Rollback and cancel: `test_async_cancel.py`, `test_turn_history_rollback.py`, `test_reply_history_seam.py`.
+- Rollback and cancel: `test_async_cancel.py`, `test_turn_history_rollback.py`.
 - Turn and kinds: `test_pipeline.py`, `test_advance.py`, `test_classification_transitions.py`, `test_executors.py`, `test_state_kinds.py`, `test_llm_state.py`, `test_call_executor.py`, `test_caller_inputs.py`, `test_wait_engine.py`.
 - Settle and approval: `test_call_settle.py`, `test_one_graph_call_primitive.py`, `test_one_graph_parallel.py`, `test_parallel_spawned.py`, `test_approval_suspension.py`, `test_one_graph_hitl.py`, `test_call_eval.py`, `test_role_frames.py`, `test_notices.py`.
 - Restore: `test_event_log_forks.py`, `test_event_log_resume.py`.

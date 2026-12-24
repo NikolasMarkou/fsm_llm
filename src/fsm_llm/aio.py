@@ -187,7 +187,7 @@ def _step(awaitable: Any) -> Any:
         suspended_on = awaitable.send(None)
     except StopIteration as done:
         return done.value
-    # End a suspended step with throw(GeneratorExit), never close() (3.11 and 3.12 leave the generator "already running"); raise after the cleanup.
+    # End it with throw(GeneratorExit), never close(): for a cleanup that awaits again close() raises a RuntimeError in place of the error below.
     try:
         awaitable.throw(GeneratorExit)
     except (GeneratorExit, StopIteration, StopAsyncIteration):
