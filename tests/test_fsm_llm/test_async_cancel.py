@@ -3,7 +3,7 @@
 The sweep runs a scripted turn once to count its model awaits N, then once per k in 1..N on a
 double that parks the k-th await (``_Parking``), cancels the task there and checks what the
 caller can see: state, data, metadata, working memory and history equal their pre-turn values,
-the gate is free, no ERROR handler ran, a retry of the same turn answers like an uncancelled
+the gate is free, a retry of the same turn answers like an uncancelled
 run, and with the event log on the turn ends ``rolled_back``, every request has its end and a
 fold of the log is the pre-turn conversation. A cancel is never swallowed: the task ends
 cancelled. Rows use events and bounded waits, never sleeps or the clock.
@@ -82,6 +82,18 @@ def _attach_memory(api, cid) -> None:
     api.fsm_manager.instances[cid].context.working_memory = WorkingMemory()
 
 
+def _dirty(api, cid):
+    """Writes into every restorable place, as the commits of a turn would."""
+    context = api.fsm_manager.instances[cid].context
+
+    def write() -> None:
+        context.data["junk"] = 1
+        context.metadata["junk"] = 1
+        context.working_memory.set("scratch", "junk", 1)
+
+    return write
+
+
 def _step(api, cid, message):
     return api.aadvance(cid) if message is None else api.aconverse(message, cid)
 
@@ -122,6 +134,53 @@ async def _prepare(name, turn, log_dir=None, **api_kwargs):
 #: classification, the extraction after a transition and Pass 2 (plain); an AMBIGUOUS
 #: classifier tie; a completion state; message-free steps.
 _SWEPT = [("plain", 0), ("plain", 1), ("tie", 0), ("completion", 0), ("steps", 1)]
+
+
+class TestTheSweep:
+    @pytest.mark.parametrize("logged", [False, True])
+    @pytest.mark.parametrize(("name", "turn"), _SWEPT)
+    async def test_a_cancel_at_every_model_await_restores_the_pre_turn_conversation(
+        self, name, turn, logged, tmp_path
+    ):
+        """Kills: no arm around Pass 1 (a committed transition and extraction survive), no pop
+        of the user message (an orphan exchange), a release outside the ``finally`` (the gate
+        stays held), an arm that catches ``Exception`` only, a swallowed cancel."""
+        message = _SCENARIOS[name].turns[turn]
+        api, llm, cid = await _prepare(name, turn)
+        llm.park(-1)  # counts only
+        expected = await _step(api, cid, message)
+        awaits, after = llm.calls, _seen(api, cid)
+        assert awaits > 0
+        for k in range(1, awaits + 1):
+            where = tmp_path / f"k{k}" if logged else None
+            api, llm, cid = await _prepare(name, turn, where)
+            before, script = _seen(api, cid), list(llm.replies)
+            llm.park(k, _dirty(api, cid))
+            await _cancel(llm, _step(api, cid, message))
+            assert _seen(api, cid) == before, f"k={k}"
+            assert _gate_is_free(api, cid), f"k={k}"
+            if logged:
+                self._the_log_shows_a_rolled_back_turn(api, before)
+            llm.park(-1)
+            llm.replies[:] = script
+            assert await _step(api, cid, message) == expected, f"k={k}"
+            assert _seen(api, cid) == after, f"k={k}"
+
+    @staticmethod
+    def _the_log_shows_a_rolled_back_turn(api, before) -> None:
+        events = list(api.event_log.read(_CID))
+        kinds = [e["type"] for e in events]
+        assert [e["outcome"] for e in events if e["type"] == "turn/end"][-1] == (
+            "rolled_back"
+        )
+        assert kinds.count("provider/error") >= 1
+        assert kinds.count("llm/request") == (
+            kinds.count("llm/response") + kinds.count("provider/error")
+        )
+        folded = fold_root(events, api.event_log.get_json)
+        assert folded is not None
+        assert folded.current_state == before["state"]
+        assert folded.conversation_history == before["history"]
 
 
 class TestWhatElseACancelLeaves:

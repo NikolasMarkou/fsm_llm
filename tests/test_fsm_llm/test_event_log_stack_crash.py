@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from unittest import mock
 import pytest
 
 from fsm_llm import API
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.stores import fold_stack, jsonl, read_events
 from fsm_llm.testing import final_reply
@@ -102,6 +104,57 @@ def _die_after(root: Path, survive: int) -> str:
     ) as reopened:  # the dead writer's lock is free once its fd is closed
         (cid,) = reopened.conversation_ids()
     return cid
+
+
+def _check_fork(
+    api: API, golden: _Golden, cid: str, ends: int, want: _View | None
+) -> None:
+    """The last finished turn of a cut log forks to the live view at the end of that turn."""
+    if want is None:
+        with pytest.raises(FSMError):
+            api.fork(cid, at_turn=0)
+        return
+    new_id, _ = api.fork(cid, at_turn=ends)
+    assert child.stack_view(api, new_id) == golden.at(golden.cut(ends))
+    api.end_conversation(new_id)
+    with pytest.raises(ValueError):  # past the last finished turn
+        api.fork(cid, at_turn=ends + 1)
+
+
+class TestEveryDeathOffset:
+    def test_each_offset_folds_forks_and_resumes_to_the_live_view_before_it(
+        self, golden: _Golden, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # the death is a dropped write, so a real disk flush proves nothing and costs seconds
+        monkeypatch.setattr(os, "fsync", lambda fd: None)
+        monkeypatch.setattr(jsonl, "_fsync", lambda fd: None)
+        unknown = 0
+        for survive in range(len(golden.events)):  # EVERY k, including 0
+            root = tmp_path / f"k{survive}"
+            cid = _die_after(root, survive)
+            with EventLog(root) as log:
+                events = list(log.read(cid))
+                # the log is exactly the acknowledged prefix of the golden run
+                assert [(e["type"], e["frame"]) for e in events] == [
+                    (e["type"], e["frame"]) for e in golden.events[:survive]
+                ]
+                want = golden.at(survive)
+                folded = fold_stack(iter(events), log.get_json)
+                assert (None if folded is None else _folded_view(folded)) == want
+                llm = child.stack_llm([])
+                api = _stacked_api(log, llm)
+                ends = sum(e["type"] == "turn/end" for e in events)
+                _check_fork(api, golden, cid, ends, want)
+                if want is None:
+                    with pytest.raises(FSMError):
+                        api.resume(cid)
+                    continue
+                _, state = api.resume(cid)
+                assert child.stack_view(api, cid) == want, survive
+                assert llm.call_history == []  # nothing is retried, no model is asked
+                assert list(log.read(cid))[:survive] == events
+                unknown += len(state.unknown_tool_calls)
+        assert unknown == 1  # the one offset between the tool/call and its tool/result
 
 
 def _normal(view: Any) -> Any:

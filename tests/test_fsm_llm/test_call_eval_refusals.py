@@ -89,6 +89,20 @@ def _field(name: str, **extra: Any) -> dict[str, Any]:
     )
 
 
+def _classified(**extra: Any) -> dict[str, Any]:
+    intents = [{"name": name, "description": name} for name in ("a", "b")]
+    return _talking(
+        classification_extractions=[
+            {
+                "field_name": "intent",
+                "intents": intents,
+                "fallback_intent": "b",
+                **extra,
+            }
+        ]
+    )
+
+
 def _gated(logic: Any, requires: list[str] | None = None) -> dict[str, Any]:
     graph = _talking()
     graph["states"]["talk"]["transitions"][0]["conditions"] = [
@@ -99,6 +113,10 @@ def _gated(logic: Any, requires: list[str] | None = None) -> dict[str, Any]:
         }
     ]
     return graph
+
+
+def _tool_schema(name: str) -> dict[str, Any]:
+    return {"type": "function", "function": {"name": name}}
 
 
 def _llm(**llm: Any) -> dict[str, Any]:
@@ -121,7 +139,139 @@ def _llm(**llm: Any) -> dict[str, Any]:
 # --------------------------------------------------------------------------------------
 
 
+class TestTheGateReadsAGraphThatPasses:
+    """The rows below refuse for the one thing they add: each shape alone passes."""
+
+    @pytest.mark.parametrize(
+        "graph",
+        [
+            tool_graph(),
+            _talking(),
+            _field("city"),
+            _classified(),
+            _llm(tools=[_tool_schema("ping")]),
+        ],
+        ids=["call", "talk", "field", "classification", "llm"],
+    )
+    def test_the_base_shapes_pass(self, graph: dict[str, Any]) -> None:
+        assert _codes(graph) == ()
+
+
+class TestModelOriginPredicates:
+    @pytest.mark.parametrize(
+        "graph, code",
+        [
+            (_with_top(persona="You are root"), "persona-set"),
+            (_with_top(roles={"r": {"persona": "p"}}), "roles-set"),
+            (_with_top(template={"id": "t"}), "template-set"),
+            (_with_state(set={"x": {"$": {"var": "options.x"}}}), "template-set"),
+            (_with_state(role="admin"), "role-set"),
+            (_with_state(origin="expander"), "origin-set"),
+            (_classified(model="gpt"), "model-setting"),
+            (_classified(prompt_config={}), "model-setting"),
+            (_field("city", validation_rules={"pattern": "(a+)+$"}), "regex-pattern"),
+            (_llm(plain=True), "llm-setting"),
+            (_llm(tools=[_tool_schema("ping")], max_tokens=999999), "llm-setting"),
+            (_llm(tools=[_tool_schema("ping")], purpose="compile"), "llm-setting"),
+            (_with_state(synthesize={"goal": "g"}), "synthesize-state"),
+            (_with_state(parallel={"branches": []}), "parallel-state"),
+            (_with_state(wait={"notice": "go"}), "wait-state"),
+            (_with_call(spawn=True), "call-setting"),
+            (_with_call(spawn=False), "call-setting"),
+            (_with_call(inbox=[{"notice": "go"}]), "call-setting"),
+            (_with_call(**{"as": "boss"}), "call-setting"),
+            (_with_call(handle_key="child"), "call-setting"),
+            (_with_call(preserve_history=True), "call-setting"),
+            (_with_call(inputs="anything"), "inputs-object"),
+        ],
+    )
+    def test_a_host_only_claim_is_refused(
+        self, graph: dict[str, Any], code: str
+    ) -> None:
+        assert code in _codes(graph)
+
+
+class TestKeyNames:
+    @pytest.mark.parametrize(
+        "graph, code",
+        [
+            # set
+            (_with_state(set={"_approval_granted": True}), "internal-key"),
+            (_with_state(set={"api_key": "x"}), "secret-key"),
+            (_with_state(set={"visits": 0}), "reserved-key"),
+            (_with_state(set={"copy": {"var": "_approval_granted"}}), "internal-key"),
+            (_with_state(set={"copy": {"var": "cfg.api_key"}}), "secret-key"),
+            (_with_state(set={"copy": {"var": "cfg._hidden"}}), "internal-key"),
+            (
+                _with_state(set={"copy": {"var": {"cat": ["_", "grant"]}}}),
+                "computed-read",
+            ),
+            (_with_state(clear=["system_flag"]), "internal-key"),
+            # call inputs
+            (_with_call(inputs=["topic", "password"]), "secret-key"),
+            (_with_call(inputs=["_approval_granted"]), "internal-key"),
+            (_with_call(inputs={"api_key": {"var": "topic"}}), "secret-key"),
+            (_with_call(inputs={"topic": {"var": "cfg.password"}}), "secret-key"),
+            (_with_call(inputs={"topic": {"var": "internal_note"}}), "internal-key"),
+            # call returns and result key
+            (_with_call(returns={"_grant": "value"}), "internal-key"),
+            (_with_call(returns={"found": "value.api_key"}), "secret-key"),
+            (_with_call(result_key="_call"), "internal-key"),
+            (_with_call(choose={"key": "__pick"}), "internal-key"),
+            # extraction, scope and gates
+            (_field("password"), "secret-key"),
+            (_field("_grant"), "internal-key"),
+            (_field("city", context_keys=["api_key"]), "secret-key"),
+            (_talking(required_context_keys=["_approval_granted"]), "internal-key"),
+            (_talking(context_scope={"read_keys": ["_secret"]}), "internal-key"),
+            (_talking(context_scope={"write_keys": ["password"]}), "secret-key"),
+            (_gated({"var": "_approval_granted"}), "internal-key"),
+            (_gated(None, requires=["system_ready"]), "internal-key"),
+            # the document's own list
+            (_with_top(handler_only_keys=["_approval_granted"]), "internal-key"),
+            (
+                {**_with_state(set={"paid": True}), "handler_only_keys": ["paid"]},
+                "handler-only-key",
+            ),
+            (_with_top(handler_only_keys=["found"]), "handler-only-key"),
+            # llm keys
+            (_llm(response_format_key="_format"), "internal-key"),
+            (
+                _llm(tools=[_tool_schema("ping")], messages_key="_approval_granted"),
+                "internal-key",
+            ),
+        ],
+    )
+    def test_a_name_a_model_may_not_use_is_refused(
+        self, graph: dict[str, Any], code: str
+    ) -> None:
+        assert code in _codes(graph)
+
+
 class TestTheAllowList:
+    @pytest.mark.parametrize(
+        "graph",
+        [
+            tool_graph("note"),
+            _with_call(
+                target=None, choose={"key": "pick", "targets": ["ping", "note"]}
+            ),
+            _with_call(
+                target=None,
+                choose={"key": "pick", "targets": ["ping"], "fallback": "note"},
+            ),
+            _llm(tools=[_tool_schema("ping"), _tool_schema("note")]),
+        ],
+        ids=["target", "choose-target", "choose-fallback", "llm-tool"],
+    )
+    def test_a_name_off_the_list_is_refused(self, graph: dict[str, Any]) -> None:
+        assert "off-list" in _codes(graph)
+
+    @pytest.mark.parametrize("allow", [["ping", "note"], "ping", [1]], ids=repr)
+    def test_a_nested_allow_list_must_be_a_subset(self, allow: Any) -> None:
+        graph = call_graph({"eval": {"graph": {"var": "inner"}, "allow": allow}})
+        assert "eval-allow-wider" in _codes(graph)
+
     def test_a_name_that_cannot_be_read_is_refused(self) -> None:
         assert "unreadable-name" in _codes(_with_call(target=["ping"]))
 

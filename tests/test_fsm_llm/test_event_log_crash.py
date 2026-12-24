@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -310,6 +311,21 @@ _PRODUCT_TYPES = {
     "tool/call", "tool/result", "approval/request", "approval/outcome", "context/record",
     "extraction", "extraction/miss", "intent/out_of_scope", "llm/request", "llm/response",
 }  # fmt: skip
+
+
+class TestEveryDeathOffset:
+    def test_a_death_at_any_event_restores_the_last_whole_state(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # the death is a dropped write, so a real disk flush proves nothing and costs seconds
+        monkeypatch.setattr(os, "fsync", lambda fd: None)
+        monkeypatch.setattr(jsonl, "_fsync", lambda fd: None)
+        for index, scenario in enumerate((TOOLS, CHAT, BUDGET)):
+            for torn in (False, True):
+                root = tmp_path / f"{index}-{torn}"
+                _, unknown = _sweep(scenario, root, torn=torn)
+                # the one offset between a tool/call and its tool/result
+                assert unknown == (scenario is TOOLS), scenario.name
 
 
 class TestTheProductPaths:

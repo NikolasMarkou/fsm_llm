@@ -43,6 +43,26 @@ async def _pushed(**config: Any):
     return flow
 
 
+class TestTheChildGetsTheCallersHistory:
+    async def test_only_a_preserving_call_puts_the_history_in_the_childs_request(self):
+        """The child starts with the parent's exchanges and its model is shown them. Without the
+        flag it is handed none and the pop writes no summary into the parent."""
+        for config, kept in (({}, False), ({"preserve_history": True}, True)):
+            flow = await _pushed(**config)
+            manager = flow.api.fsm_manager
+            parent = manager.get_conversation_history(flow.frame)
+            assert {"user": "hello there"} in parent
+            child = manager.get_conversation_history(flow.child_frame())
+            assert (child[: len(parent)] == parent) is kept
+            flow.llm.call_history.clear()
+            await flow.api.aadvance(flow.cid)
+            sent = repr(flow.llm.call_history)
+            assert "child says" in sent and ("hello there" in sent) is kept
+            await flow.api.arun_until_terminal(flow.cid, max_steps=10)
+            assert flow.depth() == 1
+            assert (_SUMMARY in manager.copy_raw_context_data(flow.frame)) is kept
+
+
 def _speaking(name: str) -> dict[str, Any]:
     """A conversation that answers every message and never ends (its one edge is gated on a
     key nothing writes)."""

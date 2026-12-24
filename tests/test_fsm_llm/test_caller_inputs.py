@@ -17,7 +17,9 @@ from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 from tests.state_shapes import raw_state
 
+_SIDES = (InputSide.FRAME, InputSide.IN_PROCESS, InputSide.REMOTE)
 _INTERNAL = ("_x", "system_x", "internal_x", "__x", "SYSTEM_x", "Internal_x")
+_SECRET_NAMES = ("password", "api_key", "newPassword", "client_secret", "auth_token")
 
 
 def _definition(**top: Any) -> FSMDefinition:
@@ -83,6 +85,19 @@ def _warnings(call: Any, level: str = "WARNING") -> list[str]:
     return lines
 
 
+class TestEverySide:
+    @pytest.mark.parametrize("side", _SIDES)
+    def test_one_warning_names_the_source_and_the_keys_and_no_value(self, side):
+        lines = _warnings(
+            lambda: _filter({"mine": "VALUE-123", "topic": "a"}, side, owned={"mine"})
+        )
+
+        assert len(lines) == 1
+        assert lines[0].startswith("WARNING|test: ")
+        assert "mine" in lines[0]
+        assert "VALUE-123" not in lines[0]
+
+
 class TestInProcessCaller:
     """A host's seed of its own run: only what the run owns is refused."""
 
@@ -91,8 +106,39 @@ class TestInProcessCaller:
 
 
 class TestRemoteCaller:
+    @pytest.mark.parametrize("name", [*_INTERNAL, "_approval_granted"])
+    def test_an_internal_name_is_dropped(self, name):
+        assert _filter({name: True, "topic": "a"}, InputSide.REMOTE) == {"topic": "a"}
+
     def test_a_non_str_key_passes(self):
         assert _filter({7: "x"}, InputSide.REMOTE) == {7: "x"}
+
+
+class TestChildFrame:
+    @pytest.mark.parametrize("name", [*_INTERNAL, *_SECRET_NAMES])
+    def test_internal_and_secret_names_are_dropped_even_when_declared(self, name):
+        kept = _filter(
+            {name: "v", "topic": "a"}, InputSide.FRAME, declared_inputs=(name,)
+        )
+
+        assert kept == {"topic": "a"}
+
+    @pytest.mark.parametrize("name", ["verdict", "judge", "judge.out"])
+    def test_a_result_key_of_the_callee_is_dropped_even_when_declared(self, name):
+        kept = _filter(
+            {name: 1, "topic": "a"}, InputSide.FRAME, declared_inputs=(name,)
+        )
+
+        assert kept == {"topic": "a"}
+
+    @pytest.mark.parametrize("name", ["draft", "clearance"])
+    def test_an_output_and_a_handler_only_key_pass_only_when_declared(self, name):
+        extra = {"outputs": ("draft",)}
+
+        assert _filter({name: 1}, InputSide.FRAME, **extra) == {}
+        assert _filter(
+            {name: 1}, InputSide.FRAME, declared_inputs=(name,), **extra
+        ) == {name: 1}
 
 
 class TestTheArgumentsFailClosed:

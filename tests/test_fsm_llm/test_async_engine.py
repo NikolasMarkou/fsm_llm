@@ -298,6 +298,17 @@ class TestRunLoops:
         assert (spent.value.budget, spent.value.steps_done) == ("seconds", 1)
         assert api.get_current_state(_CID) == "b"
 
+    async def test_an_async_before_step_is_awaited_before_its_step(self):
+        api, _, _ = _run_api()
+        seen: list[tuple[int, str]] = []
+
+        async def hook(n: int) -> None:
+            await asyncio.sleep(0)  # a real suspension: the run must await it
+            seen.append((n, api.get_current_state(_CID)))
+
+        await api.arun_until_terminal(_CID, max_steps=9, before_step=hook)
+        assert seen == [(1, "a"), (2, "b")]
+
     def test_a_sync_run_with_a_suspending_async_hook_raises_the_kernel_error(self):
         """The sync run loop steps the hook's coroutine with ``run_sync``: one that really
         suspends raises ``SuspendedInSyncModeError``, as an ordinary error inside the round

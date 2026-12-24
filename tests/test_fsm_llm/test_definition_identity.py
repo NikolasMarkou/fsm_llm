@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from fsm_llm import API
 from fsm_llm.core.definitions import (
     FSMDefinition,
     definition_digest,
@@ -32,6 +36,19 @@ _DEFINITIONS = {
     "synthesize": kc._synth_fsm(),
     "handler_only_keys": _two_states("HandlerOnly", handler_only_keys=["note"]),
 }
+
+
+class TestOneIdPerDefinition:
+    @pytest.mark.parametrize("name", sorted(_DEFINITIONS))
+    def test_a_dict_an_object_and_a_file_give_one_id(self, name: str, tmp_path: Path):
+        data = _DEFINITIONS[name]
+        path = tmp_path / "fsm.json"
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        ids = {
+            API.process_fsm_definition(shape)[1]
+            for shape in (data, FSMDefinition(**data), str(path))
+        }
+        assert len(ids) == 1
 
 
 class TestDefaultsAreNotHashed:

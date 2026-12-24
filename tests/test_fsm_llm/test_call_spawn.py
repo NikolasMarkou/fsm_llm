@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from fsm_llm import API
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
+    CallStateConfig,
     FSMDefinition,
 )
 from fsm_llm.engine.context import RunContext
@@ -63,6 +64,43 @@ def _api(
 def _record(api: API, cid: str) -> dict[str, Any]:
     frame = api.conversation_stacks[cid][-1].conversation_id
     return api.fsm_manager.copy_raw_context_data(frame)["call_result"]
+
+
+class TestTheForm:
+    @pytest.mark.parametrize(
+        "extra, text",
+        [
+            # belongs to a pushed frame, and nothing is left to merge it into
+            ({"returns": {"a": "b"}}, "a spawning call takes no"),
+            ({"max_steps": 3}, "a spawning call takes no"),
+            ({"max_seconds": 2.0}, "a spawning call takes no"),
+            ({"preserve_history": True}, "a spawning call takes no"),
+            ({"as": "parent"}, "cannot be 'parent'"),
+            ({"as": "has space"}, "String should match"),
+            ({"as": ""}, "at least 1"),
+            ({"member": "w1"}, "Extra inputs"),  # the JSON key is `as`, never `member`
+            ({"inbox": [{"notice": "go"}] * 9}, "at most 8"),
+            ({"inbox": [{"notice": "go", "payload": {"x": object()}}]}, "JSON data"),
+            ({"inbox": [{"notice": "go", "payload": "x" * 10_001}]}, "at most 10000"),
+            ({"inbox": [{"notice": "not a name"}]}, "String should match"),
+            ({"inbox": [{"notice": "go", "extra": 1}]}, "Extra inputs"),
+            ({"handle_key": "_internal"}, "call handle_key"),
+            ({"handle_key": "api_key"}, "call handle_key"),
+            ({"handle_key": "call_result"}, "handle_key cannot be"),
+            ({"inputs": ["k"], "handle_key": "k"}, "handle_key cannot be"),
+        ],
+    )
+    def test_a_spawn_field_out_of_bounds_is_refused(self, extra, text):
+        with pytest.raises(ValidationError, match=text):
+            CallStateConfig(**_spawn(**extra))
+
+    def test_an_inbox_entry_is_data_and_a_member_is_kept(self):
+        inbox = [{"notice": "go", "payload": {"v": [1, 2.5, None, "t"]}}]
+        config = CallStateConfig(
+            **_spawn(inbox=inbox, handle_key="child", **{"as": "w1"})
+        )
+        assert (config.member, config.handle_key) == ("w1", "child")
+        assert [e.model_dump() for e in config.inbox] == inbox
 
 
 class _Dead(Exception):

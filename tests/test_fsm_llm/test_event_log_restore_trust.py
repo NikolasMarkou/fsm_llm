@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from fsm_llm import API
+from fsm_llm.engine.api import forks
 from fsm_llm.llm import LLMInterface
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError, retention
 from fsm_llm.runtime.privacy import SHAPE_FIELDS
@@ -26,6 +27,7 @@ from tests.test_fsm_llm.test_event_log_forks import (
     _api,
     _forge,
     _kid_id,
+    _nothing_left,
     _raw,
     _stacked,
 )
@@ -159,10 +161,32 @@ class TestAFrameKeepsItsOwnLifetimeLimits:
 
 
 class _GenerateOnly(LLMInterface):
-    """An interface written before ``complete`` existed: it cannot classify."""
+    """An interface without ``complete``: it cannot classify."""
 
     def generate_response(self, request: Any) -> Any:
         raise NotImplementedError
+
+
+class TestAClassifierTheApiCannotRunIsALogFact:
+    """A definition out of the log that needs an interface this API lacks is corrupt."""
+
+    @pytest.mark.parametrize("route", _ROUTES)
+    def test_it_is_a_corrupt_log_and_leaves_nothing(
+        self, log: EventLog, route: str
+    ) -> None:
+        child = copy.deepcopy(_KIDS)
+        child["states"]["talk"]["conversation"]["classification_extractions"] = [
+            {
+                "field_name": "i",
+                "intents": [{"name": n, "description": n} for n in ("a", "b")],
+                "fallback_intent": "a",
+            }
+        ]
+        tid = _forge(log, _api(log), child=child)
+        api = API(copy.deepcopy(_ROOT), llm_interface=_GenerateOnly(), event_log=log)
+        with pytest.raises(LogCorruptError):
+            _restore(log, api, tid, route)
+        _nothing_left(api, log)
 
 
 class TestASymlinkedLogIsRefusedBeforeTheLock:
@@ -187,6 +211,30 @@ class TestASymlinkedLogIsRefusedBeforeTheLock:
 
 
 _FORGED: dict[str, Any] = {"_approval_granted": _GRANT, "_run_output_keys": ["x"]}
+
+
+class TestARestoreSeedsOnlyPublicKeys:
+    @pytest.mark.parametrize("route", _ROUTES)
+    def test_a_grant_that_got_past_the_fold_seeds_neither_the_root_nor_a_frame(
+        self, log: EventLog, monkeypatch: pytest.MonkeyPatch, route: str
+    ) -> None:
+        """The restore seams themselves, behind a fold that stopped filtering."""
+        api = _api(log)
+        tid = _forge(log, api, child=_KIDS, child_context={"topic": "x"})
+        real = forks.fold_stack
+
+        def lying(events: Any, get_json: Any) -> Any:
+            projection = real(events, get_json)
+            for state in (projection.root, *(f.state for f in projection.frames)):
+                state.context_data.update(_FORGED)
+            return projection
+
+        monkeypatch.setattr(forks, "fold_stack", lying)
+        root = _restore(log, api, tid, route)
+        for conversation, public in ((root, "name"), (_kid_id(api, root), "topic")):
+            raw = _raw(api, conversation)
+            assert raw[public]
+            assert not raw.keys() & _FORGED.keys()
 
 
 class TestAStartIsNeverFiltered:

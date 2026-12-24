@@ -764,3 +764,64 @@ _NEVER = {
     "description": "never",
     "logic": {"==": [{"var": "never_set_flag"}, True]},
 }
+
+
+class TestResultKeyClosedToClassification:
+    """The record of a model call is written by its ``llm`` state alone: a classifier that
+    could write it would forge a finished call."""
+
+    @pytest.mark.parametrize("required", [False, True])  # True: the retry channel
+    @pytest.mark.parametrize("after_transition", [False, True])
+    def test_a_field_named_like_a_result_key_is_never_classified(
+        self, after_transition, required
+    ):
+        fields = [
+            {
+                "field_name": name,
+                "intents": [{"name": i, "description": i} for i in ("buy", "browse")],
+                "fallback_intent": "browse",
+                "required": required,
+            }
+            for name in ("intent", "completion_result")
+        ]
+        tool = {"type": "function", "function": {"name": "f"}}
+
+        def edge(target: str, *conditions: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "target_state": target,
+                "description": target,
+                "conditions": list(conditions),
+            }
+
+        states = {
+            "start": {
+                "conversation": {"purpose": "p"},
+                "transitions": [edge("a")],
+            },
+            "a": {
+                "conversation": {"purpose": "p", "classification_extractions": fields},
+                "transitions": [edge("c", _NEVER)],
+            },
+            "c": {"llm": {"tools": [tool]}, "transitions": [edge("end")]},
+            "end": {"conversation": {"purpose": "p"}},
+        }
+        if not after_transition:
+            del states["start"]
+        api, conv_id, _ = _api(
+            FSMDefinition(
+                name="closed",
+                description="d",
+                initial_state="start" if after_transition else "a",
+                states={
+                    sid: {"id": sid, "description": sid, **spec}
+                    for sid, spec in states.items()
+                },
+            )
+        )
+        with _ClassifierCapture("buy", 0.9) as capture:
+            api.converse("I want to buy", conv_id)
+
+        assert api.get_current_state(conv_id) == "a"
+        assert len(capture.calls) == 1
+        data = api.fsm_manager.copy_raw_context_data(conv_id)
+        assert data["intent"] == "buy" and "completion_result" not in data

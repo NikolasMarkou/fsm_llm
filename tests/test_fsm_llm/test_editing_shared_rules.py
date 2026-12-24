@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm import fileio
 from fsm_llm.core.definitions import FSMError
 from fsm_llm_okf import editing as okf_editing
 from fsm_llm_okf.constants import (
@@ -26,6 +27,7 @@ from fsm_llm_skills.constants import (
     SKILL_MAX_FILE_BYTES,
 )
 from fsm_llm_skills.errors import SkillError
+from tests.conftest import symlink_or_skip
 
 _TEXT = "---\ntype: Concept\n---\nbody\n"
 _EDITED = "---\ntype: Concept\n---\nedited\n"
@@ -117,6 +119,7 @@ def _skills(root: Path) -> _Editor:
 
 _UNSAFE = "the target is a link, a special file or not where it should be"
 _CONFLICT = "the file changed since it was read"
+_IO = "the file system refused the operation"
 
 
 @pytest.fixture(params=[_okf, _skills], ids=["okf", "skills"])
@@ -136,7 +139,9 @@ def _refused(
     assert str(caught.value) == message
 
 
-posix = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes and FIFOs")
+def _digest_of(editor: _Editor) -> str:
+    digest: str = editor.read("a.md")["digest"]
+    return digest
 
 
 class TestStoredRead:
@@ -173,7 +178,59 @@ class TestCreate:
         _refused(editor, "exists", editor.exists, lambda: editor.save("B.md", None))
 
 
+class TestReplace:
+    @pytest.mark.parametrize(
+        ("becomes", "code", "message"),
+        [
+            ("nothing", "conflict", _CONFLICT),
+            ("directory", "unsafe_path", _UNSAFE),
+            ("link", "unsafe_path", _UNSAFE),
+        ],
+    )
+    def test_what_replaced_the_file_after_it_was_read_is_never_written_over(
+        self,
+        editor: _Editor,
+        monkeypatch: pytest.MonkeyPatch,
+        becomes: str,
+        code: str,
+        message: str,
+    ) -> None:
+        digest, target = _digest_of(editor), editor.file("a.md")
+        elsewhere = editor.folder / "elsewhere"
+        elsewhere.write_bytes(b"untouched")
+        read = fileio._read_stored
+
+        def swapped(*args: Any, **kwargs: Any) -> bytes:
+            data = read(*args, **kwargs)
+            target.unlink()
+            if becomes == "directory":
+                target.mkdir()
+            elif becomes == "link":
+                symlink_or_skip(target, elsewhere)
+            return data
+
+        monkeypatch.setattr(fileio, "_read_stored", swapped)
+        _refused(editor, code, message, lambda: editor.save("a.md", digest))
+        assert elsewhere.read_bytes() == b"untouched"
+
+
 class TestDelete:
+    @pytest.mark.parametrize(
+        ("raised", "code"),
+        [(FileNotFoundError("gone"), "not_found"), (PermissionError("no"), "io")],
+    )
+    def test_a_failed_unlink_is_a_refusal(
+        self,
+        editor: _Editor,
+        monkeypatch: pytest.MonkeyPatch,
+        raised: OSError,
+        code: str,
+    ) -> None:
+        digest = _digest_of(editor)
+        monkeypatch.setattr(os, "unlink", _raises(raised))
+        message = editor.not_found if code == "not_found" else _IO
+        _refused(editor, code, message, lambda: editor.delete("a.md", digest))
+
     def test_a_missing_file(self, editor: _Editor) -> None:
         _refused(
             editor, "not_found", editor.not_found, lambda: editor.delete("b.md", "0")
