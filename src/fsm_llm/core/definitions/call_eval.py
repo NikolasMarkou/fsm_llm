@@ -25,8 +25,7 @@ from .limits import (
     EXECUTABLE_MAX_ITEMS,
 )
 from .transition import (
-    check_logic_operators,
-    logic_has_unresolvable_reads,
+    check_named_reads,
     logic_referenced_keys,
 )
 
@@ -49,18 +48,7 @@ class CallEval(BaseModel):
                 "call eval graph must be a JsonLogic expression, for example "
                 '{"var": "procedure"}'
             )
-        try:
-            check_logic_operators(value)
-            computed = logic_has_unresolvable_reads(value)
-        except ValueError as error:
-            raise ValueError(
-                f"call eval graph is not valid JsonLogic: {error}"
-            ) from error
-        if computed:
-            raise ValueError(
-                "call eval graph reads a key by a computed or empty name (the key that holds "
-                "the graph must be named in the expression)"
-            )
+        check_named_reads(value, "call eval graph", "key that holds the graph")
         return value
 
     @field_validator("allow", mode="before")

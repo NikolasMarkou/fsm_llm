@@ -22,10 +22,8 @@ from fsm_llm.core.kind_call import (
 # The single source of truth for every identifier-shaped field in this module:
 # `State.id`, `Transition.target_state`, `TransitionOption.target_state` and
 # `IntentDefinition.name` (`FSMDefinition.initial_state` has only `min_length`; it
-# is bound by `initial_state in states`). ASCII-only, letter-or-underscore first. Two spellings
-# because pydantic's `Field(pattern=)` wants the source string while
-# `IntentDefinition.validate_name_format` needs a compiled object -- see the
-# comment there for why that field must NOT migrate to `pattern=`.
+# is bound by `initial_state in states`). ASCII-only, letter-or-underscore first. Two
+# spellings: pydantic's `Field(pattern=)` wants the source string, a `fullmatch` the object.
 ASCII_IDENTIFIER_PATTERN = r"^[a-zA-Z_][a-zA-Z0-9_]*$"
 _ASCII_IDENTIFIER = re.compile(ASCII_IDENTIFIER_PATTERN)
 

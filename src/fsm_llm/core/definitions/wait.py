@@ -34,6 +34,7 @@ from .kinds import (
     check_record_keys,
     check_result_key,
     checked_public_names,
+    checked_returns,
 )
 from .limits import (
     ASCII_IDENTIFIER_PATTERN,
@@ -97,9 +98,7 @@ class WaitStateConfig(BaseModel):
         strict=True,
         allow_inf_nan=False,
     )
-    on_timeout: str | None = Field(
-        default=None, min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
-    )
+    on_timeout: StateId | None = None
     result_key: ResultKey = DEFAULT_WAIT_RESULT_KEY
 
     @field_validator("mode", mode="before")
@@ -125,13 +124,7 @@ class WaitStateConfig(BaseModel):
     @field_validator("returns", mode="before")
     @classmethod
     def _validate_returns(cls, value: object) -> object:
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"wait returns must be a mapping, not {type(value).__name__}"
-            )
-        checked_public_names(list(value), argument="wait returns")
-        outputs = checked_public_names(list(value.values()), argument="wait returns")
-        if not all(_is_output(output) for output in outputs):
+        if not all(map(_is_output, checked_returns("wait", value))):
             raise ValueError(
                 "wait returns may name only the outputs 'value' and 'value.<field>' "
                 "(the payload of the notice, or one key of it)"

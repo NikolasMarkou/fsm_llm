@@ -1,8 +1,7 @@
 """The ``KindSpec`` hooks that read no registry: the defaults and the shared ``on_failure`` rule.
 
 A leaf: it imports only the standard library, never ``fsm_llm``, never logs and never
-raises on a loaded state. Only ``state_kinds`` imports it, to build the specs. A
-``_no_*`` function is the default of a hook a kind does not set.
+raises on a loaded state. Only ``state_kinds`` imports it, to build the specs.
 """
 
 from __future__ import annotations
@@ -11,40 +10,13 @@ from collections.abc import Callable
 from typing import Any
 
 
-def _no_result_key(state: Any) -> str | None:
-    return None
+def _none(*_: Any) -> None:
+    """The default of a hook that answers a value or a problem."""
 
 
-def _no_minted_keys(state: Any) -> tuple[str, ...]:
+def _empty(*_: Any) -> tuple[Any, ...]:
+    """The default of a hook that answers names or messages."""
     return ()
-
-
-def _no_lint(state: Any, definition: Any) -> list[str]:
-    return []
-
-
-def _no_declared_tools(state: Any) -> tuple[str, ...]:
-    return ()
-
-
-def _no_raw_declared_tools(state: dict[str, Any]) -> tuple[str | None, ...]:
-    return ()
-
-
-def _no_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
-    return ()
-
-
-def _no_read_keys(state: Any) -> tuple[str, ...]:
-    return ()
-
-
-def _no_say_text(state: Any, data: Any) -> str | None:
-    return None
-
-
-def _no_state_problem(state: Any) -> str | None:
-    return None
 
 
 def _on_failure_check(config_field: str, *edges: str) -> Callable[[Any], str | None]:
@@ -67,12 +39,6 @@ def _on_failure_check(config_field: str, *edges: str) -> Callable[[Any], str | N
         return None
 
     return check
-
-
-def _no_definition_problem(
-    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
-) -> str | None:
-    return None
 
 
 def _result_key_of(config_field: str) -> Callable[[Any], str | None]:

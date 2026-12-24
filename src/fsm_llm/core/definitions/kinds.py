@@ -43,8 +43,7 @@ from .limits import (
     WAIT_NOTICE_MAX_LENGTH,
 )
 from .transition import (
-    check_logic_operators,
-    logic_has_unresolvable_reads,
+    check_named_reads,
     logic_referenced_keys,
 )
 
@@ -149,6 +148,25 @@ def checked_public_names(
     return names
 
 
+def checked_returns(
+    kind: str, value: object, *, internal_ok: bool = False
+) -> tuple[str, ...]:
+    """The outputs a ``returns`` mapping names, once both of its sides are public key names;
+    else ``ValueError``. ``internal_ok`` leaves an internal parent key to the caller."""
+    argument = f"{kind} returns"
+    if not isinstance(value, dict):
+        raise ValueError(f"{argument} must be a mapping, not {type(value).__name__}")
+    checked_public_names(
+        [
+            key
+            for key in value
+            if not (internal_ok and isinstance(key, str) and has_internal_prefix(key))
+        ],
+        argument=argument,
+    )
+    return checked_public_names(list(value.values()), argument=argument)
+
+
 # The one internal key a `returns` may name is the list transcript of an llm state of the same definition; never another internal key, a child frame or model origin.
 def transcript_return_problem(states: Mapping[str, Any]) -> str | None:
     """The first ``call.returns`` key that is internal and no llm transcript of *states*, as a
@@ -217,7 +235,7 @@ class SynthesizeConfig(BaseModel):
         return self
 
 
-_TargetId = Annotated[
+TargetId = Annotated[
     str,
     StringConstraints(
         pattern=EXECUTABLE_ID_PATTERN, min_length=1, max_length=EXECUTABLE_ID_MAX_LENGTH
@@ -258,9 +276,9 @@ class CallChoose(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: str = Field(min_length=1, max_length=SYNTHESIZE_KEY_MAX_LENGTH)
-    targets: tuple[_TargetId, ...] = Field(min_length=1)
+    targets: tuple[TargetId, ...] = Field(min_length=1)
     targets_from: CallTargetsFrom | None = None
-    fallback: _TargetId | None = None
+    fallback: TargetId | None = None
 
     @field_validator("key", mode="before")
     @classmethod
@@ -293,7 +311,7 @@ class CallApplication(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    target: _TargetId | None = None
+    target: TargetId | None = None
     choose: CallChoose | None = None
     inputs: tuple[str, ...] | str | dict[str, Any] = ()
 
@@ -321,18 +339,9 @@ class CallApplication(BaseModel):
         # Do NOT refuse a secret-looking PARAMETER name here (real tool schemas use them); keep the refusal for the list form and model origin, and the value out of the request record.
         checked_public_names(list(value), argument="call inputs", secret_ok=True)
         for name, expression in value.items():
-            try:
-                check_logic_operators(expression)
-                computed = logic_has_unresolvable_reads(expression)
-            except ValueError as error:
-                raise ValueError(
-                    f"call input expression of {name!r} is not valid JsonLogic: {error}"
-                ) from error
-            if computed:
-                raise ValueError(
-                    f"call input expression of {name!r} reads a key by a computed or "
-                    "empty name (the keys a call reads must be named in the expression)"
-                )
+            check_named_reads(
+                expression, f"call input expression of {name!r}", "keys a call reads"
+            )
         return dict(value)
 
     @property
@@ -506,21 +515,8 @@ class CallStateConfig(CallApplication):
     @field_validator("returns", mode="before")
     @classmethod
     def _validate_returns(cls, value: object) -> object:
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"call returns must be a mapping, not {type(value).__name__}"
-            )
-        # both sides are host or child key names: public, non-secret, bounded. An internal parent
-        # key passes here and is judged by the definition (`transcript_return_problem`)
-        checked_public_names(
-            [
-                key
-                for key in value
-                if not (isinstance(key, str) and has_internal_prefix(key))
-            ],
-            argument="call returns",
-        )
-        checked_public_names(list(value.values()), argument="call returns")
+        # an internal parent key is judged by the definition (`transcript_return_problem`)
+        checked_returns("call", value, internal_ok=True)
         return value
 
     @field_validator("max_steps", "max_seconds", mode="before")

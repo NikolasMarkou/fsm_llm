@@ -38,16 +38,8 @@ from fsm_llm.core.kind_call import (
     wait_read_keys,
 )
 from fsm_llm.core.kind_hooks import (
-    _no_declared_tools,
-    _no_definition_problem,
-    _no_lint,
-    _no_minted_keys,
-    _no_raw_declared_targets,
-    _no_raw_declared_tools,
-    _no_read_keys,
-    _no_result_key,
-    _no_say_text,
-    _no_state_problem,
+    _empty,
+    _none,
     _on_failure_check,
     _result_key_of,
 )
@@ -275,7 +267,7 @@ class KindSpec:
     # The context key the kind writes its result to, or None. Such a key is
     # handler-only: no extraction may write it, and a push drops a caller's
     # value of it from the child's initial context.
-    result_key: Callable[[Any], str | None] = _no_result_key
+    result_key: Callable[[Any], str | None] = _none
     # The result key of a state whose config names none. None for `llm` too: its
     # default is a kernel constant this leaf cannot import.
     default_result_key: str | None = None
@@ -287,31 +279,27 @@ class KindSpec:
     # False when gate G6a does not judge the edges leaving the state.
     dryrun_judged: bool = True
     # The ordered names the pipeline mints a plain extraction for.
-    minted_keys: Callable[[Any], tuple[str, ...]] = _no_minted_keys
+    minted_keys: Callable[[Any], tuple[str, ...]] = _empty
     # `(state, handler_only, result_names=None)`: the keys the state can write on
     # arrival or while the conversation sits in it; the one arrival rule of G3 and G4.
     produced_keys: Callable[..., frozenset[str]] = _produced_keys
     # The kind's rule over one state: a message without the state id, or None.
-    check_state: Callable[[Any], str | None] = _no_state_problem
+    check_state: Callable[[Any], str | None] = _none
     # `(definition, state, evaluator, logic_keys)`: the cross-state rule, a message
     # or None. Run by the loader, never by `validator.py` (never stricter than it).
     check_definition: Callable[
         [Any, Any, Any, Callable[[Any], set[str]]], str | None
-    ] = _no_definition_problem
+    ] = _none
     # `(state, definition)`: WARNING messages over a loaded definition, never an error.
-    lint: Callable[[Any, Any], list[str]] = _no_lint
+    lint: Callable[[Any, Any], Iterable[str]] = _empty
     # The tool names the config declares, unnamed entries skipped.
-    declared_tools: Callable[[Any], tuple[str, ...]] = _no_declared_tools
+    declared_tools: Callable[[Any], tuple[str, ...]] = _empty
     # The raw twin for gate G5: one entry per declared tool, None for one with no
     # readable name (G5 refuses it).
-    raw_declared_tools: Callable[[dict[str, Any]], tuple[str | None, ...]] = (
-        _no_raw_declared_tools
-    )
+    raw_declared_tools: Callable[[dict[str, Any]], tuple[str | None, ...]] = _empty
     # The executable ids a raw config names as targets, None for an unreadable one.
     # G5 refuses a state that names any, so `parallel` and `wait` never answer ().
-    raw_declared_targets: Callable[[dict[str, Any]], tuple[str | None, ...]] = (
-        _no_raw_declared_targets
-    )
+    raw_declared_targets: Callable[[dict[str, Any]], tuple[str | None, ...]] = _empty
     # False when a stored procedure may not hold the kind.
     supported_in_procedure: bool = True
     # True when the state names its target by id: an engine with no target resolver
@@ -319,12 +307,12 @@ class KindSpec:
     requires_targets: bool = False
     # The keys the state READS on arrival, in order. G3 finds each declared on
     # every path to the state (`undeclared-input`); a read is not a write.
-    read_keys: Callable[[Any], tuple[str, ...]] = _no_read_keys
+    read_keys: Callable[[Any], tuple[str, ...]] = _empty
     # The `Role` fields a state of the kind takes; empty refuses a role at load.
     role_fields: tuple[str, ...] = ()
     # `(state, data)`: the reply text the state speaks with NO model call, else
     # None. The turn asks this hook and never reads a kind's config field.
-    say_text: Callable[[Any, Any], str | None] = _no_say_text
+    say_text: Callable[[Any, Any], str | None] = _none
 
 
 CONVERSATION = KindSpec(

@@ -222,6 +222,21 @@ def check_logic_operators(logic: Any) -> None:
         )
 
 
+def check_named_reads(logic: Any, what: str, reads: str) -> None:
+    """``ValueError`` unless *logic* is valid (`check_logic_operators`) and names every key it
+    reads. *what* names the expression and *reads* its keys in the message."""
+    try:
+        check_logic_operators(logic)
+        computed = logic_has_unresolvable_reads(logic)
+    except ValueError as error:
+        raise ValueError(f"{what} is not valid JsonLogic: {error}") from error
+    if computed:
+        raise ValueError(
+            f"{what} reads a key by a computed or empty name (the {reads} must be named "
+            "in the expression)"
+        )
+
+
 class TransitionCondition(BaseModel):
     """
     Enhanced transition condition with evaluation capabilities.
@@ -259,7 +274,7 @@ class TransitionCondition(BaseModel):
     def _validate_logic(self) -> TransitionCondition:
         """Refuse a malformed `logic` at LOAD time (`check_logic_operators`).
 
-        Raises a plain ValueError (pydantic ``value_error``, promoted to ERROR by the validator) so validator and loader agree; ``logic is None`` stays valid.
+        ``logic is None`` stays valid.
         """
         if self.logic is None:
             return self

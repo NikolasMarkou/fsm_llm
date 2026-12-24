@@ -58,7 +58,6 @@ class IntentDefinition(BaseModel):
 
     @model_validator(mode="after")
     def validate_name_format(self) -> IntentDefinition:
-        # A `model_validator` raising ValueError on purpose: a `Field(pattern=)` mismatch is not on the validator's allow-list, so validate would pass what the loader refuses.
         if not _ASCII_IDENTIFIER.fullmatch(self.name):
             raise ValueError(
                 f"Intent name must be alphanumeric ASCII with underscores, "
