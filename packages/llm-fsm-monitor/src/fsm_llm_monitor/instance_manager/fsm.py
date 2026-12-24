@@ -53,72 +53,32 @@ def _states_with(fsm_data: Any, field: str) -> list[str]:
     ]
 
 
-def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) -> str:
-    """The 400 text for a state kind the monitor cannot run, in dashboard words.
-
-    A refusal that names a role (``details["role"]``) uses the ``roles.role_error_text``
-    words. The ``call`` text only gains one clause when the state wears a role (read from
-    ``fsm_data``). Core's message (pass ``targets=``) is never passed
-    through: a dashboard user cannot act on it.
-    With no executable registry a ``call`` state stays refused with the reason and the
-    remedy (``fsm-llm-run``); never wire ``targets=`` into a chat that does not call
-    ``finish_calls`` after each turn.
-    """
-    if (text := role_error_text(e)) is not None:
-        return text
-    where = f" ('{e.state_id}')" if e.state_id else ""
-    synthesize = _states_with(fsm_data, "synthesize")
-    if synthesize and not _states_with(fsm_data, "call"):
-        # a synthesize state is loaded as call states: name the state the author wrote
-        return (
-            f"this FSM has a 'synthesize' state ('{synthesize[0]}'), which the monitor cannot "
-            "run (it has no executor or target resolver for it); run it from Python instead"
-        )
-    if e.kind == "call":
-        own, state_id = _states_with(fsm_data, "call"), e.state_id
-        if (
-            own and state_id not in own
-        ):  # the first one found may be a synthesize state's
-            state_id = own[0]
-            where = f" ('{state_id}')"
-        states = (fsm_data or {}).get("states")
-        state = states.get(state_id) if isinstance(states, dict) else None
-        role = state.get("role") if isinstance(state, dict) else None
-        wears = f" (the state wears role '{role}', which is shown and checked, not run)"
-        return (
-            f"this FSM has a 'call' state{where}, which the monitor cannot run: a call hands the "
-            "chat to the child and the next messages drive it, and a strategy is built for a run "
-            "loop, not a chat; run the target with fsm-llm-run"
-            + (wears if isinstance(role, str) else "")
-        )
-    what = f"a '{e.kind}' state" if e.kind else "a state of a kind it cannot run"
-    return (
-        f"this FSM has {what}{where}, which the monitor cannot run (it has no executor or "
-        "target resolver for it); run it from Python instead"
-    )
-
-
 def _synthesis_of(
     library: Path | None,
     fsm_data: dict[str, Any],
     model: str,
-    registry: Callable[[], Any] | None,
+    registry: Callable[[], Any],
 ) -> Any:
-    """The ``SynthesisRegistry`` a launch gets, or ``None``: only with ``--library`` and only for
-    a definition that holds a synthesize state. A ``call`` state of its own is resolved by the
+    """The ``SynthesisRegistry`` a launch gets, or ``None`` for a definition with no synthesize
+    state; ``ValueError`` without ``--library``. A ``call`` state of its own is resolved by the
     operator's *registry*."""
-    # Only with `--library`: one `SynthesisRegistry` built here with no reviewer or approver; nothing of the compile (policy, registry, path, model) comes from a request.
-    if library is None or not _states_with(fsm_data, "synthesize"):
+    states = _states_with(fsm_data, "synthesize")
+    if not states:
         return None
+    if library is None:
+        raise ValueError(
+            f"this FSM has a 'synthesize' state ('{states[0]}'), which the monitor "
+            "cannot run without a library (--library DIR); run it from Python instead"
+        )
+    # One `SynthesisRegistry` built here with no reviewer or approver; nothing of the compile (policy, registry, path, model) comes from a request.
     # lazy: the monitor loads the synthesis package when it first needs it
     from fsm_llm.synthesis import FSMLibrary, SynthesisPolicy, SynthesisRegistry
 
-    own = _states_with(fsm_data, "call") and registry is not None
     return SynthesisRegistry(
         model=model,
         policy=SynthesisPolicy(max_synthesis_seconds=SYNTHESIS_MAX_SECONDS),
         library=FSMLibrary(library / "synthesis"),
-        targets=registry() if own and registry is not None else None,
+        targets=registry() if _states_with(fsm_data, "call") else None,
     )
 
 
@@ -147,16 +107,16 @@ def _build_api(
     fsm_data: dict[str, Any],
     model: str,
     temperature: float,
-    roles: RoleCatalog | None = None,
-    registry: Callable[[], Any] | None = None,
+    roles: RoleCatalog | None,
+    registry: Callable[[], Any],
     synthesis: Any = None,
 ) -> API:
-    """The ``API`` of a definition: the targets and tools of *synthesis* when there is one, a
-    target resolver only for a ``call`` state and only when *registry* is given.
+    """The ``API`` of a definition: the targets and tools of *synthesis* when there is one, the
+    operator's *registry* (called at most once, from a worker thread) only when a state needs a
+    target resolver.
 
-    ``ValueError`` (a 400) for a state kind the monitor cannot run and for a role that needs a
-    catalog the monitor has not got. *registry* returns the operator's executable registry
-    (called at most once, from a worker thread).
+    ``ValueError`` (a 400) for a target the registry cannot run in a chat and for a role that
+    needs a catalog the monitor has not got.
     """
     options = {} if synthesis is None else synthesis.api_options()
     while True:
@@ -170,14 +130,14 @@ def _build_api(
                 **options,
             )
         except MissingExecutorError as e:
-            if "targets" not in options and e.kind == "call" and registry is not None:
+            refusal = role_error_text(e)
+            if refusal is None:  # a state that resolves a target, and no resolver yet
+                if "targets" in options:
+                    raise
                 options["targets"] = registry()
-                # Refuse an unresolved `call` target here by name, after the attach, and only for the operator registry (a synthesis registry resolves its own targets).
                 refusal = _unresolved_refusal(fsm_data, options["targets"])
-                if refusal is not None:
-                    raise ValueError(refusal) from e
-                continue
-            raise ValueError(_refusal(e, fsm_data)) from e
+            if refusal is not None:
+                raise ValueError(refusal) from e
 
 
 def _step_on(inst: ManagedFSM, conversation_id: str, response: str) -> str:
@@ -236,9 +196,8 @@ class FsmMixin(_InstanceSurface):
         catalog = (
             self.roles
         )  # read once: the one the API is built with and the usage reads
-        given = self._library is not None or self._executables_attached
-        registry = self.executable_registry if given else None
         resolved = resolve_model(model)
+        registry = self.executable_registry
         synthesis = _synthesis_of(self._library, fsm_data, resolved, registry)
         api = _build_api(fsm_data, resolved, temperature, catalog, registry, synthesis)
 

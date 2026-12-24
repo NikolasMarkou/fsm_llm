@@ -4,15 +4,14 @@ Steps pipelines."""
 from __future__ import annotations
 
 import asyncio
-import os
 from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
 from fsm_llm.core.definitions.executable import adapter_label
-from fsm_llm.core.executable_library import load_executable_doc, save_executable
-from fsm_llm.core.fsm_library import load_fsm, save_fsm
+from fsm_llm.core.executable_library import load_executable_doc
+from fsm_llm.core.fsm_library import load_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry, bases_lookup
@@ -37,6 +36,7 @@ from ..definitions import (
 from ..exceptions import LibraryNotConfiguredError
 from ..pipeline import catalog
 from .application import app, get_manager
+from .design_wire import RelativeSavePort
 from .support import (
     _GATED,
     LIBRARY_TIMEOUT_DETAIL,
@@ -227,42 +227,28 @@ async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
 
 
 # The allow-list and bases of a model's document come from the server's registry, never a request field; never save at origin `operator` or trust the request `kind`.
-def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
-    """``save_executable`` of ``req.document`` (origin ``model``); the registry is re-read after."""
-    mgr = get_manager()
-    registry = mgr.executable_registry()
-    wanted = "fsm" if req.kind == "workflow" else "pattern"
-    if not isinstance(req.document, dict) or adapter_label(req.document) != wanted:
-        raise ValueError(f"a {req.kind} document has kind {wanted!r}")
-    result = save_executable(
-        root,
-        req.name,
-        req.document,
-        **save_policy(req.kind, registry),
-        reserved=mgr.library_reserved_ids(),
-        overwrite=req.overwrite,
-    )
-    mgr.reload_executables()  # the saved agent is launchable now, no stale list
-    return result
-
-
 def _save(root: Path, req: SaveLibraryRequest) -> dict[str, Any]:
-    if req.kind == "fsm":
-        result = save_fsm(
-            root,
-            req.name,
-            req.fsm_json,
-            overwrite=req.overwrite,
-            inputs=req.inputs,
-            catalog=role_facts(),
-        )
-    else:
-        result = _save_executable(root, req)
-    base = Path(os.path.expanduser(os.fspath(root))).resolve()
+    mgr = get_manager()
+    document, registry = req.fsm_json, None
+    if req.kind != "fsm":
+        document, registry = req.document, mgr.executable_registry()
+        wanted = "fsm" if req.kind == "workflow" else "pattern"
+        if adapter_label(document) != wanted:
+            raise ValueError(f"a {req.kind} document has kind {wanted!r}")
+    port = RelativeSavePort(
+        root,
+        registry=registry,
+        reserved_ids=mgr.library_reserved_ids,
+        roles=role_facts(),
+        inputs=req.inputs,
+    )
+    saved = port.save(req.kind, req.name, document, overwrite=req.overwrite)
+    if registry is not None:
+        mgr.reload_executables()  # the saved agent is launchable now, no stale list
     return {
-        "name": result.name,
-        "path": result.path.relative_to(base).as_posix(),
-        "warnings": result.warnings,
+        "name": saved.name,
+        "path": saved.path.as_posix(),
+        "warnings": list(saved.warnings),
     }
 
 

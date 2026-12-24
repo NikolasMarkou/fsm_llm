@@ -8,7 +8,7 @@ serve(url => {
     if (url === '/api/fsm/launch') return { instance_id: 'inst-1' };
     if (url === '/api/fsm/inst-1/start') return startBody;
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
-    return { session_id: 's', response: 'done', internal_state: {}, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm), artifact_type: 'fsm', is_valid: true };
+    return { session_id: 's', reply: 'done', internal_state: {}, is_complete: true, artifact: fsm, artifact_json: JSON.stringify(fsm), artifact_type: 'fsm', is_valid: true };
 });
 const pages = [];
 builder.setDeps({ showPage: p => pages.push(p), refreshInstances() {} });

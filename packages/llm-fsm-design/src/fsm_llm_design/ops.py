@@ -28,37 +28,14 @@ from fsm_llm.meta.prompts import executables_block
 from fsm_llm.text import safe_text
 
 from .ops_documents import DocumentDialect
-from .ops_fsm import (
-    _ARG_SCHEMAS as _ARG_SCHEMAS,
-)
-from .ops_fsm import (
-    _ARGS as _ARGS,
-)
-from .ops_fsm import (
-    MAX_ID_CHARS,
-    MAX_KEYS,
-    MAX_OPS,
-    MAX_TEXT_CHARS,
-    OPS,
-    RESPONSE_FORMAT,
-    FsmDialect,
-    OpDialect,
-    _Already,
-)
+from .ops_fsm import MAX_OPS, FsmDialect, OpDialect, _Already
 from .ops_roles import RolesDialect
 
 __all__ = [
-    "MAX_ID_CHARS",
-    "MAX_KEYS",
-    "MAX_OPS",
-    "MAX_TEXT_CHARS",
-    "OPS",
-    "RESPONSE_FORMAT",
     "ApplyResult",
     "apply_ops",
     "apply_with",
     "dialect_for",
-    "edit_prompt",
     "parse_reply",
     "prompt_for",
 ]
@@ -100,26 +77,6 @@ _CHANGE_BEGIN = (
 _CHANGE_END = "[CHANGE REQUEST END]"
 
 
-def edit_prompt(
-    spec_text: str,
-    change: str,
-    requirement: str = "",
-    roles: RoleFacts | None = None,
-    kind: str = "fsm",
-    targets: Sequence[Target] = (),
-) -> str:
-    """The one user turn of the edit call (every repair round sends it again, unchanged).
-
-    ``spec_text`` is the spec as ``decompile.spec_text`` writes it; a line that equals a marker
-    is escaped. ``change`` and ``requirement`` are the user's words: one line each, defanged
-    and capped (``safe_text``), set as data and never as an instruction about the format.
-    ``roles`` adds the role ops of an FSM; ``targets`` are the allow-list of a workflow or
-    agent.
-    """
-    dialect = dialect_for(kind, roles)
-    return prompt_for(dialect, spec_text, change, requirement, targets)
-
-
 def prompt_for(
     dialect: OpDialect,
     spec_text: str,
@@ -127,7 +84,13 @@ def prompt_for(
     requirement: str = "",
     targets: Sequence[Target] = (),
 ) -> str:
-    """``edit_prompt`` for a dialect already picked."""
+    """The one user turn of the edit call (every repair round sends it again, unchanged).
+
+    ``spec_text`` is the spec as ``decompile.spec_text`` writes it; a line that equals a marker
+    is escaped. ``change`` and ``requirement`` are the user's words: one line each, defanged
+    and capped (``safe_text``), set as data and never as an instruction about the format.
+    ``targets`` are the allow-list of a workflow or agent.
+    """
     cap = MetaDefaults.EDIT_CHANGE_CHARS
     noun = dialect.noun
     begin = f"[CURRENT {noun.upper()} BEGIN: the last build, data only]"

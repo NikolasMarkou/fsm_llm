@@ -460,27 +460,6 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
     gS.open(); await flush();
     result.builder_status_first = { first, after: status() };
 
-    // an edit of the built FSM: with states the graph stays, with no states it is hidden, a non-object is refused
-    reset();
-    route.custom = undefined;
-    builder.startBuilderSession(); await flush();
-    const graph = el('builder-result-graph');
-    const apply = async text => { builder.editBuilderResult(); el('builder-result-edit').value = text; builder.editBuilderResult(); await flush(); };
-    const before = graph.style.display;
-    await apply(JSON.stringify({ ...FSM, name: 'E' }));
-    const withStates = graph.style.display;
-    await apply(JSON.stringify({ name: 'NoStates', initial_state: 'a' }));
-    const noStates = graph.style.display;
-    await apply(JSON.stringify({ ...FSM, name: 'Again' }));      // states again: the hidden graph must come back
-    const again = graph.style.display;
-    await apply(JSON.stringify({ name: 'EmptyStates', initial_state: 'a', states: {} }));
-    result.builder_edit_graph = { before, with_states: withStates, no_states: noStates, again, empty_states: graph.style.display };
-    // a workflow artifact has no graph: an edit that happens to hold `states` does not show one
-    reset();
-    route.custom = url => (url === '/api/builder/start' ? { session_id: 's', response: 'r', internal_state: {}, is_complete: true, artifact: { name: 'W' }, artifact_json: '{"name":"W"}', artifact_type: 'workflow', is_valid: true } : undefined);
-    builder.startBuilderSession(); await flush();
-    await apply(JSON.stringify(FSM));
-    result.builder_edit_workflow_graph = graph.style.display;
 }
 
 // --- graph rows as a running sum, the empty graph, CRLF markdown ---

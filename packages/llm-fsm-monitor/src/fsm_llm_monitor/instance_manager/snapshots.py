@@ -24,7 +24,6 @@ from ..definitions import (
     ActivityItem,
     ConversationSnapshot,
     model_to_dict,
-    normalize_message_history,
 )
 from .managed import ManagedAgent, ManagedFSM
 from .surface import _InstanceSurface
@@ -79,9 +78,11 @@ def snapshot_from_api(
             state_description=current_state.get("description", ""),
             is_terminal=current_state.get("is_terminal", False),
             context_data=context_data,
-            message_history=normalize_message_history(
-                complete.get("conversation_history", [])
-            ),
+            message_history=[
+                {"role": who, "content": text}  # core keeps {"user": text} rows
+                for row in complete.get("conversation_history", [])
+                for who, text in row.items()
+            ],
             stack_depth=api.get_stack_depth(conversation_id),
             last_extraction=_redacted(complete.get("last_extraction_response")),
             last_transition=_redacted(complete.get("last_transition_decision")),

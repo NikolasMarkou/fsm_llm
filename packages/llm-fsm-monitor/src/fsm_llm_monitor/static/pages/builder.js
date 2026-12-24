@@ -1,6 +1,6 @@
 // FSM-LLM Monitor — Builder Page (Meta-Agent)
 
-import { fetchJson, postJson, launchAndStart, loadAgentTypes, toolsRequired, listLibrary, saveToLibrary } from '../services/api.js';
+import { fetchJson, postJson, launchAndStart, listLibrary } from '../services/api.js';
 import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, isObject, asObject, asArray, chatBubble, nearBottom, scrollToBottom } from '../utils/dom.js';
 import { highlightJsonIn, renderJson } from '../utils/json_highlight.js';
 import { renderMarkdown } from '../utils/markdown.js';
@@ -27,20 +27,17 @@ let _following = true;
 // Bumped on every start/reset: replies carrying an older token belong to a
 // session the user abandoned and are dropped.
 let _sessionToken = 0;
-let _gateToken = 0;
-// The `runnable` flag of the result (a valid FSM only): a workflow or agent artifact is a spec.
 let _runnable = false;
 // Bumped by every result and every reset: a library lookup or a save of an older artifact paints nothing.
 let _saveGate = 0;
 let _saving = false;
 
 // `runnable` is the server's word for "passed the checks": a draft without it is invalid, so it cannot be saved or run as it is.
-const SPEC_NOTE = 'This draft is not valid yet, so it cannot be saved or run as it is. Describe a change below to fix it.';
+const SPEC_NOTE = 'This draft is not valid yet, so it cannot be saved or run as it is. Describe a change below to fix it. Download it to keep it.';
 const SAVE_OFF_NOTE = 'Saving to a library is off: start the monitor with --library DIR to keep FSMs between runs.';
 // A valid workflow or agent is a document the framework runs, from the library (not from this panel).
 const DOC_NOTE = 'Save it to the library, then launch it from the Launch dialog (Library).';
 const RUN_NOTE = 'Save it to the library, then run it with fsm-llm-run NAME --library DIR.';
-const SAVEABLE = ['fsm', 'workflow', 'agent'];
 const LAUNCHABLE = ['fsm', 'agent'];
 
 // The send in flight: its abort controller and elapsed-time timer.
@@ -77,11 +74,10 @@ const KEPT_CANCEL_NOTE = 'Cancelled. The page stopped waiting, but the server ca
 /** Cancel the request in flight: a build with no version yet abandons the session (the server keeps the model call running until it ends); a design session is kept. */
 export function cancelBuilderSend() {
     if (!_sending) return;
-    const keep = _complete && design.isActive();
     _endSend();
     _sessionToken++;
     _sending = false;
-    if (keep) {
+    if (_complete) {
         removeTypingIndicator();
         _resetInputControls();
         _appendBubble('error', KEPT_CANCEL_NOTE);
@@ -140,23 +136,12 @@ export function onBuilderScroll() {
 
 // --- Session Management ---
 
-/**
- * Is the session this page holds one to free on the server when the page leaves it? An unfinished build,
- * and a design session (the page started it and owns it; what the user wants kept is in `/save-session`
- * and the library, never in the page's old session). A finished plain build stays until its TTL (D-025 of plan 276ef57a),
- * unless a refine of it is in flight: that request keeps the session busy on the server, so it is freed too.
- * Call it BEFORE `_sending` is cleared (`_endSend()` leaves `_sending` as it is).
- */
-function _discardable() {
-    return !!_sessionId && (!_complete || design.isActive() || _sending);   // D-052
-}
-
 /** Abandon the session the page holds and clear its panels; returns the token of the session to come. */
 function _clearSession() {
     // Abandon the previous session: free it on the server and ignore any of
     // its replies still in flight.
     _endSend();
-    if (_discardable()) _deleteServerSession(_sessionId);
+    _deleteServerSession(_sessionId);
     const token = ++_sessionToken;
 
     _sessionId = null;
@@ -195,10 +180,9 @@ export function startBuilderSession(extra = {}) {
                 return;
             }
             _sessionId = data.session_id;
-            const designed = design.applyReply(data);
-            if (body.library_name && !designed) showToast('This server cannot open a saved artifact for editing here.', 'error');
+            design.applyReply(data);
             $('builder-input-area').style.display = 'flex';
-            _appendBubble('assistant', data.reply ?? data.response);
+            _appendBubble('assistant', data.reply);
             design.showSuggestions();
             _renderInternalState(data.internal_state);
             showStatus('builder-status', 'Session active', 'success');
@@ -258,7 +242,7 @@ export function sendBuilderMessage() {
             if (req.token !== _sessionToken) return;
             _finishRequest();
             design.applyReply(data);
-            _appendBubble('assistant', data.reply ?? data.response);
+            _appendBubble('assistant', data.reply);
             design.showSuggestions();
             _renderInternalState(data.internal_state);
             showStatus('builder-status', 'Session active', 'success');
@@ -279,34 +263,16 @@ export function sendBuilderMessage() {
 
 function _onComplete(data) {
     _complete = true;
-    // The input stays: a message to a completed build is a refine (D-064 of plan 276ef57a).
+    // The input stays: a message to a completed build is a change.
     $('builder-input-area').style.display = 'flex';
     _resetInputControls();
     $('builder-result-panel').style.display = 'block';
 
-    if (data.error && (!data.artifact_json || data.artifact_json === '{}')) {
-        renderJson($('builder-result-json'), '{}');
-        $('builder-result-summary').innerHTML = '';
-        _hideGraph();
-        _setEditing(false);
-        $('builder-edit-btn').style.display = 'none';
-        for (const id of ['builder-launch-btn', 'builder-launch-note']) {
-            const el = $(id);
-            if (el) el.style.display = 'none';
-        }
-        _clearResultExtras();
-        $('builder-result-status').innerHTML =
-            `<span class="badge badge-failed">ERROR</span> ${esc(data.error || 'Result extraction failed')}`;
-        showStatus('builder-status', 'Build completed with errors', 'error');
-        return;
-    }
-
     const artifact = asObject(data.artifact);
-    const artifactType = data.artifact_type || 'unknown';
-    _artifact = data.artifact_json || JSON.stringify(artifact, null, 2);
+    const artifactType = data.artifact_type;
+    _artifact = data.artifact_json;
     _artifactType = artifactType;
-    // `runnable` is the server's word (a valid FSM only); an older server sends none.
-    _runnable = typeof data.runnable === 'boolean' ? data.runnable : (artifactType === 'fsm' && !!data.is_valid);
+    _runnable = !!data.runnable;
 
     let statusHtml = '';
     if (data.is_valid) {
@@ -318,21 +284,20 @@ function _onComplete(data) {
     $('builder-result-status').innerHTML = statusHtml;
     _renderResultNotes(data);
     $('builder-edit-btn').style.display = '';
-    _syncArtifact(artifact, artifactType, !!data.is_valid);
+    _syncArtifact(artifact, artifactType);
 
-    renderJson($('builder-result-json'), _artifact || '{}');
+    renderJson($('builder-result-json'), _artifact);
     showStatus('builder-status', design.completeStatus('Build complete! Save it, launch it, or describe a change below to refine it.'), 'success');
     design.afterPaint();
 }
 
-/** The parts of the result panel that follow the artifact: summary, Launch, spec note, Save, the agent form and the diagram. */
-function _syncArtifact(artifact, artifactType, valid) {
+/** The parts of the result panel that follow the artifact: summary, Launch, spec note, Save and the diagram. */
+function _syncArtifact(artifact, artifactType) {
     $('builder-result-summary').innerHTML = _buildResultSummary(artifact, artifactType);
     _setEditing(false);
-    _syncLaunch(artifact, artifactType);
-    _syncSpecNote(artifact, artifactType);
-    _syncSave(artifact, artifactType, valid);
-    _hideAgentForm();  // the form of a previous result
+    _syncLaunch(artifactType);
+    _syncSpecNote(artifactType);
+    _syncSave(artifact, artifactType);
     if (artifactType === 'fsm' && Object.keys(asObject(artifact.states)).length > 0) {
         $('builder-result-graph').style.display = 'block';
         _renderBuilderGraph(artifact);
@@ -341,48 +306,34 @@ function _syncArtifact(artifact, artifactType, valid) {
     }
 }
 
-function _hideAgentForm() {
-    const form = $('builder-agent-launch-form');
-    if (form) form.style.display = 'none';
-}
-
-/** The Launch button for the artifact: a runnable agent document launches from the library, an agent type the manager cannot run is disabled with a note; a workflow has no Launch (a runnable one says how it is run). */
-function _syncLaunch(artifact, artifactType) {
+/** The Launch button for the artifact: an FSM launches from here, an agent from the library (its button is off with the reason), a workflow has none (a valid one says how it is run). */
+function _syncLaunch(artifactType) {
     const launchBtn = $('builder-launch-btn');
     const launchNote = $('builder-launch-note');
     const agent = artifactType === 'agent';
-    const doc = _runnable && agent;
     if (launchBtn) {
         const known = LAUNCHABLE.includes(artifactType);
         const spec = !_runnable && agent;
         launchBtn.textContent = known ? `Launch ${artifactType.toUpperCase()}` : 'Launch';
         launchBtn.style.display = known ? '' : 'none';
-        // The server rejects definition_json launches, so do not offer one.
-        launchBtn.disabled = doc;
+        launchBtn.disabled = agent;
         if (spec) launchBtn.setAttribute('aria-describedby', 'builder-spec-note');
         else launchBtn.removeAttribute('aria-describedby');
-        launchBtn.title = spec ? SPEC_NOTE : doc ? DOC_NOTE : '';
+        launchBtn.title = spec ? SPEC_NOTE : agent ? DOC_NOTE : '';
     }
     if (launchNote) {
-        const note = doc ? DOC_NOTE : _runnable && artifactType === 'workflow' ? RUN_NOTE : '';
+        const note = !_runnable ? '' : agent ? DOC_NOTE : artifactType === 'workflow' ? RUN_NOTE : '';
         launchNote.textContent = note;
         launchNote.style.display = note ? 'block' : 'none';
     }
-    if (agent && !doc) _gateAgentLaunch(_agentId(artifact), _sessionToken);
 }
 
-/** The text of the spec note: what the Launch button does (or does not) for a workflow or agent artifact. */
-function _specNoteText(artifact, artifactType) {
-    if (artifactType === 'workflow') return `${SPEC_NOTE} Download it to keep it.`;
-    return `${SPEC_NOTE} Launch starts the built-in ${_agentId(artifact)} agent with stub tools, not this spec.`;
-}
-
-/** Show the spec-only note under the result of a workflow or agent artifact the server calls not runnable. */
-function _syncSpecNote(artifact, artifactType) {
+/** Show the note of an invalid draft under the result of a workflow or agent artifact. */
+function _syncSpecNote(artifactType) {
     const note = $('builder-spec-note');
     if (!note) return;
-    const spec = !_runnable && (artifactType === 'workflow' || artifactType === 'agent');
-    note.textContent = spec ? _specNoteText(artifact, artifactType) : '';
+    const spec = !_runnable && artifactType !== 'fsm';
+    note.textContent = spec ? SPEC_NOTE : '';
     note.style.display = spec ? 'block' : 'none';
 }
 
@@ -412,30 +363,15 @@ function _clearResultExtras() {
     _hideSave();
 }
 
-/** Offer Save to library for a valid FSM, or a runnable workflow or agent: ask the server whether a library is attached, then show the form or the one-line how-to. */
-function _syncSave(artifact, artifactType, valid) {
+/** Offer Save to library for a valid draft, or for an FSM with check errors (its Save is refused with the reason and a "Save anyway"): ask the server whether a library is attached, then show the form or the one-line how-to. */
+function _syncSave(artifact, artifactType) {
     _hideSave();
-    // A workflow or agent is saved only when the server calls it runnable (a spec has no library to run it from).
-    // A design session also offers the panel for an FSM with check errors: its Save is refused with the reason and a "Save anyway".
-    const anyway = design.canSaveInvalid(artifactType);
-    if (!SAVEABLE.includes(artifactType) || (!valid && !anyway) || (artifactType !== 'fsm' && !_runnable) || !$('builder-save-panel')) return;
+    if ((artifactType !== 'fsm' && !_runnable) || !$('builder-save-panel')) return;
     const gate = _saveGate;
-    const pre = design.savePrefill(artifact);  // a library artifact opened for editing is offered its own name
-    $('builder-save-name').value = pre.name;
-    $('builder-save-overwrite').checked = false;
-    _syncSaveMode();
+    $('builder-save-name').value = design.savePrefill(artifact).name;  // a library artifact opened for editing is offered its own name
     showStatus('builder-save-status', '');
     const paint = configured => { if (gate === _saveGate) _paintSavePanel(configured); };
     listLibrary().then(lib => paint(lib.configured)).catch(() => paint(true));  // unknown: the save itself answers
-}
-
-/** A design session saves through the session (the `save` command): no Overwrite box, and a line that says why. */
-function _syncSaveMode() {
-    const viaSession = design.canSave();
-    const wrap = $('builder-save-overwrite-wrap');
-    if (wrap) { if (viaSession) wrap.setAttribute('hidden', ''); else wrap.removeAttribute('hidden'); }
-    const hint = $('builder-save-hint');
-    if (hint) { if (viaSession) hint.removeAttribute('hidden'); else hint.setAttribute('hidden', ''); }
 }
 
 /** The save panel with the form (a library is attached) or with the note that says how to attach one. */
@@ -447,71 +383,19 @@ function _paintSavePanel(configured) {
     note.style.display = configured ? 'none' : 'block';
 }
 
-/** Save the built FSM (the applied JSON) to the library under the name field; an existing name needs the Overwrite box. */
+/** Save the draft to the library under the name field, through the session's `save` command. */
 export async function saveBuilderToLibrary() {
-    if (_saving || !SAVEABLE.includes(_artifactType) || !_artifact) return;
+    if (_saving || !_artifact) return;
     if ($('builder-result-edit').style.display === 'block') {
         showError('builder-save-status', 'Apply the JSON edit first (the editor is open)');
         return;
     }
     const name = $('builder-save-name').value.trim();
     if (!name) { showError('builder-save-status', `Enter a name for the ${_artifactType}`); return; }
-    const parsed = _parsedArtifact();
-    if (parsed === undefined) { showError('builder-save-status', 'Invalid JSON'); return; }
-    const token = _sessionToken;
     const btn = $('builder-save-btn');
-    if (design.canSave()) {
-        // In a design session Save goes through the session's `save` command: no Overwrite box, no overwrite flag, and never a POST of the draft to /api/library.
-        _saving = true;
-        if (btn) btn.disabled = true;
-        try { await design.saveDraft(name, false); } finally { _saving = false; if (btn) btn.disabled = false; }
-        return;
-    }
     _saving = true;
     if (btn) btn.disabled = true;
-    showStatus('builder-save-status', 'Saving...', 'info');
-    try {
-        const saved = await saveToLibrary(name, parsed, $('builder-save-overwrite').checked === true, _artifactType);
-        if (token !== _sessionToken) return;
-        const how = _artifactType === 'fsm' ? '' : '. Launch it from the Launch dialog (Library).';
-        $('builder-save-status').innerHTML = `<span class="status-msg status-success">${esc(`Saved as ${saved.name} (${saved.path})${how}`)}</span>`
-            + findingsHtml('Warnings', saved.warnings);
-    } catch (e) {
-        if (token !== _sessionToken) return;
-        if (e.status === 404) { _paintSavePanel(false); showStatus('builder-save-status', ''); return; }  // no library attached
-        const hint = e.status === 409 ? ' Tick Overwrite to replace it.' : '';
-        showError('builder-save-status', `Save failed: ${e.message}${hint}`);
-    } finally {
-        _saving = false;
-        if (btn) btn.disabled = false;
-    }
-}
-
-/** Disable Launch with a note when /api/capabilities does not list the agent type id (the list is the server's launchable rows). */
-function _gateAgentLaunch(agentId, token) {
-    const gate = ++_gateToken;  // a newer call (an Apply of Edit JSON) drops the reply of an older one
-    fetchJson('/api/capabilities').then(caps => {
-        if (token !== _sessionToken || gate !== _gateToken || !Array.isArray(caps?.agent_types) || caps.agent_types.includes(agentId)) return;
-        const btn = $('builder-launch-btn');
-        const note = $('builder-launch-note');
-        if (btn) { btn.disabled = true; btn.setAttribute('aria-describedby', 'builder-launch-note'); btn.title = 'The monitor cannot launch this agent type'; }
-        if (note) {
-            note.textContent = `${agentId} cannot be launched from the monitor (it needs objects a form cannot supply). `
-                + 'The definition is a spec: copy or download it.';
-            note.style.display = 'block';
-        }
-    }).catch(() => {});  // unknown: leave Launch enabled, the server answers 400 for a type it cannot run
-}
-
-/** The agent type id of a built agent artifact, sent as it is: its `agent_type`, else the pattern its document extends, else `react`. */
-function _agentId(artifact) {
-    for (const id of [artifact.agent_type, artifact.body?.extends]) if (typeof id === 'string' && id) return id;
-    return 'react';
-}
-
-/** The readable tools of an agent artifact: the objects of `tools` (a hand edit may leave a non-list or a null element). */
-function _toolsOf(artifact) {
-    return asArray(artifact?.tools).filter(isObject);
+    try { await design.saveDraft(name, false); } finally { _saving = false; if (btn) btn.disabled = false; }
 }
 
 function _buildResultSummary(artifact, artifactType) {
@@ -538,12 +422,6 @@ function _buildResultSummary(artifact, artifactType) {
         if (roleNames.length) html += `<div class="builder-summary-item"><span class="key">Roles</span><span class="val">${roleNames.length}: ${esc(roleNames.slice(0, 8).join(', '))}</span></div>`;
     } else if (artifactType === 'agent') {
         if (isObject(artifact.body) && artifact.body.extends) html += `<div class="builder-summary-item"><span class="key">Base</span><span class="val">${esc(artifact.body.extends)}</span></div>`;
-        if (artifact.agent_type) html += `<div class="builder-summary-item"><span class="key">Agent Type</span><span class="val">${esc(artifact.agent_type)}</span></div>`;
-        if (Array.isArray(artifact.tools)) {
-            const tools = _toolsOf(artifact);
-            html += `<div class="builder-summary-item"><span class="key">Tools</span><span class="val">${tools.length}</span></div>`;
-            html += `<div class="builder-summary-item"><span class="key">Tool List</span><span class="val">${esc(tools.map(t => t.name || '?').join(', '))}</span></div>`;
-        }
     }
     html += '</div>';
     return html;
@@ -601,7 +479,6 @@ function _appendBubble(role, text, plain = false) {
 // --- Internal State Panel ---
 
 function _renderInternalState(state) {
-    design.setInternalState(state);
     const container = $('builder-state-content');
     if (!container) {
         console.warn('builder-state-content element not found — hard-refresh the page');
@@ -658,8 +535,8 @@ function _setEditing(editing) {
 
 /**
  * Edit JSON, then Apply: the text is only parsed here, never executed. A parse
- * error is shown and the editor stays open. The applied artifact is what Launch
- * sends, and Launch (the server loader) is the validator.
+ * error is shown and the editor stays open. The server takes the hand edit as a
+ * version, so the next change starts from it.
  */
 export function editBuilderResult() {
     const area = $('builder-result-edit');
@@ -676,14 +553,7 @@ export function editBuilderResult() {
         showError('builder-status', 'The artifact must be a JSON object');
         return;
     }
-    // A design session tells the server: the hand edit becomes a version, so the next change starts from it.
-    if (design.canAdopt()) { design.adoptEdit(edited); return; }
-    _artifact = JSON.stringify(edited, null, 2);
-    renderJson($('builder-result-json'), _artifact);
-    // Validity is unknown after a hand edit (Launch and the save route are the validators): offer Save again, so a
-    // first build that was invalid and fixed by hand is not stuck without the panel. A workflow or agent keeps its `_runnable` rule.
-    _syncArtifact(edited, _artifactType, true);
-    showStatus('builder-status', 'Edited JSON applied; Launch checks it', 'success');
+    design.adoptEdit(edited);
 }
 
 export function copyBuilderResult() {
@@ -715,12 +585,10 @@ export function launchBuilderResult() {
         showError('builder-status', 'Apply the JSON edit first (the editor is open)');
         return;
     }
-    if (_artifactType === 'fsm') return _launchBuilderFSM();
-    if (_artifactType === 'agent') return _launchBuilderAgent();
-    showError('builder-status', `Unknown artifact type: ${_artifactType}`);
+    if (_artifactType === 'fsm') _launchBuilderFSM();
 }
 
-// One launch at a time, FSM or agent: the flag is the guard, the disabled button its sign
+// One launch at a time: the flag is the guard, the disabled button its sign
 // (an Apply of Edit JSON re-syncs the button, so the button alone is not a guard).
 let _launching = false;
 
@@ -757,128 +625,8 @@ async function _launchBuilderFSM() {
     });
 }
 
-function _launchBuilderAgent() {
-    if (_launching) return;
-    if (_runnable) { showError('builder-status', DOC_NOTE); return; }
-    const form = $('builder-agent-launch-form');
-    const launchBtn = $('builder-launch-btn');
-
-    // First click: show the form and populate tool stubs
-    if (form.style.display === 'none') {
-        form.style.display = 'block';
-        launchBtn.textContent = 'Confirm Launch';
-        loadAgentTypes();  // the rows tell which types need a tool
-        _populateAgentToolStubs();
-        _prefillAgentForm();
-        $('builder-agent-task')?.focus();
-        return;
-    }
-
-    // Second click: validate and submit
-    const task = $('builder-agent-task').value.trim();
-    if (!task) {
-        showError('builder-status', 'Enter a task for the agent');
-        return;
-    }
-
-    const parsed = _parsedArtifact();
-    if (parsed === undefined) { showError('builder-status', 'Invalid JSON'); return; }
-
-    const agentType = _agentId(parsed);
-    const tools = _collectAgentToolStubs(parsed);
-
-    if (toolsRequired(agentType) && tools.length === 0) {
-        showError('builder-status', 'This agent type requires at least one tool: use Edit JSON to add one to "tools" (a name and a description), then Apply and Launch again');
-        return;
-    }
-
-    const body = {
-        agent_type: agentType,
-        task,
-        tools,
-        // Never parsed.config.model: that is a template value of every built agent.
-        model: $('builder-agent-model').value.trim() || undefined,
-        max_iterations: intVal('builder-agent-iters', 10),
-        timeout_seconds: numVal('builder-agent-timeout', 120),
-        label: String($('builder-agent-label').value.trim() || parsed.name || 'Built Agent').slice(0, 200),
-    };
-
-    _launching = true;
-    launchBtn.disabled = true;
-    launchBtn.textContent = 'Launching...';
-    const release = () => { _launching = false; launchBtn.disabled = false; };
-
-    postJson('/api/agent/launch', body)
-        .then(() => {
-            form.style.display = 'none';
-            launchBtn.textContent = 'Launch AGENT';
-            showStatus('builder-status', 'Launched! Switching to Control Center...', 'success');
-            _refreshInstances?.();
-            _afterLaunch(release);
-        })
-        .catch(e => {
-            // Keep the form (task, stub responses) open so the user can retry.
-            launchBtn.textContent = 'Confirm Launch';
-            showError('builder-status', `Launch failed: ${e.message}`);
-            release();
-        });
-}
-
-/** A positive finite number from the artifact config, else the fallback (the server bounds the value). */
-function _positive(v, fallback) {
-    const n = Number(v);
-    return Number.isFinite(n) && n > 0 ? n : fallback;
-}
-
-/** Pre-fill the launch fields: name and limits from the artifact, the model from the Builder field. */
-function _prefillAgentForm() {
-    const parsed = _parsedArtifact();
-    if (parsed === undefined) return;
-    $('builder-agent-label').value = parsed.name || 'Built Agent';
-    $('builder-agent-model').value = $('builder-model').value.trim();
-    $('builder-agent-iters').value = _positive(parsed.config?.max_iterations, 10);
-    $('builder-agent-timeout').value = _positive(parsed.config?.timeout_seconds, 120);
-}
-
-function _populateAgentToolStubs() {
-    const parsed = _parsedArtifact();
-    if (parsed === undefined) return;
-
-    const toolsSection = $('builder-agent-tools-section');
-    const toolsList = $('builder-agent-tools-list');
-    const tools = _toolsOf(parsed);
-
-    if (tools.length === 0) {
-        toolsSection.style.display = 'none';
-        return;
-    }
-
-    toolsSection.style.display = 'block';
-    toolsList.innerHTML = '';
-
-    for (const tool of tools) {
-        const row = document.createElement('div');
-        row.className = 'stub-tool-row';
-        row.innerHTML =
-            `<span class="stub-tool-name">${esc(tool.name)}</span>` +
-            `<input type="text" class="stub-resp" placeholder="Stub response" value="Tool executed successfully" title="${esc(tool.description || '')}">`;
-        toolsList.appendChild(row);
-    }
-}
-
-function _collectAgentToolStubs(parsed) {
-    const tools = _toolsOf(parsed);
-    const rows = document.querySelectorAll('#builder-agent-tools-list .stub-tool-row');
-    return tools.map((tool, i) => ({
-        name: tool.name,
-        description: tool.description || '',
-        stub_response: rows[i]?.querySelector('.stub-resp')?.value?.trim() || 'Tool executed successfully',
-    }));
-}
-
 export function resetBuilder() {
     _clearSession();
-    _hideAgentForm();
     _setEditing(false);
     const stateContent = $('builder-state-content');
     if (stateContent) stateContent.innerHTML = '<div class="empty-state">Start a session to see internal state</div>';
@@ -907,7 +655,7 @@ design.setHost({
     /** Paint the answer of a design command: panes, bubble, suggestions, a changed artifact. */
     afterReply(data) {
         design.applyReply(data);
-        _appendBubble('assistant', data.reply ?? data.response ?? '', data.reply_kind === 'command');
+        _appendBubble('assistant', data.reply, data.reply_kind === 'command');
         design.showSuggestions();
         if (data.internal_state) _renderInternalState(data.internal_state);
         if (typeof data.artifact_json === 'string' && data.artifact_json !== _artifact) _onComplete(data);

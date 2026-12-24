@@ -56,7 +56,6 @@ class _SessionSurface:
         _env_file: str | Path | None
         _binding: LibraryBinding
         _run: tuple[DraftVersion, RunReport] | None
-        _try_seconds: float | None
         _default_ports: dict[str, RunPort]
         executables_dir: str | Path | None
         run_ports: dict[str, RunPort]

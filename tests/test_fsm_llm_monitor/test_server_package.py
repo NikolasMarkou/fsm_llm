@@ -231,7 +231,6 @@ _STATE_HOMES = {
     # rebound by configure() or by a route: read ONLY in the defining module
     "_manager": "application",
     "_api_key": "application",
-    "_CORS_ORIGIN_REGEX": "application",
     "_requests_processed": "application",
     "_tick_pool": "application",  # made on the first tick, dropped by _lifespan (D-018)
     "_preset_cache": "routes_visualize",
@@ -278,7 +277,7 @@ _SIBLING_IMPORTS = {
     "design_wire": set(),
     "builder_sessions": set(),
     "routes_monitoring": {"application", "support"},
-    "routes_fsm": {"application", "support"},
+    "routes_fsm": {"application", "support", "design_wire"},
     "routes_agent": {"application", "support"},
     "routes_visualize": {"application", "support"},
     "routes_builder": {"application", "support", "design_wire", "builder_sessions"},

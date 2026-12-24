@@ -385,15 +385,16 @@ def _design_cases(record: dict[str, str]) -> None:
         apply_ops,
         decompile,
         diff_artifacts,
+        ops_fsm,
     )
-    from fsm_llm_design import ops as ops_module
     from fsm_llm_design.decompile import spec_text
+    from fsm_llm_design.ops import dialect_for, prompt_for
     from fsm_llm_design.show import show_draft
 
-    record["design/ops"] = _safe(lambda: list(ops_module.OPS))
-    record["design/response-format"] = _safe(lambda: ops_module.RESPONSE_FORMAT)
-    record["design/arg-schemas"] = _safe(lambda: ops_module._ARG_SCHEMAS)
-    record["design/arg-table"] = _safe(lambda: ops_module._ARGS)
+    record["design/ops"] = _safe(lambda: list(ops_fsm.OPS))
+    record["design/response-format"] = _safe(lambda: ops_fsm.RESPONSE_FORMAT)
+    record["design/arg-schemas"] = _safe(lambda: ops_fsm._ARG_SCHEMAS)
+    record["design/arg-table"] = _safe(lambda: ops_fsm._ARGS)
     documents: dict[str, Any] = {}
     for path in sorted((ROOT / "tests" / "fixtures" / "design").glob("*.json")):
         document = json.loads(path.read_text(encoding="utf-8"))
@@ -419,10 +420,12 @@ def _design_cases(record: dict[str, str]) -> None:
         spec = decompile("fsm", document).spec
         change = "make the greeting friendlier"
         record[f"design/prompt/{name}"] = _safe(
-            lambda s=spec, c=change: ops_module.edit_prompt(spec_text(s), c)
+            lambda s=spec, c=change: prompt_for(dialect_for("fsm"), spec_text(s), c)
         )
         record[f"design/prompt-requirement/{name}"] = _safe(
-            lambda s=spec, c=change: ops_module.edit_prompt(spec_text(s), c, "a bot")
+            lambda s=spec, c=change: prompt_for(
+                dialect_for("fsm"), spec_text(s), c, "a bot"
+            )
         )
         record[f"design/show/{name}"] = _safe(lambda d=document: show_draft("fsm", d))
         record[f"design/errors/{name}"] = _safe(

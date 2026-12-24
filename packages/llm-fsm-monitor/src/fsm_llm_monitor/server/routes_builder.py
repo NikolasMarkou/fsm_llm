@@ -12,11 +12,9 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
-from fsm_llm.meta.builder.agent import MetaBuilderAgent as _RealMetaBuilderAgent
-from fsm_llm.meta.definitions import ArtifactType
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
 from fsm_llm_design import (
     DesignSession,
     ReplyKind,
@@ -61,11 +59,10 @@ _NO_SESSION = "Builder session not found"
 _ARTIFACT_TYPES = tuple(t.value for t in ArtifactType)
 
 
-def _get_builder_internal_state(agent: Any) -> dict[str, Any]:
-    """Safely extract internal state from a builder agent using public API."""
+def _get_builder_internal_state(session: DesignSession) -> dict[str, Any]:
+    """The state report of the session's agent, or a fixed one when it cannot be read."""
     try:
-        result: dict[str, Any] = agent.get_internal_state()
-        return result
+        return session.get_internal_state()
     except Exception as e:
         logger.debug(f"Builder internal state unavailable: {e}")
         return {"phase": "unknown", "turn_count": 0}
@@ -77,62 +74,24 @@ async def _cleanup_stale_builder_sessions() -> None:
     await builder_sessions._builder_store.sweep()
 
 
-def _build_start_agent(req: BuilderStartRequest) -> Any:
-    """The meta-agent a start runs: HTTP 501 without the extension, 400 with no model."""
-    try:
-        from fsm_llm.meta.builder import (
-            MetaBuilderAgent as MetaAgent,
-        )
-        from fsm_llm.meta.builder import (
-            MetaBuilderConfig as MetaAgentConfig,
-        )
-    except ImportError:
-        raise HTTPException(
-            status_code=501,
-            detail="fsm_llm.agents meta-builder not available",
-        ) from None
-
-    try:
-        model = resolve_model(req.model)  # unset: no default, the one message
-    except ModelNotConfiguredError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from None
-
-    config_kwargs: dict[str, Any] = {
-        "model": model,
-        "temperature": req.temperature,
-        "max_tokens": req.max_tokens,
-        "max_repair_seconds": max(
-            _MIN_REPAIR_SECONDS, _BUILDER_OPERATION_TIMEOUT - _REPAIR_MARGIN_SECONDS
-        ),
-    }
-
-    config = MetaAgentConfig(**config_kwargs)
-    # With a library, a workflow or agent build is offered the targets of the server's own registry
-    # (the library's documents included); the registry is the attached one, never loaded here (this
-    # runs on the loop) and never a request field.
+def _new_session(req: BuilderStartRequest) -> DesignSession:
+    """The design session a start opens, for the model of the request (else ``LLM_MODEL``)."""
     mgr = get_manager()
-    kwargs: dict[str, Any] = {}
-    if mgr.library is not None and mgr.executables is not None:
-        kwargs["registry"] = mgr.executables
-    # Roles reach the builder only from the catalog the operator attached at start-up (`--roles FILE`, names only), never from a request body, a header or a reply.
-    if (facts := role_facts()) is not None:
-        kwargs["roles"] = facts
-    return MetaAgent(config=config, **kwargs)
-
-
-# A real MetaBuilderAgent is wrapped in a DesignSession stored in `BuilderSessions` (one agent, one table); any other object is stored as it is, and routes read the agent through the session.
-def _design_of(agent: Any, mgr: Any) -> Any:
-    """The session a start stores: a ``DesignSession`` around a real meta-agent, else the object."""
-    if not isinstance(agent, _RealMetaBuilderAgent):
-        return agent
     library = mgr.library
+    # The attached registry (the library's documents included), never loaded here (this runs on the loop) and never a request field.
     registry = mgr.executables if library is not None else None
-    facts = (
-        role_facts()
-    )  # the start-up catalog only, the same facts the agent was built with
+    # Roles reach the builder only from the catalog the operator attached at start-up (`--roles FILE`, names only), never from a request body, a header or a reply.
+    roles = role_facts()
     return DesignSession(
-        agent=agent,
-        roles=facts,
+        config=MetaBuilderConfig(
+            model=resolve_model(req.model),
+            temperature=req.temperature,
+            max_tokens=req.max_tokens,
+            max_repair_seconds=max(
+                _MIN_REPAIR_SECONDS, _BUILDER_OPERATION_TIMEOUT - _REPAIR_MARGIN_SECONDS
+            ),
+        ),
+        roles=roles,
         registry=registry,
         library_dir=library,
         # the page's Save writes through the session: the server's own reserved ids, and
@@ -142,7 +101,7 @@ def _design_of(agent: Any, mgr: Any) -> Any:
                 library,
                 registry=registry,
                 reserved_ids=mgr.library_reserved_ids,
-                roles=facts,
+                roles=roles,
             )
             if library is not None
             else None
@@ -221,11 +180,7 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
         ) from None
 
     try:
-        agent = _design_of(_build_start_agent(req), get_manager())
-        if saved is not None and not isinstance(agent, DesignSession):
-            raise HTTPException(
-                status_code=501, detail="Design sessions are not available here."
-            )
+        session = _new_session(req)
     except BaseException as e:
         store.drop_start(token)  # no await in this arm: a cancel is raised
         if isinstance(e, Exception):
@@ -234,17 +189,17 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
 
     # a saved artifact opens as version 1 (no model call); otherwise the chat begins
     if isinstance(saved, SavedDesign):
-        begin = functools.partial(agent.open_design, saved)
+        begin = functools.partial(session.open_design, saved)
     elif saved is not None:
-        begin = functools.partial(agent.open_saved, saved)
-    elif req.artifact_type:
-        # a keyword: the first positional of `start` is the first user message
-        begin = functools.partial(agent.start, "", artifact_type=req.artifact_type)
+        begin = functools.partial(session.open_saved, saved)
     else:
-        begin = functools.partial(agent.start, "")
+        # a keyword: the first positional of `start` is the first user message
+        begin = functools.partial(
+            session.start, artifact_type=req.artifact_type or None
+        )
     work = asyncio.ensure_future(asyncio.to_thread(begin))
     try:
-        response = await asyncio.wait_for(
+        reply = await asyncio.wait_for(
             asyncio.shield(work), timeout=_LLM_OPERATION_TIMEOUT
         )
     except TimeoutError:
@@ -258,58 +213,44 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
         store.detach_start(token, work)
         raise
 
-    if isinstance(saved, SavedDesign) and response.kind is ReplyKind.REFUSED:
+    if isinstance(saved, SavedDesign) and reply.kind is ReplyKind.REFUSED:
         store.drop_start(token)  # a version could not be read: no session is made
-        raise HTTPException(status_code=400, detail=response.text)
+        raise HTTPException(status_code=400, detail=reply.text)
 
-    session_id = await store.commit(token, agent)
-
-    if isinstance(agent, DesignSession):
-        return {
-            "session_id": session_id,
-            **design_body(agent, response, _get_builder_internal_state(agent)),
-        }
-
+    session_id = await store.commit(token, session)
     return {
         "session_id": session_id,
-        "response": response,
-        "is_complete": agent.is_complete(),
-        "internal_state": _get_builder_internal_state(agent),
+        **design_body(session, reply, _get_builder_internal_state(session)),
     }
 
 
-def _is_design(agent: Any) -> bool:
-    return isinstance(agent, DesignSession)
-
-
-async def _claim_session(session_id: str, *, design_only: bool = False) -> Any:
-    """Take the one slot of a session: its agent (the agent of a busy session is not asked
-    anything). The caller releases with ``_release_slot`` when its worker ends
-    (``_await_slot`` does that for a timeout or a cancel).
+async def _claim_session(session_id: str) -> DesignSession:
+    """Take the one slot of a session (a busy session is not asked anything). The caller
+    releases with ``_release_slot`` when its worker ends (``_await_slot`` does that for a
+    timeout or a cancel).
     """
     try:
-        return await builder_sessions._builder_store.claim(
-            session_id, _is_design if design_only else None
-        )
+        session: DesignSession = await builder_sessions._builder_store.claim(session_id)
     except builder_sessions.UnknownSession:
         raise HTTPException(status_code=404, detail=_NO_SESSION) from None
     except builder_sessions.SessionBusy:
         raise HTTPException(
             status_code=409, detail="Builder session is processing another message"
         ) from None
-    except builder_sessions.SessionNotEligible:
-        raise HTTPException(
-            status_code=400, detail="This builder session has no design commands"
-        ) from None
+    return session
 
 
-async def _release_slot(session_id: str, agent: Any) -> None:
+async def _release_slot(session_id: str, session: DesignSession) -> None:
     """Give the slot of a session back and stamp its last use (a deleted session stays deleted)."""
-    await builder_sessions._builder_store.release(session_id, agent)
+    await builder_sessions._builder_store.release(session_id, session)
 
 
 async def _await_slot(
-    session_id: str, agent: Any, label: str, step: Callable[..., Any], *args: Any
+    session_id: str,
+    session: DesignSession,
+    label: str,
+    step: Callable[..., Any],
+    *args: Any,
 ) -> Any:
     """Run ``step(*args)`` in a worker thread for a session whose slot was claimed; its result.
 
@@ -325,35 +266,33 @@ async def _await_slot(
             asyncio.shield(work), timeout=_BUILDER_OPERATION_TIMEOUT
         )
     except TimeoutError:
-        store.release_when_done(session_id, agent, work)
+        store.release_when_done(session_id, session, work)
         raise HTTPException(
             status_code=504,
             detail=timeout_detail(_BUILDER_OPERATION_TIMEOUT, "Builder operation"),
         ) from None
     except Exception as e:
-        await _release_slot(session_id, agent)
+        await _release_slot(session_id, session)
         logger.error(f"Builder {label} failed: {e}")
         raise HTTPException(status_code=500, detail="Internal server error") from e
     except BaseException:
         # Cancelled: the worker thread keeps running, so the session is
         # released when it ends (as for a timeout), never left busy for good.
-        store.release_when_done(session_id, agent, work)
+        store.release_when_done(session_id, session, work)
         raise
 
 
 async def _reply_and_release(
-    session_id: str, agent: Any, reply: Any, label: str
+    session_id: str, session: DesignSession, reply: Any, label: str
 ) -> dict[str, Any]:
     """The body of a finished send or command; the slot is released after the agent was read."""
     try:
-        if isinstance(agent, DesignSession):
-            return design_body(agent, reply, _get_builder_internal_state(agent))
-        return {"response": reply, **_agent_fields(agent)}
+        return design_body(session, reply, _get_builder_internal_state(session))
     except Exception as e:
         logger.error(f"Builder {label} failed: {e}")
         raise HTTPException(status_code=500, detail="Internal server error") from e
     finally:
-        await _release_slot(session_id, agent)
+        await _release_slot(session_id, session)
 
 
 @app.post("/api/builder/send", dependencies=_GATED)
@@ -363,17 +302,19 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
     Concurrent sends to the same session are rejected (409) — the underlying
     MetaBuilderAgent is not re-entrant and a second in-flight send would corrupt
     its state. The
-    session of a design session is its own router: before the first build a message
-    is a turn of the chat, after it one change (an edit through the op lane), and the
-    reply carries the ``design`` object.
+    session is its own router: before the first build a message is a turn of the chat,
+    after it one change (an edit through the op lane), and the reply carries the
+    ``design`` object.
     """
-    agent = await _claim_session(req.session_id)
+    session = await _claim_session(req.session_id)
 
     # The worker thread cannot be stopped on timeout; the session stays busy
     # until it really finishes, so a second send can never run concurrently
     # on the non-re-entrant agent.
-    response = await _await_slot(req.session_id, agent, "send", agent.send, req.message)
-    return await _reply_and_release(req.session_id, agent, response, "send")
+    reply = await _await_slot(
+        req.session_id, session, "send", session.send, req.message
+    )
+    return await _reply_and_release(req.session_id, session, reply, "send")
 
 
 @app.post("/api/builder/command", dependencies=_GATED)
@@ -386,33 +327,29 @@ async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     Returns what a send returns (``reply``, ``reply_kind``, ``design`` and the result fields of the
     current version). A command that could not do what it was asked (nothing to undo, no such
     version, a read-only draft) is a 200 whose ``reply_kind`` is ``refused``. 400 for an unknown
-    command, a bad argument or a session that is not a design session, 404 for an unknown
-    session, 409 while a send or another command runs. Every command takes the same slot and
+    command or a bad argument, 404 for an unknown session, 409 while a send or another command runs. Every command takes the same slot and
     bound as a send: only ``fix`` (and ``try`` of an FSM, which
     chats with the draft) calls a model.
     """
     call = parse_command(req.command, req.args)  # a bad request takes no slot
-    agent = await _claim_session(req.session_id, design_only=True)
-    reply = await _await_slot(req.session_id, agent, "command", call, agent)
-    return await _reply_and_release(req.session_id, agent, reply, "command")
+    session = await _claim_session(req.session_id)
+    reply = await _await_slot(req.session_id, session, "command", call, session)
+    return await _reply_and_release(req.session_id, session, reply, "command")
 
 
 @app.get("/api/builder/progress/{session_id}", dependencies=_GATED)
 async def api_builder_progress(session_id: str) -> dict[str, Any]:
     """The stage of the call a session runs, for a page that polls while it waits.
 
-    ``progress`` is ``null`` when the session runs no call (and always for a session that is not
-    a design session), else ``{stage, detail, seconds, stage_seconds}``: a word of the fixed
+    ``progress`` is ``null`` when the session runs no call, else ``{stage, detail, seconds, stage_seconds}``: a word of the fixed
     vocabulary of ``meta.design.progress.STAGES``, a detail of the form ``round 1 of 2`` (or empty) and the seconds the call and the stage have run. Nothing in it
     is model text. 404 for an unknown session, as the other builder routes answer.
     """
-    # Reads only the ``Progress`` holder of a design session: never claim the busy slot, call the agent or hold the builder lock across an await (the stage is wanted while a call runs).
+    # Reads only the ``Progress`` holder of the session: never claim the busy slot, call the agent or hold the builder lock across an await (the stage is wanted while a call runs).
     found = await builder_sessions._builder_store.lookup(session_id)
     if found is None:
         raise HTTPException(status_code=404, detail=_NO_SESSION)
-    agent, _ = found
-    stage = agent.progress.current() if isinstance(agent, DesignSession) else None
-    return {"session_id": session_id, "progress": stage}
+    return {"session_id": session_id, "progress": found[0].progress.current()}
 
 
 @app.get("/api/builder/sessions", dependencies=_GATED)
@@ -431,53 +368,11 @@ async def api_builder_sessions() -> dict[str, Any]:
     return {"sessions": rows}
 
 
-def _builder_result_fields(agent: Any) -> dict[str, Any]:
-    """The built artifact of a completed builder agent (no exception text)."""
-    try:
-        build_result = agent.get_result()
-        return {
-            "artifact": build_result.artifact,
-            "artifact_json": build_result.artifact_json,
-            "artifact_type": build_result.artifact_type.value,
-            "is_valid": build_result.is_valid,
-            "runnable": build_result.is_valid,  # always is_valid, kept for the wire
-            "validation_errors": build_result.validation_errors,
-            "validation_warnings": build_result.validation_warnings,
-            "repair_rounds_used": build_result.repair_rounds_used,
-        }
-    except Exception as e:
-        logger.error(f"Builder result extraction failed: {e}")
-        return {
-            "artifact": {},
-            "artifact_json": "{}",
-            "artifact_type": "unknown",
-            "is_valid": False,
-            "runnable": False,
-            "validation_errors": ["Result extraction failed"],
-            "validation_warnings": [],
-            "repair_rounds_used": 0,
-            "error": "Result extraction failed",
-        }
-
-
-def _agent_fields(agent: Any) -> dict[str, Any]:
-    """What a send and a result read say of a plain agent: whether it is complete, its internal
-    state (for live monitoring) and, once complete, the result (the session stays)."""
-    fields: dict[str, Any] = {
-        "is_complete": agent.is_complete(),
-        "internal_state": _get_builder_internal_state(agent),
-    }
-    if agent.is_complete():
-        fields.update(_builder_result_fields(agent))
-    return fields
-
-
 @app.get("/api/builder/result/{session_id}", dependencies=_GATED)
 async def api_builder_result(session_id: str) -> dict[str, Any]:
     """Get the current state of a builder session; a completed one also carries its
-    result (artifact, errors, warnings, repair rounds) until it expires (D-025). A design
-    session also carries its ``design`` object (the result fields are those of its current
-    version).
+    result (artifact, errors, warnings, repair rounds) until it expires, the fields of its
+    current version beside the ``design`` object.
 
     While a send is in flight the agent is being mutated by a worker thread,
     so only ``{"busy": true}`` is reported.
@@ -485,18 +380,14 @@ async def api_builder_result(session_id: str) -> dict[str, Any]:
     found = await builder_sessions._builder_store.lookup(session_id)
     if found is None:
         raise HTTPException(status_code=404, detail=_NO_SESSION)
-    agent, busy = found
+    session, busy = found
     if busy:
         return {"session_id": session_id, "busy": True}
-
-    if isinstance(agent, DesignSession):
-        return {
-            "session_id": session_id,
-            "busy": False,
-            **design_body(agent, None, _get_builder_internal_state(agent)),
-        }
-
-    return {"session_id": session_id, "busy": False, **_agent_fields(agent)}
+    return {
+        "session_id": session_id,
+        "busy": False,
+        **design_body(session, None, _get_builder_internal_state(session)),
+    }
 
 
 @app.delete("/api/builder/{session_id}", dependencies=_GATED)

@@ -152,16 +152,6 @@ export async function listLibrary() {
     }
 }
 
-/**
- * Save a document under `name` (POST /api/library): `{name, path, warnings}`. An FSM (`kind` `fsm`, the default) goes in
- * `fsm_json`; a workflow or an agent goes in `document` with its `kind`. An existing name is a 409 unless `overwrite`
- * is true; the flag is always sent, so a save never replaces a file by omission.
- */
-export function saveToLibrary(name, definition, overwrite, kind = 'fsm') {
-    const body = kind === 'fsm' ? { name, fsm_json: definition } : { name, kind, document: definition };
-    return postJson('/api/library', { ...body, overwrite: overwrite === true });
-}
-
 /** The verdict of POST /api/fsm/validate for `{fsm_json}` or `{library_name}` (exactly one): `{is_valid, errors, warnings, info}`. */
 export function validateFsm(source) {
     return postJson('/api/fsm/validate', source);

@@ -4,7 +4,7 @@ import * as builder from '../static/pages/builder.js';
 const bodies = [];
 serve((url, opts) => {
     if (url === '/api/builder/start') bodies.push(JSON.parse(opts.body));
-    return { session_id: 's', response: 'hi', internal_state: {}, is_complete: false };
+    return { session_id: 's', reply: 'hi', internal_state: {}, is_complete: false };
 });
 builder.setDeps({ showPage() {}, refreshInstances() {} });
 for (const v of ['8000', '', 'abc']) {

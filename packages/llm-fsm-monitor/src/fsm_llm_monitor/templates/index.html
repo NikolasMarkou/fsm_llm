@@ -358,7 +358,6 @@
             <div class="design-header" id="builder-design-header" hidden>
                 <div class="design-header-chips" id="design-header-chips"></div>
                 <div class="design-note design-note-warn" id="design-readonly" role="note" hidden></div>
-                <div class="design-note" id="design-banner" role="note" hidden></div>
             </div>
             <div class="builder-split-row" id="builder-layout">
                 <div class="panel builder-chat-panel">
@@ -391,7 +390,6 @@
                     </div>
                     <div class="ws-panes">
                         <section class="ws-pane" role="tabpanel" id="dpane-draft" aria-labelledby="dtab-draft" tabindex="0">
-                            <div class="ws-empty" id="design-draft-empty"></div>
                             <div id="builder-draft-slot"></div>
                         </section>
                         <section class="ws-pane" role="tabpanel" id="dpane-diagram" aria-labelledby="dtab-diagram" tabindex="0" hidden>
@@ -436,13 +434,9 @@
                     <div id="builder-save-form" class="form-row">
                         <label for="builder-save-name">Save to library as:</label>
                         <input type="text" id="builder-save-name" class="flex-1" maxlength="64" autocomplete="off" spellcheck="false">
-                        <span class="save-overwrite-wrap" id="builder-save-overwrite-wrap">
-                            <label for="builder-save-overwrite">Overwrite:</label>
-                            <input type="checkbox" id="builder-save-overwrite" title="Replace a saved document that already has this name">
-                        </span>
                         <button class="btn btn-sm btn-primary" id="builder-save-btn" data-action="save-builder-library">Save to library</button>
                     </div>
-                    <div id="builder-save-hint" class="form-hint" hidden>Saving goes through the design session: a name it opened or created is replaced (unless somebody changed that entry since), any other saved name is left alone, and a draft with check errors asks first.</div>
+                    <div class="form-hint">Saving goes through the design session: a name it opened or created is replaced (unless somebody changed that entry since), any other saved name is left alone, and a draft with check errors asks first.</div>
                     <div id="builder-save-note" class="unavailable-notice" style="display:none;"></div>
                     <div id="builder-save-status" class="form-status" role="status"></div>
                 </div>
@@ -455,20 +449,6 @@
                     <pre class="builder-result-json" id="builder-result-json"></pre>
                     <textarea class="builder-result-json form-textarea" id="builder-result-edit" rows="14" spellcheck="false" style="display:none;"></textarea>
                 </details>
-                <div id="builder-agent-launch-form" class="builder-agent-launch-form" style="display:none;">
-                    <div class="form-row">
-                        <label for="builder-agent-task">Task (required)</label>
-                        <textarea id="builder-agent-task" rows="3" placeholder="Describe the task for the agent..." class="form-textarea"></textarea>
-                    </div>
-                    <div class="form-row"><label for="builder-agent-label">Label:</label><input type="text" id="builder-agent-label" maxlength="200" class="flex-1"></div>
-                    <div class="form-row"><label for="builder-agent-model">Model:</label><input type="text" id="builder-agent-model" placeholder="empty: the server default" class="flex-1"></div>
-                    <div class="form-row"><label for="builder-agent-iters">Max Iterations:</label><input type="number" id="builder-agent-iters" value="10" min="1" max="100" class="input-narrow"></div>
-                    <div class="form-row"><label for="builder-agent-timeout">Timeout (s):</label><input type="number" id="builder-agent-timeout" value="120" min="1" max="3600" class="input-narrow"></div>
-                    <div id="builder-agent-tools-section" style="display:none;">
-                        <div class="form-row"><label>Tool Stub Responses</label></div>
-                        <div id="builder-agent-tools-list"></div>
-                    </div>
-                </div>
             </div>
         </div>
 

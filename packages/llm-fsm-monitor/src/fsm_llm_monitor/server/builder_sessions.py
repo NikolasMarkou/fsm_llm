@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.logging import logger
@@ -28,10 +27,6 @@ class UnknownSession(SessionRefused):
 
 class SessionBusy(SessionRefused):
     """A worker of the session is still running."""
-
-
-class SessionNotEligible(SessionRefused):
-    """The stored object is not of the kind the caller asked for."""
 
 
 class SessionCapReached(SessionRefused):
@@ -138,20 +133,14 @@ class BuilderSessions:
 
     # ------------------------------------------------------------------ the slot of a session
 
-    async def claim(
-        self, session_id: str, eligible: Callable[[Any], bool] | None = None
-    ) -> Any:
-        """Take the one slot of a session: its agent. ``UnknownSession``, ``SessionBusy``,
-        or ``SessionNotEligible`` when ``eligible`` says no to the stored object (no slot
-        is taken then)."""
+    async def claim(self, session_id: str) -> Any:
+        """Take the one slot of a session: its agent. ``UnknownSession`` or ``SessionBusy``."""
         async with self.lock():
             entry = self.sessions.get(session_id)
             if entry is None:
                 raise UnknownSession(session_id)
             if session_id in self.busy:
                 raise SessionBusy(session_id)
-            if eligible is not None and not eligible(entry[0]):
-                raise SessionNotEligible(session_id)
             self.busy.add(session_id)
         return entry[0]
 

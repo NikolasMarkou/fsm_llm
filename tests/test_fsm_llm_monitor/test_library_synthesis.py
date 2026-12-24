@@ -142,11 +142,6 @@ class TestWithoutALibrary:
         assert seams.built == [] and get_manager().list_instances(None) == []
 
 
-class TestACallStateIsRefusedWithoutARegistry:
-    """With no library and no ``--executables`` there is nowhere to resolve a target (plan
-    b437dce8 step 31: with one, the state runs, ``test_runs_view.py``)."""
-
-
 class TestTheSynthesisLibraryErrorIsMapped:
     def test_the_core_library_error_keeps_its_own_mapping(self):
         from fastapi import HTTPException

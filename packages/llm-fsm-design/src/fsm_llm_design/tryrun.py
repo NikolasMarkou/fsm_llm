@@ -15,7 +15,7 @@ import math
 import re
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
@@ -175,8 +175,6 @@ class RunReport:
     data: tuple[tuple[str, str], ...] = ()
     outputs: tuple[tuple[str, str], ...] = ()
     answer: str = ""
-    # a plain flag the child's output was cut at the cap (executables only)
-    cut: bool = field(default=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:

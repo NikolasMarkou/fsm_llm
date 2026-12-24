@@ -33,7 +33,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-import fsm_llm.meta.builder as meta_builder
 from fsm_llm.meta.builder.agent import MetaBuilderAgent as RealAgent
 from fsm_llm_design import RunReport
 from fsm_llm_design import session as session_module
@@ -81,7 +80,7 @@ class _Rig:
                 super().__init__(config, llm_interface=rig.llm, **kwargs)
                 rig.agents.append(self)
 
-        monkeypatch.setattr(meta_builder, "MetaBuilderAgent", _Scripted)
+        monkeypatch.setattr(session_module, "MetaBuilderAgent", _Scripted)
         # the op lane of an FSM edit builds its own interface for the configured model
         monkeypatch.setattr(
             session_module, "LiteLLMInterface", lambda **kwargs: rig.llm

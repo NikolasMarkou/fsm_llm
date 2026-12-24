@@ -419,9 +419,8 @@ class InstanceManager(
         """A fresh manager carrying what the caller gave this one: what the server's
         lifespan serves in place of a closed manager.
 
-        A registry this manager built for itself is NOT carried: attached is what
-        lets an FSM with a ``call`` state launch, so the successor builds its own
-        again on first use. Instances and the attached API are not carried.
+        A registry this manager built for itself is NOT carried: the successor builds
+        its own again on first use. Instances and the attached API are not carried.
         """
         fresh = InstanceManager(self.config)
         with self._catalog_lock:

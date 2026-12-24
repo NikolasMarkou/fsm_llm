@@ -36,7 +36,7 @@ from fsm_llm_design import (
     decompile,
     ops_roles,
 )
-from fsm_llm_design.ops import edit_prompt
+from fsm_llm_design.ops import dialect_for, prompt_for
 from fsm_llm_design.save_port import LibrarySavePort
 from fsm_llm_design.tryrun import FsmTryPort
 
@@ -201,7 +201,7 @@ class TestFormatAndPrompt:
         return fmt["json_schema"]["schema"]["properties"]["ops"]["items"]["anyOf"]
 
     def test_with_no_connection_the_prompt_says_to_leave_model_out(self):
-        prompt = edit_prompt("{}", "change it", roles=NO_MODELS)
+        prompt = prompt_for(dialect_for("fsm", NO_MODELS), "{}", "change it")
 
         assert "leave model out" in prompt and "ONE of" not in prompt
 

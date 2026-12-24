@@ -1,7 +1,7 @@
 """What changed between two drafts of one kind: ``diff_artifacts(kind, old, new) -> ArtifactDiff``.
 
 Pure Python, no model call. The result is data (``ArtifactDiff.changes``) and a stable bounded
-plain text (``ArtifactDiff.render()``). ``version`` and ``handler_only_keys`` of an FSM are
+plain text (``ArtifactDiff.render()``). The ``version`` of an FSM is
 compared: a change there is a change. Condition texts are compared without the spacing around
 commas and brackets (the compiler writes ``small,medium`` where a person wrote
 ``small, medium``). The ``id`` of a workflow or an agent is not compared: the compile writes it
@@ -22,6 +22,8 @@ from typing import Any
 
 from fsm_llm.text import safe_text, strip_unsafe_text
 
+from .checks import KINDS
+
 __all__ = [
     "MAX_RENDER_CHARS",
     "NO_CHANGE_TEXT",
@@ -38,7 +40,6 @@ _TEXT_CHARS = 120  # a task template or a description shown whole
 _SUMMARY_CHARS = 260  # one field summary
 _MAX_FIELDS = 8  # fields shown per change in render()
 _RESERVE = 60  # room kept for the "... N more changes" line
-_KINDS = ("fsm", "workflow", "agent")
 _MISSING = object()
 _KEYED = ("field_name", "name", "id", "step_id", "target_state")
 _FSM_OWN = frozenset(
@@ -76,10 +77,6 @@ class ArtifactDiff:
 
     kind: str
     changes: tuple[Change, ...] = ()
-
-    @property
-    def is_empty(self) -> bool:
-        return not self.changes
 
     def as_dict(self) -> dict[str, Any]:
         """The same changes as plain JSON-ready data (for the monitor)."""
@@ -144,8 +141,8 @@ def diff_artifacts(
     ``ValueError`` for an unknown ``kind`` or a document that is not a dict. A missing or
     wrongly typed part reads as empty, so a half-written draft is diffed and never raises.
     """
-    if kind not in _KINDS:
-        raise ValueError(f"kind must be one of {_KINDS}, got {kind!r}")
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
     if not isinstance(old, Mapping) or not isinstance(new, Mapping):
         raise ValueError("old and new must be mappings (documents as dicts)")
     if kind == "fsm":

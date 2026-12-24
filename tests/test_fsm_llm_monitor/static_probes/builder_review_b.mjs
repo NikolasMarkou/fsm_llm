@@ -9,8 +9,8 @@ const FSM = { name: 'Bot', initial_state: 'a', states: { a: { id: 'a', descripti
 const versionsOf = (n, current = n) => Array.from({ length: n }, (_, i) => ({ number: i + 1, source: i ? 'refine' : 'build', change: '', is_valid: true, warning_count: 0, current: i + 1 === current }));
 const sug = [{ number: 1, severity: 'warning', code: 'silent-state', where: 'b', title: 'Say something', detail: '', change: 'c' }];
 const mk = (over = {}) => ({
-    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm', banner: '',
-    versions: versionsOf(2), can_undo: true, can_redo: false, suggestions: sug, check: null, diff: null, run: null, progress: null, ...over,
+    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm',
+    versions: versionsOf(2), can_undo: true, can_redo: false, suggestions: sug, check: null, diff: null, run: null, ...over,
 });
 const fields = (over = {}) => ({ is_complete: true, artifact: FSM, artifact_json: JSON.stringify(FSM, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true, ...over });
 
@@ -45,7 +45,7 @@ const shown = id => el(id).attrs.hidden === undefined;
 const reset = () => { log.commands.length = 0; log.sends.length = 0; log.deletes.length = 0; log.libraryPosts.length = 0; el('builder-chat').html.length = 0; };
 async function open(designObj, extra = {}) {
     builder.resetBuilder(); reset();
-    startReply = { response: 'opened', internal_state: {}, ...fields(), design: designObj, ...extra };
+    startReply = { reply: 'opened', internal_state: {}, ...fields(), design: designObj, ...extra };
     builder.startBuilderSession(); await sleep(40);
 }
 async function say(text, ms = 30) { el('builder-message-input').value = text; builder.sendBuilderMessage(); await sleep(ms); }
@@ -88,7 +88,7 @@ result.refusedAdopt.thenAccepted = { editor: editor.style.display, label: editBt
 // --- W-3: Save of a loaded artifact goes through the session; no overwrite is ever sent
 await open(mk({ loaded_name: 'my-saved' }));
 const name = el('builder-save-name');
-result.saveLoaded = { name: name.value, panel: el('builder-save-panel').style.display, overwriteTicked: el('builder-save-overwrite').checked, boxHidden: el('builder-save-overwrite-wrap').attrs.hidden === '', hint: shown('builder-save-hint') };
+result.saveLoaded = { name: name.value, panel: el('builder-save-panel').style.display, hint: shown('builder-save-hint') };
 commandHandler = body => ({ reply: "'damaged2_fixed' already exists in the library and this session did not load or create it, so it is not replaced. Pick another name: /save OTHER-NAME.", reply_kind: 'refused', reason: 'exists', ...fields(), design: mk({ loaded_name: 'my-saved' }) });
 name.value = 'damaged2_fixed';
 await builder.saveBuilderToLibrary(); await sleep(30);
@@ -130,7 +130,7 @@ const mkBtn = () => ({ disabled: false, attrs: {}, setAttribute(k, v) { this.att
 const oldBtn = mkBtn();
 const oldGroup = { cls: new Set(), classList: { add(c) { oldGroup.cls.add(c); } }, querySelectorAll: sel => (sel === 'button' ? [oldBtn] : []) };
 el('builder-chat').querySelectorAll = sel => (sel === '.chat-suggest' ? [oldGroup] : []);
-sendReply = { response: 'changed', internal_state: {}, ...fields(), design: mk({ versions: versionsOf(2), suggestions: [{ ...sug[0], where: 'a', code: 'hollow-state' }] }) };
+sendReply = { reply: 'changed', internal_state: {}, ...fields(), design: mk({ versions: versionsOf(2), suggestions: [{ ...sug[0], where: 'a', code: 'hollow-state' }] }) };
 await say('change it', 40);
 result.staleCards = { marked: oldGroup.cls.has('is-old'), disabled: oldBtn.disabled, aria: oldBtn.attrs['aria-disabled'], newCardVersioned: bubbles().includes('data-version="2"') };
 log.commands.length = 0;
@@ -158,16 +158,16 @@ result.refusedBubble = { markdown: el('builder-chat').html.at(-1).includes('md-b
 
 // --- N-1: before the first build a typed /command is answered on the page, never sent as a requirement
 await open(mk({ active: false, versions: [], suggestions: [] }), { is_complete: false, artifact_json: '{}', artifact: {}, artifact_type: undefined });
-sendReply = { response: 'what size?', internal_state: {}, is_complete: false, design: mk({ active: false, versions: [], suggestions: [] }) };
+sendReply = { reply: 'what size?', internal_state: {}, is_complete: false, design: mk({ active: false, versions: [], suggestions: [] }) };
 await say('/help', 30); await say('/show', 30); await say('/bogus', 30); await say('/save', 30);
 const typedBefore = { sends: log.sends.length, commands: log.commands.length, help: bubbles().includes('/undo, /redo'), noDraft: bubbles().includes('There is no draft yet'), unknown: bubbles().includes('Unknown command /bogus') };
 await say('a pizza bot', 30);
 result.beforeBuild = { ...typedBefore, plainTextSent: log.sends.map(s => s.message) };
 // a server with no design object at all: the text goes to the model, as before
 builder.resetBuilder(); reset();
-startReply = { response: 'hi', internal_state: {}, is_complete: false };
+startReply = { reply: 'hi', internal_state: {}, is_complete: false };
 builder.startBuilderSession(); await sleep(30);
-sendReply = { response: 'ok', internal_state: {}, is_complete: false };
+sendReply = { reply: 'ok', internal_state: {}, is_complete: false };
 await say('/help', 30);
 result.beforeBuildLegacy = { sends: log.sends.map(s => s.message) };
 
@@ -193,18 +193,12 @@ builder.startBuilderSession(); await sleep(30);
 const afterStart = [...log.deletes];
 builder.resetBuilder();
 const afterReset = [...log.deletes];
-// a finished plain build (no design object) is NOT deleted: it stays until its TTL (D-025 of plan 276ef57a)
-reset(); builder.resetBuilder();
-startReply = { response: 'built', internal_state: {}, ...fields() };
-builder.startBuilderSession(); await sleep(30);
-builder.startBuilderSession(); await sleep(30);
-const plainDeletes = [...log.deletes];
 // an unfinished build is deleted as before
 reset(); builder.resetBuilder();
-startReply = { response: 'hi', internal_state: {}, is_complete: false };
+startReply = { reply: 'hi', internal_state: {}, is_complete: false };
 builder.startBuilderSession(); await sleep(30);
 builder.startBuilderSession(); await sleep(30);
-result.discard = { first, afterStart, afterReset, plainDeletes, unfinishedDeletes: [...log.deletes] };
+result.discard = { first, afterStart, afterReset, unfinishedDeletes: [...log.deletes] };
 
 out(result);
 setTimeout(() => process.exit(0), 100);

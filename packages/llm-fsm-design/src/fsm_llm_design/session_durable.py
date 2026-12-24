@@ -224,12 +224,12 @@ class DurableMixin(_SessionSurface):
         version = DraftVersion(
             number=row.number,
             kind=saved.kind,
-            artifact=row.artifact,
+            document=row.artifact,
             spec=spec,
             requirements=self._carry_lines(row.requirements),
             change=row.change,
             source=row.source,
-            warnings=[plain(f.message) for f in check.warnings],
+            warnings=tuple(plain(f.message) for f in check.warnings),
             is_valid=check.is_valid,
             created=row.created,
         )

@@ -19,7 +19,6 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.core.verify.roles import RoleFacts, read_facts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LiteLLMInterface, LLMInterface, resolve_model
@@ -70,17 +69,6 @@ _CHAT_CLOSING = (
 )
 
 
-def _safe_names(names: Iterable[str]) -> list[str]:
-    """The library names among ``names`` (a name the library would refuse is dropped)."""
-    kept: list[str] = []
-    for name in names:
-        try:
-            kept.append(safe_name(name))
-        except LibraryError:
-            continue
-    return kept
-
-
 def _is_build_message(line: str) -> bool:
     """True when ``line`` is only the words that ask for the build (``META_BUILD_TRIGGERS``)."""
     return str(line).strip().lower().rstrip(_TRIGGER_TAIL) in META_BUILD_TRIGGERS
@@ -108,9 +96,7 @@ class DesignSession(
     ``MetaBuilderAgent``; ``agent`` is an already built agent to wrap (the others then
     build none). ``library_dir`` is the library of ``load`` and the default save port;
     ``executables_dir`` and ``env_file`` go to the default child-process run port;
-    ``run_ports`` (``{kind: RunPort}``) and ``save_port`` inject the seams;
-    ``overwrite_names`` are names a save may replace though this session did not create
-    them. ``roles`` is the operator's names-only ``RoleFacts``, never a reply or a request
+    ``run_ports`` (``{kind: RunPort}``) and ``save_port`` inject the seams. ``roles`` is the operator's names-only ``RoleFacts``, never a reply or a request
     field: with ``None`` a saved FSM that wears roles opens read-only (a wrapped ``agent``
     takes the same facts). Nothing raises for what a model writes. A reader of
     ``progress`` uses ``progress.current()`` or ``progress.listen``, never the session.
@@ -124,13 +110,10 @@ class DesignSession(
         registry: ExecutableRegistry | None = None,
         allow_executables: Iterable[str] = (),
         executables_dir: str | Path | None = None,
-        banner: str = "",
         run_ports: Mapping[str, RunPort] | None = None,
         save_port: SavePort | None = None,
         library_dir: str | Path | None = None,
         env_file: str | Path | None = None,
-        overwrite_names: Iterable[str] = (),
-        try_seconds: float | None = None,
         history_cap: int = HISTORY_CAP,
         clock: Callable[[], float] = time.time,
         agent: MetaBuilderAgent | None = None,
@@ -154,15 +137,13 @@ class DesignSession(
         self._agent.stage_hook = self.progress.agent_round
         self._llm = llm_interface
         self._registry = registry
-        self._banner = plain(banner, 300)
         self.executables_dir = executables_dir
         self.run_ports = dict(run_ports or {})
         self.save_port = save_port
         self._library_dir = Path(library_dir) if library_dir is not None else None
         self._env_file = env_file
-        self._try_seconds = try_seconds
         # the loaded and last saved names and the library files a save may replace
-        self._binding = LibraryBinding(_safe_names(overwrite_names))
+        self._binding = LibraryBinding()
         # the name the session is kept under (``save_session``), the names it created or resumed,
         # the state last written and the last failure line shown
         self._design_name = None
@@ -427,7 +408,7 @@ class DesignSession(
         label = safe_text(self._agent.meta_config.model, 80)
         current = self._history.current
         if current is None:
-            return DesignSnapshot(model_label=label, banner=self._banner)
+            return DesignSnapshot(model_label=label)
         check = self._check_of(current)
         editable, why = self._editable_of(current)
         rows = []
@@ -451,7 +432,6 @@ class DesignSession(
             editable=editable,
             editable_reason=why,
             model_label=label,
-            banner=self._banner,
             versions=rows,
             can_undo=self._history.can_undo,
             can_redo=self._history.can_redo,

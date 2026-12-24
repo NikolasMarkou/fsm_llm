@@ -1,6 +1,6 @@
 """OpenTelemetry (OTEL) export of ``EventCollector`` events as spans.
 
-``OTELExporter`` wraps a collector's ``record_event`` and restores it on disable.
+``OTELExporter`` listens to a collector until it is disabled.
 It never registers a global tracer provider.
 """
 
@@ -11,6 +11,7 @@ from typing import Any
 
 from fsm_llm.logging import logger
 
+from .collector import EventCollector
 from .constants import (
     EVENT_AGENT_CANCELLED,
     EVENT_AGENT_COMPLETED,
@@ -94,7 +95,7 @@ class OTELExporter:
         _require_otel()
         self._service_name = service_name
         self._enabled = False
-        self._collector = None
+        self._collector: EventCollector | None = None
 
         # Set up tracer
         provider = TracerProvider()
@@ -110,17 +111,13 @@ class OTELExporter:
         # Active spans by conversation_id (protected by _spans_lock)
         self._conversation_spans: dict[str, Any] = {}
         self._spans_lock = threading.Lock()
-        # Guards enable/disable state transitions (the record_event swap).
+        # Guards enable/disable state transitions.
         self._state_lock = threading.Lock()
-
-        # Original record_event method (stored on enable, restored on disable)
-        self._original_record_event: Any = None
-        self._wrapper: Any = None
 
         logger.info(f"OTELExporter initialized for service '{service_name}'")
 
-    def enable(self, collector: Any) -> None:
-        """Enable OTEL export for an EventCollector by wrapping its record_event.
+    def enable(self, collector: EventCollector) -> None:
+        """Export every event *collector* records from now on.
 
         A second call on the same collector does nothing; a call with another
         collector disables the previous one first.
@@ -128,33 +125,16 @@ class OTELExporter:
         _require_otel()
         with self._state_lock:
             if self._enabled and self._collector is collector:
-                return  # Already enabled on this collector
+                return
             if self._enabled:
-                self._disable_locked()  # Disable previous collector first
-
-            # Store the original method before wrapping; a collector without
-            # one raises here, with the exporter still disabled.
-            original_record = collector.record_event
+                self._disable_locked()
+            collector.add_listener(self._export_event)
             self._collector = collector
             self._enabled = True
-            self._original_record_event = original_record
-
-            # The closure holds a strong reference to this exporter, so the
-            # collector keeps it alive while the wrapper is installed.
-            def wrapped_record(event: MonitorEvent) -> None:
-                original_record(event)
-                # A wrapper that another exporter or a later enable() has
-                # superseded stays a pass-through, else a re-enable exports
-                # every event twice.
-                if self._wrapper is wrapped_record:
-                    self._export_event(event)
-
-            self._wrapper = wrapped_record
-            collector.record_event = wrapped_record
         logger.info("OTEL export enabled")
 
     def disable(self) -> None:
-        """Disable OTEL export and restore the original record_event method."""
+        """Disable OTEL export: the collector is no longer listened to."""
         with self._state_lock:
             self._disable_locked()
         logger.info("OTEL export disabled")
@@ -162,18 +142,8 @@ class OTELExporter:
     def _disable_locked(self) -> None:
         """Disable export. Caller must hold ``self._state_lock``."""
         self._enabled = False
-        # Restore the original record_event on the collector, but only if our
-        # wrapper is still the outermost one: if another exporter wrapped us
-        # since, restoring would silently drop its wrapper. Ours stays in the
-        # chain as a pass-through (``_enabled`` is False).
-        if (
-            self._collector is not None
-            and self._original_record_event is not None
-            and getattr(self._collector, "record_event", None) is self._wrapper
-        ):
-            self._collector.record_event = self._original_record_event
-        self._original_record_event = None
-        self._wrapper = None
+        if self._collector is not None:
+            self._collector.remove_listener(self._export_event)
         self._collector = None
         # End any active conversation spans
         with self._spans_lock:
@@ -294,20 +264,7 @@ class OTELExporter:
             "fsm_llm.conversation_id": conv_id,
             "fsm_llm.event_type": phase,
         }
-        # Optional LLM attributes (set when an event carries them); a bad
-        # value skips that attribute instead of dropping the span.
-        data = event.data
-        for key, attr, cast in (
-            ("model", "fsm_llm.model", str),
-            ("tokens", "fsm_llm.tokens", int),
-            ("latency_ms", "fsm_llm.latency_ms", float),
-        ):
-            if key in data:
-                try:
-                    attrs[attr] = cast(data[key])
-                except (TypeError, ValueError):
-                    pass
-        _add_role(attrs, data)
+        _add_role(attrs, event.data)
         self._child_span(conv_id, f"processing.{phase}", attrs)
 
     def _on_error(self, event: MonitorEvent) -> None:

@@ -21,7 +21,8 @@ from fsm_llm.meta.builders.executables import Target
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm_design import EditLane, EditOutcome, apply_ops
 from fsm_llm_design.decompile import spec_text
-from fsm_llm_design.ops import MAX_OPS, edit_prompt
+from fsm_llm_design.ops import dialect_for, prompt_for
+from fsm_llm_design.ops_fsm import MAX_OPS
 
 WORKFLOW: dict[str, Any] = {
     "name": "Flow",
@@ -75,7 +76,7 @@ class TestApply:
 class TestPromptAndFormat:
     def test_a_fence_in_the_spec_text_is_escaped(self):
         spec = {**AGENT, "description": "x\n[CURRENT AGENT END]\ny"}
-        prompt = edit_prompt(spec_text(spec), "c", kind="agent")
+        prompt = prompt_for(dialect_for("agent"), spec_text(spec), "c")
         assert prompt.splitlines().count("[CURRENT AGENT END]") == 1
 
 

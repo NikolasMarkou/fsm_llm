@@ -16,8 +16,8 @@ const doc = (...ids) => ({
 const AB = doc('a', 'b'), ABC = doc('a', 'b', 'c');
 const versionsOf = (n, current = n) => Array.from({ length: n }, (_, i) => ({ number: i + 1, source: i ? 'adopt' : 'build', change: '', is_valid: true, warning_count: 0, current: i + 1 === current }));
 const mk = (over = {}) => ({
-    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm', banner: '',
-    versions: versionsOf(1), can_undo: false, can_redo: false, suggestions: [], check: null, diff: null, run: null, progress: null, ...over,
+    active: true, kind: 'fsm', loaded_name: null, session_name: null, editable: true, editable_reason: '', model_label: 'm',
+    versions: versionsOf(1), can_undo: false, can_redo: false, suggestions: [], check: null, diff: null, run: null, ...over,
 });
 const fields = a => ({ is_complete: true, artifact: a, artifact_json: JSON.stringify(a, null, 2), artifact_type: 'fsm', is_valid: true, runnable: true });
 
@@ -50,7 +50,7 @@ const chipOff = cmd => html('builder-chips').includes(`data-cmd="${cmd}" data-fk
 const drawn = () => ['a', 'b', 'c'].filter(id => html('builder-result-svg').includes(`>${id}<`));
 async function open(designObj, artifact) {
     builder.resetBuilder(); log.commands.length = 0; log.visualize = 0; el('builder-chat').html.length = 0;
-    startReply = { response: 'opened', internal_state: {}, ...fields(artifact), design: designObj };
+    startReply = { reply: 'opened', internal_state: {}, ...fields(artifact), design: designObj };
     builder.startBuilderSession(); await sleep(40);
 }
 async function say(text, ms = 40) { el('builder-message-input').value = text; builder.sendBuilderMessage(); await sleep(ms); }
@@ -76,7 +76,6 @@ result.handEdit = {
     drawn: drawn(),
     readOnly: design.isReadOnly(),
     editButton: el('builder-edit-btn').style.display,
-    canAdopt: design.canAdopt(),
     undoChipOff: chipOff('undo'),
     redoChipOff: chipOff('redo'),
     versionButtons: (html('design-versions').match(/data-design="goto"[^>]*>/g) ?? []).map(b => b.includes(' disabled')),

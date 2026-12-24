@@ -1,7 +1,7 @@
 """The FastAPI application of the monitor and the state it shares.
 
 Owns the ``app`` object, the process-wide state that ``configure()`` rebinds
-(``_manager``, ``_api_key``, ``_CORS_ORIGIN_REGEX``) and the guards that read it
+(``_manager``, ``_api_key``) and the guards that read it
 (the Host and Origin checks, the middleware, the API-key dependency, the
 WebSocket authorisation). A rebound name is read only here: a
 ``from .application import _api_key`` elsewhere would bind a stale copy.
@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import threading
 from collections.abc import AsyncGenerator
 from concurrent.futures import ThreadPoolExecutor
@@ -111,8 +110,7 @@ _CORS_ORIGINS: list[str] = _env_list("FSM_LLM_MONITOR_CORS_ORIGINS") or [
     "http://localhost:8420",
     "http://127.0.0.1:8420",
 ]
-# No default origin regex (a localhost pattern trusted every local dev server on any port); same-origin requests need no entry.
-_CORS_ORIGIN_REGEX: str | None = None
+# Never add an origin regex (a localhost pattern trusted every local dev server on any port); same-origin requests need no entry.
 
 # Host header allow-list (DNS-rebinding defence). "*" disables the check.
 # "testserver" is the Host Starlette's TestClient sends.
@@ -131,7 +129,6 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
-    allow_origin_regex=_CORS_ORIGIN_REGEX,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -190,8 +187,6 @@ def _origin_allowed(origin: str | None, host_header: str | None) -> bool:
     if origin == "null":
         return False
     if "*" in _CORS_ORIGINS or origin in _CORS_ORIGINS:
-        return True
-    if _CORS_ORIGIN_REGEX and re.fullmatch(_CORS_ORIGIN_REGEX, origin):
         return True
     if not host_header:
         return False
@@ -319,7 +314,7 @@ def configure(
         ``FSM_LLM_MONITOR_TRUSTED_HOSTS``). ``["*"]`` disables the check (needed
         when serving on a LAN address).
     """
-    global _manager, _CORS_ORIGINS, _CORS_ORIGIN_REGEX, _api_key
+    global _manager, _CORS_ORIGINS, _api_key
     # Raise on an empty or whitespace-only api_key before any global changes; never store it or map it to None (that would silently open the monitor).
     checked_api_key(api_key)
     new_api_key = (
@@ -345,15 +340,11 @@ def configure(
         _TRUSTED_HOSTS[:] = trusted_hosts
     if cors_origins is not None:
         _CORS_ORIGINS[:] = cors_origins
-        _CORS_ORIGIN_REGEX = None  # Disable regex when explicit origins are provided
         # This mutates FastAPI's middleware kwargs, which Starlette reads only until
         # the first request: do not call configure() after startup.
         for middleware in app.user_middleware:
-            if hasattr(middleware, "kwargs"):
-                if "allow_origins" in middleware.kwargs:
-                    middleware.kwargs["allow_origins"] = cors_origins
-                if "allow_origin_regex" in middleware.kwargs:
-                    middleware.kwargs["allow_origin_regex"] = None
+            if "allow_origins" in getattr(middleware, "kwargs", {}):
+                middleware.kwargs["allow_origins"] = cors_origins
 
     # Close the old manager (log sink, live runs), but never the one
     # being re-installed: configure(manager=current, api_key=...) rotates the key.

@@ -730,11 +730,11 @@ class TestMonitorRoutes:
     def test_builder_start_is_400_and_builds_no_agent(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import fsm_llm.meta.builder as meta
+        from fsm_llm_design import session
 
         built: list[object] = []
         monkeypatch.setattr(
-            meta, "MetaBuilderAgent", lambda config: built.append(config)
+            session, "MetaBuilderAgent", lambda *args, **_: built.append(args)
         )
         resp = self._client().post("/api/builder/start", json={})
         assert resp.status_code == 400, resp.text

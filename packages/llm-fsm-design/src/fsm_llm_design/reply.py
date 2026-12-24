@@ -10,8 +10,7 @@ asked) and ``refused`` (one that could not).
 
 from __future__ import annotations
 
-import copy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any
 
@@ -47,8 +46,7 @@ class DesignSnapshot:
 
     Before the first build ``active`` is false. ``diff`` is set only when the call that made
     the snapshot compared two versions; ``run`` is the report of the last try while the
-    version it ran is current; ``progress`` is always ``None`` here (the route reads the
-    holder).
+    version it ran is current.
     """
 
     active: bool = False
@@ -58,7 +56,6 @@ class DesignSnapshot:
     editable: bool = False
     editable_reason: str = ""
     model_label: str = ""
-    banner: str = ""
     versions: list[dict[str, Any]] = field(default_factory=list)
     can_undo: bool = False
     can_redo: bool = False
@@ -66,30 +63,10 @@ class DesignSnapshot:
     check: dict[str, Any] | None = None
     diff: dict[str, Any] | None = None
     run: dict[str, Any] | None = None
-    progress: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """A deep copy of the snapshot as the ``design`` object of the wire contract."""
-        return copy.deepcopy(
-            {
-                "active": self.active,
-                "kind": self.kind,
-                "loaded_name": self.loaded_name,
-                "session_name": self.session_name,
-                "editable": self.editable,
-                "editable_reason": self.editable_reason,
-                "model_label": self.model_label,
-                "banner": self.banner,
-                "versions": self.versions,
-                "can_undo": self.can_undo,
-                "can_redo": self.can_redo,
-                "suggestions": self.suggestions,
-                "check": self.check,
-                "diff": self.diff,
-                "run": self.run,
-                "progress": self.progress,
-            }
-        )
+        return asdict(self)
 
 
 @dataclass(frozen=True)

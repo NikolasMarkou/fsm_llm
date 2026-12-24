@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import gc
-import sys
 import threading
 import time
 from unittest import mock
@@ -26,11 +25,11 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-import fsm_llm.meta.builder as meta_builder
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import ConversationBusyError, ModelNotConfiguredError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm_design import session as session_module
 from fsm_llm_monitor.constants import MAX_ROOM_ATTEMPTS
 from fsm_llm_monitor.definitions import (
     BuilderSendRequest,
@@ -53,7 +52,7 @@ from fsm_llm_monitor.server import (
     routes_builder,
     support,
 )
-from tests.test_fsm_llm_monitor.support import _manager
+from tests.test_fsm_llm_monitor.support import AgentDouble, _manager, hold_session
 
 _BOUND_SECONDS = 20.0  # a hard bound on every wait, never the thing that decides
 
@@ -69,10 +68,7 @@ class _Rig:
     def agent_class(self) -> type:
         rig = self
 
-        class _Agent:
-            def __init__(self, config=None):
-                self.config = config
-
+        class _Agent(AgentDouble):
             def _work(self, message: str) -> str:
                 if message == "boom":
                     raise RuntimeError("worker failed at once")
@@ -86,18 +82,12 @@ class _Rig:
                     raise RuntimeError("worker failed after its request gave up")
                 return "hello"
 
-            def start(self, message):
+            def start(self, message="", *, artifact_type=None):
                 # a start carries no message: a test steers it through the model name
-                return self._work(getattr(self.config, "model", ""))
+                return self._work(self.meta_config.model)
 
             def send(self, message):
                 return self._work(message)
-
-            def is_complete(self):
-                return False
-
-            def get_internal_state(self):
-                return {"phase": "collect", "turn_count": 0}
 
         return _Agent
 
@@ -117,7 +107,7 @@ def _reset() -> None:
 @pytest.fixture
 def rig(monkeypatch):
     rig = _Rig()
-    monkeypatch.setattr(meta_builder, "MetaBuilderAgent", rig.agent_class())
+    monkeypatch.setattr(session_module, "MetaBuilderAgent", rig.agent_class())
     configure(manager=_manager())  # no key: the gate is off
     _reset()
     yield rig
@@ -217,6 +207,9 @@ class TestAStartReservesItsSlotBeforeTheModelCall:
                 "response",
                 "is_complete",
                 "internal_state",
+                "design",
+                "reply",
+                "reply_kind",
             }
             assert body["response"] == "hello"
             assert body["session_id"] in builder_sessions._builder_store.sessions
@@ -224,9 +217,12 @@ class TestAStartReservesItsSlotBeforeTheModelCall:
 
         _run(rig, main)
 
-    def test_the_429_comes_before_the_501_and_the_400(self, rig, monkeypatch):
+    def test_the_429_comes_before_the_400(self, rig, monkeypatch):
+        def no_model(_name):
+            raise ModelNotConfiguredError("no model is set")
+
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 0)
-        monkeypatch.setitem(sys.modules, "fsm_llm.meta.builder", None)
+        monkeypatch.setattr(routes_builder, "resolve_model", no_model)
 
         async def main():
             with pytest.raises(HTTPException) as refused:
@@ -392,17 +388,6 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
 
         _run(rig, main)
 
-    def test_a_missing_meta_builder_is_a_501_and_leaves_no_slot(self, rig, monkeypatch):
-        monkeypatch.setitem(sys.modules, "fsm_llm.meta.builder", None)
-
-        async def main():
-            with pytest.raises(HTTPException) as refused:
-                await routes_builder.api_builder_start(BuilderStartRequest(model="m"))
-            assert refused.value.status_code == 501
-            assert not _pending()
-
-        _run(rig, main)
-
     def test_no_model_is_a_400_and_leaves_no_slot(self, rig, monkeypatch):
         def no_model(_name):
             raise ModelNotConfiguredError("no model is set")
@@ -420,10 +405,10 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
 
     def test_a_construction_failure_leaves_no_slot(self, rig, monkeypatch):
         class Broken:
-            def __init__(self, config=None):
+            def __init__(self, config=None, **_kwargs):
                 raise RuntimeError("cannot build the agent")
 
-        monkeypatch.setattr(meta_builder, "MetaBuilderAgent", Broken)
+        monkeypatch.setattr(session_module, "MetaBuilderAgent", Broken)
 
         async def main():
             assert (
@@ -440,10 +425,10 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
         self, rig, monkeypatch
     ):
         class Broken:
-            def __init__(self, config=None):
+            def __init__(self, config=None, **_kwargs):
                 raise RuntimeError("cannot build the agent")
 
-        monkeypatch.setattr(meta_builder, "MetaBuilderAgent", Broken)
+        monkeypatch.setattr(session_module, "MetaBuilderAgent", Broken)
 
         async def main():
             async with _client() as client:
@@ -462,10 +447,10 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
 
     def test_a_value_error_in_construction_is_the_mapped_400(self, rig, monkeypatch):
         class Refusing:
-            def __init__(self, config=None):
+            def __init__(self, config=None, **_kwargs):
                 raise ValueError("temperature out of range")
 
-        monkeypatch.setattr(meta_builder, "MetaBuilderAgent", Refusing)
+        monkeypatch.setattr(session_module, "MetaBuilderAgent", Refusing)
 
         async def main():
             async with _client() as client:
@@ -482,7 +467,7 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
         def cancelled(_req):
             raise asyncio.CancelledError
 
-        monkeypatch.setattr(routes_builder, "_build_start_agent", cancelled)
+        monkeypatch.setattr(routes_builder, "_new_session", cancelled)
 
         async def main():
             with pytest.raises(asyncio.CancelledError):
@@ -524,7 +509,7 @@ class TestAFailureAfterTheRequestGaveUpIsRetrieved:
 
     def test_a_send_that_fails_after_its_504(self, rig, monkeypatch):
         monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 0.05)
-        builder_sessions._builder_store.sessions["s1"] = (rig.agent_class()(), 0.0)
+        hold_session("s1", rig.agent_class()())
 
         async def main():
             status = await _status_of(
@@ -572,7 +557,6 @@ _PATHS = (
     "success",
     "worker_error",
     "no_model",
-    "no_meta_builder",
     "construction",
     "timeout",
     "cancel",
@@ -601,15 +585,13 @@ class TestNoPathLeaksASlot:
             raise ModelNotConfiguredError("no model is set")
 
         class Broken:
-            def __init__(self, config=None):
+            def __init__(self, config=None, **_kwargs):
                 raise RuntimeError("cannot build the agent")
 
         if path == "no_model":
             fault.setattr(routes_builder, "resolve_model", no_model)
-        elif path == "no_meta_builder":
-            fault.setitem(sys.modules, "fsm_llm.meta.builder", None)
         elif path == "construction":
-            fault.setattr(meta_builder, "MetaBuilderAgent", Broken)
+            fault.setattr(session_module, "MetaBuilderAgent", Broken)
         elif path in ("timeout", "cancel", "late_failure"):
             fault.setattr(routes_builder, "_LLM_OPERATION_TIMEOUT", 0.05)
 

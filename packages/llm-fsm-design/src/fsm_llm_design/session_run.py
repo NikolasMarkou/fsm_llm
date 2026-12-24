@@ -46,11 +46,6 @@ class TryMixin(_SessionSurface):
         refused = self._unrunnable(current)
         if refused is not None:
             return refused
-        seconds = (
-            self._try_seconds
-            if self._try_seconds is not None
-            else TRY_SECONDS[current.kind]
-        )
         try:
             with self.progress.call("run"):
                 report = self._port(current.kind).run(
@@ -61,7 +56,7 @@ class TryMixin(_SessionSurface):
                     or "draft",
                     messages=tuple(messages),
                     inputs=dict(inputs) if inputs else None,
-                    max_seconds=seconds,
+                    max_seconds=TRY_SECONDS[current.kind],
                 )
         except Exception as e:  # a port must not raise; one that does is a report
             report = RunReport.errored(current.kind, f"{type(e).__name__}: {e}")

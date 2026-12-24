@@ -37,7 +37,7 @@ Server guards:
 
 - Never relax a check of `server/application.py`: one strict CSP on every path (`/api/docs` and `/redoc` included, they share the origin that holds the key), the Host allow-list on every request, the Origin check on `POST`, `PUT`, `PATCH`, `DELETE` and on `/ws`, the body cap `MAX_REQUEST_BODY_BYTES` (a declared length in `_security_guard`, an undeclared one in `_BodyCapMiddleware`, which stays the outermost layer).
 - A route that changes state or returns run data carries `dependencies=_GATED`. The key arrives as `Authorization: Bearer <key>` or `X-API-Key` and is compared by `security.api_key_matches`; it never goes into a URL. A blank `api_key` is a `ValueError`, never "no key".
-- `configure()` derives `_api_key` again on every call (the argument, else `FSM_LLM_MONITOR_API_KEY`, else none). The names it rebinds (`_manager`, `_api_key`, `_CORS_ORIGIN_REGEX`) are read only in `application.py`: an import of one elsewhere binds a stale copy.
+- `configure()` derives `_api_key` again on every call (the argument, else `FSM_LLM_MONITOR_API_KEY`, else none). The names it rebinds (`_manager`, `_api_key`) are read only in `application.py`: an import of one elsewhere binds a stale copy.
 - Route modules register on import and FastAPI matches in registration order: do not reorder the imports of `server/__init__.py` (`TestRegistrationOrder`), and register a fixed path before a `{name}` path of the same prefix.
 
 What a request may never supply or run:
@@ -66,7 +66,7 @@ Runtime:
 - No module of `instance_manager/` imports `server`, and no mixin, helper or `surface.py` imports the shell `manager.py` (two contracts of `.importlinter`): a new module there joins both contract source lists, and a name one mixin calls on another is declared in `surface.py`.
 - Blocking work of a route goes to `asyncio.to_thread`, under `support._bounded` when it needs a limit. A timed-out thread keeps running, so a builder slot stays busy until its worker really ends. The `/ws` gather runs on its own tick pool, never on the loop or the default executor.
 - Cancel sets a `CancelToken` that both an agent run and a Steps run read between steps; a model or tool call in flight is not interrupted.
-- Path depth: `server/` finds `static/` and `templates/` one level above itself and `instance_manager/examples.py` finds `examples/` with `parents[4]`; a wrong depth is silent (no presets).
+- Path depth: `server/` finds `static/` and `templates/` one level above itself and `instance_manager/examples.py` finds `examples/` with `parents[5]`; a wrong depth is silent (no presets).
 
 Wire strings, never renamed with an identifier:
 
@@ -113,7 +113,7 @@ Exceptions: `MonitorError(FSMError)` with `MonitorInitializationError`, `MetricC
 | anything else | 500 `Internal server error`, the text logged only |
 
 - Before any route: 400 `invalid host header`, 403 `cross-origin request refused`, 413 `request body too large`, 401 `missing or invalid API key`. A request model failure is FastAPI's 422 with a list in `detail`.
-- A `_bounded` timeout is a 504. Builder: 404 unknown session, 409 busy, 429 at `MAX_BUILDER_SESSIONS` or `MAX_ABANDONED_BUILDERS`, 501 without the meta-builder; a design command that cannot apply is a 200 with `reply_kind` `refused`.
+- A `_bounded` timeout is a 504. Builder: 404 unknown session, 409 busy, 429 at `MAX_BUILDER_SESSIONS` or `MAX_ABANDONED_BUILDERS`; a design command that cannot apply is a 200 with `reply_kind` `refused`.
 - A feature whose flag was not given answers 404: `library not configured`, `okf not configured`, `skills not configured`, `no event log` (`GET /api/runs`, `GET /api/eventlog/{id}`).
 - CLI: a directory flag that names a file, a bad `--roles` file or a `--tools` path that is no directory is one stderr line and exit 1; a tool file that does not load is one `warning:` line and is skipped; Ctrl-C exits 130.
 - `snapshot_from_api` returns `None` on any exception. A damaged event log line stops the reading there (`corrupt_after_seq`).
