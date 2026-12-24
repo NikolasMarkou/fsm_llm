@@ -58,13 +58,6 @@ class EventCollector:
         self._lock = threading.Lock()
         self._sources: list[Callable[[], None]] = []
         self._listeners: list[Callable[[MonitorEvent], None]] = []
-        self._zero_counters()
-
-        # Loguru sink ID for cleanup
-        self._log_sink_id: int | None = None
-
-    def _zero_counters(self) -> None:
-        """Set every metric counter to nothing seen."""
         self._total_events = 0
         self._total_errors = 0
         self._total_transitions = 0
@@ -76,6 +69,9 @@ class EventCollector:
         self._total_agent_iterations = 0
         self._total_tool_calls = 0
 
+        # Loguru sink ID for cleanup
+        self._log_sink_id: int | None = None
+
     @staticmethod
     def _slice_after(
         buffer: deque[Any], total: int, cursor: int, limit: int
@@ -84,8 +80,8 @@ class EventCollector:
         at most ``limit``, plus the cursor to use next time.
 
         Records that fell out of the bounded buffer are skipped (the cursor
-        jumps over them). A cursor ahead of ``total`` (the collector was
-        cleared) restarts from the beginning of the buffer.
+        jumps over them). A cursor ahead of ``total`` (of another
+        collector) restarts from the beginning of the buffer.
         """
         if cursor > total:
             cursor = total - len(buffer)
@@ -246,13 +242,6 @@ class EventCollector:
                 )
         except Exception as e:
             raise MetricCollectionError(f"Failed to collect metrics: {e}") from e
-
-    def clear(self) -> None:
-        """Clear all collected data; the totals restart at zero."""
-        with self._lock:
-            self._events.clear()
-            self._logs.clear()
-            self._zero_counters()
 
     def forget_conversations(self, conversation_ids: Iterable[str]) -> None:
         """Stop counting ``conversation_ids`` as active (for a log no longer read: its

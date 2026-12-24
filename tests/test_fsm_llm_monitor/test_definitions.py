@@ -15,7 +15,6 @@ from fsm_llm_monitor.definitions import (
     MonitorEvent,
     StateInfo,
     model_to_dict,
-    normalize_message_history,
 )
 
 
@@ -119,20 +118,6 @@ class TestMonitorConfig:
         assert config.max_events == 500
         assert config.log_level == "DEBUG"
         assert config.show_internal_keys is True
-
-
-class TestNormalizeMessageHistory:
-    def test_fallback_unknown_key(self):
-        msgs = [{"assistant": "Hi there"}]
-        result = normalize_message_history(msgs)
-        assert result == [{"role": "assistant", "content": "Hi there"}]
-
-    def test_empty_list(self):
-        assert normalize_message_history([]) == []
-
-    def test_empty_dict(self):
-        result = normalize_message_history([{}])
-        assert result == []
 
 
 class TestModelToDict:

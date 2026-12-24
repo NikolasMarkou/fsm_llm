@@ -41,12 +41,9 @@ async def api_conversations(
     include_ended: bool = True,
 ) -> list[dict[str, Any]]:
     mgr = get_manager()
-    try:
-        snapshots = await asyncio.to_thread(
-            mgr.get_all_conversation_snapshots, include_ended=include_ended
-        )
-    except MonitorError as e:
-        _raise_http(e, "list conversations")
+    snapshots = await asyncio.to_thread(
+        mgr.get_all_conversation_snapshots, include_ended=include_ended
+    )
     return [s.model_dump() for s in snapshots]
 
 
@@ -65,12 +62,9 @@ async def api_activity(
 ) -> list[dict[str, Any]]:
     """Get unified activity list: FSM conversations and agent tasks."""
     mgr = get_manager()
-    try:
-        items = await asyncio.to_thread(
-            mgr.get_all_activity_snapshots, include_ended=include_ended
-        )
-    except MonitorError as e:
-        _raise_http(e, "list activity")
+    items = await asyncio.to_thread(
+        mgr.get_all_activity_snapshots, include_ended=include_ended
+    )
     return [item.model_dump() for item in items]
 
 
@@ -79,10 +73,7 @@ async def api_events(
     limit: Annotated[int, Query(ge=1, le=MAX_QUERY_LIMIT)] = 50,
 ) -> list[dict[str, Any]]:
     mgr = get_manager()
-    try:
-        events = mgr.get_events(limit=limit)
-    except MonitorError as e:
-        _raise_http(e, "list events")
+    events = mgr.get_events(limit=limit)
     return [e.model_dump() for e in events]
 
 
@@ -97,10 +88,7 @@ async def api_logs(
         raise HTTPException(
             status_code=422, detail=f"level must be one of {', '.join(LOG_LEVELS)}"
         )
-    try:
-        logs = mgr.global_collector.get_logs(limit=limit, level=name)
-    except MonitorError as e:
-        _raise_http(e, "list logs")
+    logs = mgr.global_collector.get_logs(limit=limit, level=name)
     return [r.model_dump() for r in logs]
 
 
