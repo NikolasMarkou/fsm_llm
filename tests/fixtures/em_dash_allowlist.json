@@ -1,6 +1,6 @@
 {
  "CHANGELOG.md": 63,
- "constraints.txt": 4,
+ "constraints.txt": 3,
  "examples/agents/debate/run.py": 1,
  "examples/agents/eval_opt_structured/run.py": 1,
  "examples/agents/evaluator_optimizer/run.py": 1,
@@ -46,7 +46,7 @@
  "packages/llm-fsm-monitor/src/fsm_llm_monitor/static/utils/format.js": 1,
  "packages/llm-fsm-monitor/src/fsm_llm_monitor/static/utils/graph.js": 1,
  "packages/llm-fsm-monitor/src/fsm_llm_monitor/static/utils/markdown.js": 1,
- "pyproject.toml": 6,
+ "pyproject.toml": 4,
  "src/fsm_llm/agents/prompts.py": 2,
  "src/fsm_llm/context/layout/extraction.py": 1,
  "src/fsm_llm/engine/kinds/conversation/fields.py": 3,

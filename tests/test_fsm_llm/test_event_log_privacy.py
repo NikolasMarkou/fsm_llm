@@ -257,7 +257,8 @@ class TestAShapeLog:
         assert "arguments" not in call
         ask = next(e for e in events if e["type"] == "approval/request")
         assert ask["argument_keys"] == ["a", "b", "card"] and "arguments" not in ask
-        assert b"4111" not in tree_bytes(tmp_path / "ev")
+        # the whole number: four digits of it turn up in a random conversation id
+        assert b"4111 1111" not in tree_bytes(tmp_path / "ev")
         budget = next(e for e in events if e["type"] == "decision")
         assert (budget["kind"], budget["budget"]) == ("budget_spent", "steps")
 
