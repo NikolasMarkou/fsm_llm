@@ -189,7 +189,7 @@ class DataExtractionResponse(BaseModel):
         description=(
             "Values the bulk extraction proposed for an already-stored key that "
             "the provenance rule refused to apply and that the user's message "
-            "contains (D-032); empty on every other turn"
+            "contains; empty on every other turn"
         ),
     )
 
@@ -197,7 +197,7 @@ class DataExtractionResponse(BaseModel):
         default=False,
         description=(
             "True when the bulk extraction call of this turn raised, so a value "
-            "the user restated may not have been stored (D-050)"
+            "the user restated may not have been stored"
         ),
     )
 
@@ -264,7 +264,7 @@ class ResponseGenerationResponse(BaseModel):
         default=False,
         description=(
             "True when the provider cut the reply off at max_tokens: the message "
-            "is a fragment or the cut-off apology (plan 0068b055 D-025)"
+            "is a fragment or the cut-off apology"
         ),
     )
 
@@ -343,6 +343,5 @@ class FieldExtractionResponse(BaseModel):
         default=False,
         description=(
             "True when the provider cut the extraction reply off at max_tokens "
-            "(plan 0068b055 D-025)"
         ),
     )

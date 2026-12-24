@@ -180,7 +180,7 @@ class LLMUsage(LLMCallCounts):
     with at least one call appear) and
     sums to the totals. A snapshot is a copy: later calls do not change it.
 
-    ``by_role`` (plan 32019baf, step 22) is the same counters per ROLE name, in the shape
+    ``by_role`` is the same counters per ROLE name, in the shape
     ``fsm_llm.runtime.usage.usage_by_role`` gives from an event log (a role label, plus ``"-"``
     for a call no role scope covers). A meter knows no roles, so ``usage()`` of an interface and
     ``RoleCatalog.usage()`` leave it empty (a connection is not a role: two roles may share one,

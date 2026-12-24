@@ -472,7 +472,7 @@ class CallStateConfig(CallApplication):
     ``_sub_conversation_summary`` to the caller. It applies to a FRAME target (a ``choose``
     target included); a call that resolves to a tool has no history to give and ends
     ``failed/push_failed`` (the target is known only at run time, so the loader cannot say).
-    ``spawn`` (5.0, default false; plan b437dce8 step 11) starts the target as a run of its OWN
+    ``spawn`` (5.0, default false) starts the target as a run of its OWN
     (its own conversation tree and event log, hosted by the ``Runner`` the run was started
     under) and lets the parent move on: the engine writes the final record
     ``{status: ok, mode: spawn, handle}`` once the Runner accepted the child, and the child's

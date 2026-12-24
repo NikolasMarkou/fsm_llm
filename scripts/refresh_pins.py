@@ -1,9 +1,8 @@
 #!/usr/bin/env python
 """Propose newer pins for litellm and mcp: the newest release that has aged and fits the matrix.
 
-Stdlib only, Python 3.11+. This is the script behind `.github/workflows/refresh-pins.yml`
-(roadmap row 0.10, plan d454fd62 step 110); the workflow runs it weekly, then the whole suite,
-and only then opens a pull request. Run by hand:
+Stdlib only, Python 3.11+. This is the script behind `.github/workflows/refresh-pins.yml`:
+the workflow runs it weekly, then the whole suite, and only then opens a pull request. Run by hand:
 
     refresh_pins.py [--packages litellm mcp] [--constraints constraints.txt]
                     [--pyproject pyproject.toml] [--workflow .github/workflows/python-package.yml]
@@ -31,7 +30,7 @@ A release is eligible only when ALL of these hold (each one fails closed):
   `==` and `!=`). A version `3.N` is tested at both `3.N.0` and `3.N.9999`, so a bound that cuts
   inside a minor series (`>=3.11.5`) excludes the release instead of guessing the runner patch.
 * same major as the CURRENT pin: this script never crosses a major version; that is a human
-  decision (D-025: bump deliberately). `litellm>=1.109.0,<2.0` and `mcp>=2.2,<3` already say so;
+  decision (bump deliberately). `litellm>=1.109.0,<2.0` and `mcp>=2.2,<3` already say so;
   the rule holds even if a range is widened by hand.
 * inside the declared range (`[project]` dependencies, extras and dependency groups of
   `pyproject.toml`), OR excluded only by an upper bound (`<` or `<=`) of the same major: then the

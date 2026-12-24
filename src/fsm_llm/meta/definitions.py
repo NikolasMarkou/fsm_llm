@@ -61,7 +61,7 @@ class MetaBuilderConfig(BaseModel):
     ``max_turns`` caps ``send`` calls; ``max_repair_rounds`` and ``max_repair_seconds`` bound
     the repair loop of an FSM build.
 
-    A standalone model (plan f2de25c6 D-016) with fields of its own. It is
+    A standalone model with fields of its own. It is
     ``extra="forbid"``: every setting of an agent that the meta-builder never reads
     (``max_iterations``, ``instructions``, ``enable_prompt_cache``, ``max_history_size``,
     ``output_schema``, ``reflect_every_n``, ``auto_summarize_after``,
@@ -126,7 +126,7 @@ class MetaBuilderConfig(BaseModel):
 class MetaBuilderResult(BaseModel):
     """Result of a meta-builder session.
 
-    A standalone model (plan f2de25c6 D-016) with fields of its own: it holds
+    A standalone model with fields of its own: it holds
     the build and how it ended, and nothing of an agent trace. ``status`` is how the session
     ended (``success`` is derived from it, so ``MetaBuilderResult(success=...)`` is refused);
     ``run_result()`` projects it onto the core ``RunResult`` envelope.

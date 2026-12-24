@@ -106,7 +106,7 @@ class LLMStateConfig(BaseModel):
             "Executable ids offered to the model as native tool calls: a closed list, or a "
             "JsonLogic expression (evaluated over the state's scoped context) that selects a "
             "list of ids from it. The provider schema of each is built from its contract at "
-            "run time (plan 2026-12-18 D-007/D-013)"
+            "run time"
         ),
     )
     extract: list[str] | None = Field(
@@ -114,8 +114,7 @@ class LLMStateConfig(BaseModel):
         min_length=1,
         description=(
             "Public context keys the reply fills: the model is asked for ONE JSON object "
-            "holding them and each is written to the context key of its name (plan "
-            "2026-12-18 D-011)"
+            "holding them and each is written to the context key of its name"
         ),
     )
     tool_choice: str | None = Field(

@@ -33,10 +33,8 @@ The examples scorer is `scripts/eval_examples.py`, a script of the checkout that
 not in the wheel. Run it from the repository root, or pass `--examples-dir`, since
 `examples/` is resolved from the current directory. `fsm-llm-eval` is installed with
 the package (`fsm_llm.eval`, extra `eval`) and runs conversation evaluations only;
-`python -m fsm_llm.eval` is the same program. Two behaviours differ from the removed
-`scripts/eval.py`: an `--output-dir` that already holds files is refused (exit 1)
-instead of reused, and usage errors exit 1 instead of argparse's 2 (exit 2 now means
-below `--fail-under`).
+`python -m fsm_llm.eval` is the same program. An `--output-dir` that already holds files is
+refused (exit 1), and exit 2 means below `--fail-under`.
 
 Output goes to a new `evaluation/<timestamp>_<hash>_<model>/` (`_2`, `_3`, ... appended if that name exists) containing:
 - `scorecard.md` -- human-readable results with scores, timing, and category breakdown
@@ -65,7 +63,7 @@ A run is comparable only with a run over the same examples, scorer version and m
 |----------|-------|-------|
 | `basic/` | Core FSM conversations | Extraction, transitions, response quality |
 | `intermediate/` | Multi-state FSMs | Complex transitions, context accumulation |
-| `advanced/` | Stacking, handlers, concurrency | FSM stacking, handler hooks, context isolation |
+| `advanced/` | Stacking, the event log, concurrency | FSM stacking, observers, context isolation |
 | `classification/` | Intent classification | Classification accuracy, routing correctness |
 | `agents/` | Agent patterns | Tool use, iteration control, agent composition |
 | `reasoning/` | Structured reasoning | Reasoning engine, validation, FSM stacking |

@@ -165,7 +165,7 @@ class _ScalarSpec(_Model):
 
 
 class PropertySpec(_ScalarSpec):
-    """One property of an object entry (D-016): a scalar type and its bounds."""
+    """One property of an object entry: a scalar type and its bounds."""
 
     type: Literal["string", "integer", "number", "boolean"]
 
@@ -209,8 +209,8 @@ class ItemSpec(_ScalarSpec):
     """The entries of an ``array`` option: one scalar type and its bounds, a flat object or JSON.
 
     ``type = "object"`` declares ``properties`` (at most ``MAX_ITEM_PROPERTIES``, scalar only, no
-    nesting): an entry is an object with exactly those keys, each required (D-016). ``type =
-    "json"`` declares nothing: an entry is any bounded nested JSON value (D-021).
+    nesting): an entry is an object with exactly those keys, each required. ``type =
+    "json"`` declares nothing: an entry is any bounded nested JSON value.
     """
 
     type: Literal["string", "integer", "number", "boolean", "object", "json"]

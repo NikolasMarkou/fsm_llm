@@ -21,7 +21,7 @@ from fsm_llm.tools import ToolCall
 class ApprovalRequest(BaseModel):
     """A request for human approval before an action. For a call a ``call`` state applies in place,
     ``call_digest`` and ``conversation_id`` (the run's root, its handle) identify THIS call: the key an
-    out-of-band approver stores its pending answer under (D-041). Read-only: no decision reads them."""
+    out-of-band approver stores its pending answer under. Read-only: no decision reads them."""
 
     tool_name: str
     parameters: dict[str, Any] = Field(default_factory=dict)

@@ -86,9 +86,8 @@ class Reason(_Vocabulary):
     (a crash, a fork inside the running window), or a frame that can no
     longer be proved or run; nothing is re-run. ``PROMPT_TOO_LARGE``: a run ended because a
     request was refused for a system prompt or user message over the cap
-    (``PromptTooLargeError``); no request was sent and no provider was involved (plan 276ef57a
-    D-048). ``MALFORMED_OUTPUT``: a model reply that carried a tool call the provider could not
-    read, which no provider outage and no unexpected error describes. ``TOOL_TIMEOUT``: a
+    (``PromptTooLargeError``); no request was sent and no provider was involved.
+    ``MALFORMED_OUTPUT``: a model reply that carried a tool call the provider could not read, which no provider outage and no unexpected error describes. ``TOOL_TIMEOUT``: a
     primitive (a tool applied in place by a ``call`` state) stopped waiting past the tool's own
     timeout. The outcome is UNKNOWN: the tool may still run and its side effect may still land,
     so a host must not assume it did not happen. The record's status is ``failed`` (so the
@@ -161,13 +160,13 @@ class Lifecycle(_Vocabulary):
 
 
 class MessageSource(_Vocabulary):
-    """Who sent a message or an input to a run (roadmap C4 and 1.17).
+    """Who sent a message or an input to a run.
 
     ``run/start`` records it (``run``) and so does ``turn/start`` of a turn with a user
     message (``message_source``; ``user`` when no scope is set). ``RUN`` is a parent run
     that derived the context, ``REMOTE_CLIENT`` a caller over a protocol, ``SIMULATOR`` the
     user simulator. A record only: nothing decides on it, except the notice rule of
-    ``engine/api/notices.py`` (plan b437dce8 D-016): a ``run`` notice is labelled untrusted data and
+    ``engine/api/notices.py``: a ``run`` notice is labelled untrusted data and
     refused while a conversation waits for an approval.
     """
 
@@ -203,7 +202,7 @@ def current_message_source() -> MessageSource:
 
 
 class ToolErrorCode(_Vocabulary):
-    """Why a tool call did not return a value (roadmap row 1.16).
+    """Why a tool call did not return a value.
 
     Set where the cause is known, never by matching message text:
     ``UNKNOWN_TOOL`` (the name is not registered), ``INVALID_ARGS`` (the arguments
@@ -222,7 +221,7 @@ class ToolErrorCode(_Vocabulary):
 
 
 class Purpose(_Vocabulary):
-    """Why a model call was made (roadmap row 1.15): the label of an LLM event.
+    """Why a model call was made: the label of an LLM event.
 
     Written on ``llm/request``, ``llm/response`` and ``provider/error`` from a ContextVar
     scope (``fsm_llm.llm.purpose``), never from a request field: a purpose moves no request
@@ -242,7 +241,7 @@ class Purpose(_Vocabulary):
 
 
 class LlmFailureCode(_Vocabulary):
-    """Why a model call failed (roadmap row 1.15): the ``failure_code`` of ``provider/error``.
+    """Why a model call failed: the ``failure_code`` of ``provider/error``.
 
     Set from the exception class, never from message text, except the one existing
     garbled-tool-call marker (``MALFORMED_RESPONSE``). ``HTTP_ERROR`` is any other HTTP

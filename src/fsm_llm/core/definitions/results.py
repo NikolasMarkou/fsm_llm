@@ -142,7 +142,7 @@ class AdvanceResult(BaseModel):
         state is silent (empty ``response_instructions``): no LLM call is made
         and nothing is appended to the history for it. ``API.advance`` follows it
         with the greeting of a child FSM a call state pushed at the end of the step,
-        joined by one newline (plan baa37f40, D-023): the reply of the step as a
+        joined by one newline: the reply of the step as a
         whole, so a silent parent and a greeting child give the greeting alone.
       - ``ended``: ``True`` when ``state_after`` is terminal.
       - ``result``: the ``StateResult`` (``status``, ``reason``) the terminal ``state_after``

@@ -136,7 +136,7 @@ class ParallelStateConfig(BaseModel):
     key to the output ``value`` (the whole list of entries), or to ``aggregate`` and
     ``aggregate.<field>`` (the value of the ``aggregate`` tool, a key of it).
 
-    ``join`` (plan b437dce8 step 8, roadmap 3B.2, 4.5; ``None`` is ``"all"``): ``"all"`` is met by
+    ``join`` (``None`` is ``"all"``): ``"all"`` is met by
     every branch ``ok`` and always runs every branch; ``"any"`` is met by one ``ok`` and
     ``{"quorum": n}`` by ``n`` (at most the number of branches of a fixed list). Once an
     ``any`` or a ``quorum`` join is met no branch starts: a branch that never started is

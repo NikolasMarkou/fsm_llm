@@ -50,7 +50,6 @@ Written from the working tree. Run the command, then review the diff in the same
 | `fixtures/api_snapshot.txt` | `make api-snapshot` |
 | `fixtures/em_dash_allowlist.json` | `python -m tests.test_fsm_llm_regression.test_em_dash_ratchet --write` |
 | `fixtures/executables/` (the corpus and its index) | `python -m tests.executables_corpus --write` |
-| `fixtures/request_rows_golden.json` | `python -m tests.test_fsm_llm.request_rows_corpus --write`, only when a request or an outcome is meant to change |
 | `fixtures/executables/builtin_pin.json` | `python -m tests.test_fsm_llm_agents.test_builtin_pin --write` |
 | `test_fsm_llm_agents/fixtures/shipped_pattern_findings.json` | `python -m tests.test_fsm_llm_agents.test_shipped_pattern_findings --write` |
 | `src/fsm_llm/reasoning/strategies/classifier.json` (one state of it) | `python -m tests.test_fsm_llm_reasoning.classifier_file --write` |
@@ -62,7 +61,8 @@ Parity goldens record what the code answered before a refactor. They are written
 - `fixtures/builder_prompt_bytes.json` and `fixtures/role_overlay_request_bytes.json`: `python -m tests.test_fsm_llm_meta.builder_bytes_corpus --write --parent COMMIT` and `python -m tests.test_fsm_llm.role_overlay_corpus --write --parent COMMIT`, run on an extracted copy of the parent.
 - `fixtures/conversation_list_golden.json`: `python -m tests.test_fsm_llm_monitor.conversation_list_corpus --write PATH` from an archive of its base commit; the tree never rewrites it.
 - `fixtures/agent_preview_golden.json`: `python tests/test_fsm_llm_agents/agent_preview_cells.py --write PATH`, run with `PYTHONPATH` on an archive of the parent.
-- `fixtures/run_context_parity_golden.json`, `test_fsm_llm_agents/fixtures/native_fc_golden_requests.json`, and the records `fixtures/executables/graph_mode_expected.json` and `handler_expected_wave2.json` (read by `handler_frozen.py` and `wave2_frozen.py`) have no command in this tree: they are not regenerated and never edited by hand.
+- `test_fsm_llm_agents/fixtures/native_fc_golden_requests.json` and the record `fixtures/executables/graph_mode_expected.json` (read by `handler_frozen.py`) have no command in this tree: they are not regenerated and never edited by hand.
+- `test_fsm_llm_agents/test_request_bytes.py` compares every request a pattern sends with its recorded one. A golden no test compares holds nothing: delete the data with the comparison.
 - The golden table of the examples scorer's rubric (`test_fsm_llm_eval/test_scoring.py`) is edited only for a deliberate rubric change.
 
 The secret-filter corpora (`test_fsm_llm/fixtures/context_key_corpus.py`, `holdout_key_corpus.py`, `census_key_corpus.py`) are hand-written labelled data, each with a role stated in its docstring and asserted by `test_context_unit.py`. They must not import the filter they measure. Do not delete, relabel or regenerate a row to improve a rate, do not merge the corpora, and add names from real vocabulary, never from the filter's own word lists. Credential values are synthetic.
