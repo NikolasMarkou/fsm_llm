@@ -133,7 +133,6 @@ _POSITIONS = [
     "requires",
     "var",
     "read_keys",
-    "write_keys",
     "handler_only",
     "synth_inputs",
     "synth_return_keys",
