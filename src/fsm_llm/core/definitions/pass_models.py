@@ -246,6 +246,8 @@ class ResponseGenerationResponse(BaseModel):
     Generated after all data extraction and transitions are complete.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     message: str = Field(
         ...,
         description="Final user-facing message",
