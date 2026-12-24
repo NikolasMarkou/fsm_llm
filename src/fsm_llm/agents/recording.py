@@ -38,19 +38,6 @@ def next_step_number(trace: list[Any]) -> int:
     return len(trace) + 1
 
 
-def with_feedback(message: str, delta: dict[str, Any]) -> dict[str, Any]:
-    """An executor delta whose message also reaches the next think turn.
-
-    The message is stored as ``tool_result`` (transient) and as ``agent_feedback``,
-    which stays until it has been read. A key of *delta* wins.
-    """
-    return {
-        ContextKeys.TOOL_RESULT: message,
-        ContextKeys.AGENT_FEEDBACK: message,
-        **delta,
-    }
-
-
 def record_tool_step(
     context: dict[str, Any],
     *,
