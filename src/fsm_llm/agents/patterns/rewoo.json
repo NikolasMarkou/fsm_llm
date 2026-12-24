@@ -360,9 +360,6 @@
       "max_iterations": 10
     },
     "agent": {
-      "evidence_keys": [
-        "evidence_status"
-      ],
       "context_seed": {
         "evidence_status": [],
         "rewoo_trace": []

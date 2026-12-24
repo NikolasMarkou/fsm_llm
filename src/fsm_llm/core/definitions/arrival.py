@@ -71,7 +71,8 @@ class ComputedResult(BaseModel):
     """A ``State.result`` with a JsonLogic expression for ``status``, ``reason`` or both.
 
     It reads the context, ``visits`` and ``last_reply`` when the outcome of the run is read,
-    after the reply of the state; the engine then reports a ``StateResult``.
+    after the reply of the state, a key that holds a blank text as missing; the engine then
+    reports a ``StateResult``.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

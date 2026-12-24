@@ -585,9 +585,6 @@
       ]
     },
     "agent": {
-      "evidence_keys": [
-        "step_results"
-      ],
       "context_seed": {
         "observations": [],
         "plan_steps": [],

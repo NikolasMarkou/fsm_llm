@@ -1,8 +1,8 @@
-"""The answer and verdict rules some patterns add to the standard outcome.
+"""The answer rules some patterns add to the standard one.
 
-The standard rules are the functions of ``agents.outcome``. A pattern whose answer is not
+The standard rule is ``outcome.standard_answer``. A pattern whose answer is not
 "the first answer key with text, else the last reply" says so here, once, in
-``RULES``, and ``AgentVerdict`` reads it by the ``judge`` of the pattern's spec.
+``RULES``, and ``AgentVerdict`` reads it by the ``answer_rule`` of the pattern's spec.
 """
 
 from __future__ import annotations
@@ -11,42 +11,26 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
-from fsm_llm.agents.adapt_subtasks import normalize_operator
 from fsm_llm.agents.constants import (
     ContextKeys,
     ErrorMessages,
     NativeFCContextKeys,
     StopReason,
 )
-from fsm_llm.agents.outcome import (
-    RunTrace,
-    forced_stop_reason,
-    run_outcome,
-    standard_answer,
-)
+from fsm_llm.agents.outcome import standard_answer
 from fsm_llm.agents.recording import artifact_text
-from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
+from fsm_llm.core.definitions import DEFAULT_CALL_RESULT_KEY
 from fsm_llm.core.definitions.results import llm_reply
-from fsm_llm.logging import logger
 
 __all__ = [
-    "COMBINE_SHIPPED",
     "adapt_answer",
-    "adapt_cut_off_applies",
-    "adapt_outcome",
-    "adapt_source_keys",
     "chain_answer",
-    "chain_source_keys",
     "is_extraction_envelope",
     "last_reply",
     "native_answer",
     "native_clean",
     "subtask_entries",
 ]
-
-#: Set in the final context by ``adapt_answer`` when the COMBINE reply is the answer; an internal key, so the
-#: result's context never shows it.
-COMBINE_SHIPPED = "_adapt_combine_shipped"
 
 
 def chain_answer(final_context: dict[str, Any], responses: list[str]) -> str:
@@ -55,14 +39,6 @@ def chain_answer(final_context: dict[str, Any], responses: list[str]) -> str:
     chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
     last = artifact_text(chain_results[-1]).strip() if chain_results else ""
     return last or standard_answer(final_context, responses)
-
-
-def chain_source_keys(final_context: dict[str, Any]) -> list[str] | None:
-    """Where ``chain_answer`` reads the answer: the step result key, or ``None``."""
-    chain_results = final_context.get(ContextKeys.CHAIN_RESULTS, [])
-    if chain_results and artifact_text(chain_results[-1]).strip():
-        return [ContextKeys.CHAIN_STEP_RESULT]
-    return None
 
 
 def subtask_entries(final_context: dict[str, Any]) -> list[dict[str, Any]]:
@@ -109,15 +85,13 @@ def adapt_answer(final_context: dict[str, Any], responses: list[str]) -> str:
     """The answer of an ADaPT run.
 
     For a decomposed run the COMBINE reply, else the joined subtask answers; else the
-    attempt, else the last reply. Sets ``COMBINE_SHIPPED`` in *final_context* when the
-    COMBINE reply is the answer.
+    attempt, else the last reply.
     """
     entries = subtask_entries(final_context)
     if entries:
         # A decomposed run ships the non-empty COMBINE reply, not the joined parts; when COMBINE never ran the joined parts ship, never an envelope or an earlier reply.
-        if forced_stop_reason(final_context) is not StopReason.ENDED:
+        if final_context.get(ContextKeys.FORCED_STOP_REASON) != StopReason.ENDED:
             if reply := last_reply(responses):
-                final_context[COMBINE_SHIPPED] = True
                 return reply
         parts = [
             str(entry.get("answer")).strip()
@@ -134,77 +108,18 @@ def adapt_answer(final_context: dict[str, Any], responses: list[str]) -> str:
     return last_reply(responses) or ErrorMessages.NO_ANSWER
 
 
-def adapt_cut_off_applies(final_context: dict[str, Any]) -> bool:
-    """False when a cut of the last reply does not count.
-
-    That is a decomposed run whose COMBINE reply did not ship: the joined subtask
-    answers are whole.
-    """
-    return not (
-        subtask_entries(final_context) and not final_context.get(COMBINE_SHIPPED)
-    )
-
-
-def adapt_source_keys(final_context: dict[str, Any]) -> list[str] | None:
-    """Where ``adapt_answer`` reads the run's answer ."""
-    if subtask_entries(final_context):
-        # A decomposed run's answer is the COMBINE reply; the sub-runs flag their own cut-offs.
-        return None
-    attempt_result = final_context.get(ContextKeys.ATTEMPT_RESULT)
-    if isinstance(attempt_result, str) and attempt_result.strip():
-        return [ContextKeys.ATTEMPT_RESULT]
-    return None
-
-
-def adapt_outcome(
-    final_context: dict[str, Any], trace: RunTrace, answer_cut_off: bool = False
-) -> tuple[bool, StopReason]:
-    """The success rule of a decomposed run: its subtasks, never the combine text.
-
-    AND needs every executed subtask, OR needs one (``StopReason.EVIDENCE``). A forced
-    stop and a run with no executed subtask take the base rule, which counts the attempt
-    as the answer only when it was judged a success.
-    """
-    entries = subtask_entries(final_context)
-    if entries and forced_stop_reason(final_context) is None:
-        oks = [bool(entry.get("success")) for entry in entries]
-        operator = normalize_operator(final_context.get(ContextKeys.OPERATOR))
-        success = any(oks) if operator == "OR" else all(oks)
-        if not success:
-            logger.warning(
-                f"ADaPT decomposition failed ({operator}: {sum(oks)}/{len(oks)} "
-                "subtasks succeeded); marking success=False."
-            )
-            return False, StopReason.NO_RESULT
-        # the shipped COMBINE reply was cut at max_tokens
-        if answer_cut_off:
-            return False, StopReason.TRUNCATED
-        return True, StopReason.EVIDENCE
-    # Never hard-code success=True: apply the `_completion_is_real` guard, and count attempt_result as an answer key ONLY when attempt_succeeded is true.
-    attempt_keys = (
-        [ContextKeys.ATTEMPT_RESULT]
-        if final_context.get(ContextKeys.ATTEMPT_SUCCEEDED)
-        else None
-    )
-    return run_outcome(
-        final_context, trace, attempt_keys, answer_cut_off=answer_cut_off
-    )
-
-
 _N = NativeFCContextKeys
 
 
 def native_clean(final_context: dict[str, Any]) -> None:
-    """Clean the final context of a ``native_fc`` run in place before it is judged.
+    """Clean the final context of a ``native_fc`` run in place before it is read.
 
     The forced reply and a model reply that holds calls are removed, the carried trace
-    becomes ``agent_trace``, the carried cut-off record of the answering turn becomes
-    the run's, and the graph's own keys leave the result.
+    becomes ``agent_trace`` and the graph's own keys leave the result.
     """
     if llm_reply(final_context.get(_N.MODEL_REPLY)).get("calls"):
         del final_context[_N.MODEL_REPLY]
     final_context.setdefault(ContextKeys.AGENT_TRACE, final_context.get(_N.TRACE, []))
-    final_context[CONTEXT_KEY_CUT_OFF] = final_context.get(_N.CUT) or {}
     for key in (
         _N.FORCED_REPLY,
         _N.TRACE,
@@ -225,26 +140,18 @@ _Context = dict[str, Any]
 
 
 class Rules(NamedTuple):
-    """The answer and success rules of one pattern; ``None`` is the standard rule."""
+    """The answer rules of one pattern; ``None`` is the standard rule."""
 
     answer: Callable[[_Context, list[str]], str] | None = None
     #: called on the final context before the trace is read from it
     clean: Callable[[_Context], None] | None = None
-    source_keys: Callable[[_Context], list[str] | None] | None = None
-    cut_off_applies: Callable[[_Context], bool] | None = None
-    outcome: Callable[[_Context, RunTrace, bool], tuple[bool, StopReason]] | None = None
 
 
-#: ``PatternSpec.judge`` -> the rules it names.
+#: ``PatternSpec.answer_rule`` -> the rules it names.
 RULES: Mapping[str, Rules] = {
     "": Rules(),
-    "prompt_chain": Rules(answer=chain_answer, source_keys=chain_source_keys),
-    "adapt": Rules(
-        answer=adapt_answer,
-        source_keys=adapt_source_keys,
-        cut_off_applies=adapt_cut_off_applies,
-        outcome=adapt_outcome,
-    ),
+    "prompt_chain": Rules(answer=chain_answer),
+    "adapt": Rules(answer=adapt_answer),
     "native_fc": Rules(
         answer=lambda context, replies: native_answer(context), clean=native_clean
     ),

@@ -433,26 +433,16 @@
                       "var": "subtask_results"
                     },
                     {
-                      "or": [
+                      "and": [
                         {
-                          "var": "last_reply.cut"
+                          "!": {
+                            "var": "last_reply.cut"
+                          }
                         },
                         {
-                          "if": [
+                          "or": [
                             {
-                              "in": [
-                                {
-                                  "var": "operator"
-                                },
-                                [
-                                  "OR",
-                                  "or",
-                                  "Or"
-                                ]
-                              ]
-                            },
-                            {
-                              "none": [
+                              "all": [
                                 {
                                   "var": "subtask_results"
                                 },
@@ -462,14 +452,27 @@
                               ]
                             },
                             {
-                              "some": [
+                              "and": [
                                 {
-                                  "var": "subtask_results"
+                                  "in": [
+                                    {
+                                      "var": "operator"
+                                    },
+                                    [
+                                      "OR",
+                                      "or"
+                                    ]
+                                  ]
                                 },
                                 {
-                                  "!": {
-                                    "var": "success"
-                                  }
+                                  "some": [
+                                    {
+                                      "var": "subtask_results"
+                                    },
+                                    {
+                                      "var": "success"
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -478,31 +481,29 @@
                       ]
                     },
                     {
-                      "or": [
+                      "and": [
                         {
-                          "!": {
-                            "var": "attempt_succeeded"
-                          }
+                          "var": "attempt_succeeded"
+                        },
+                        {
+                          "var": "attempt_result"
                         },
                         {
                           "!": {
-                            "var": "attempt_result"
+                            "in": [
+                              "attempt_result",
+                              {
+                                "var": "last_reply.fields"
+                              }
+                            ]
                           }
-                        },
-                        {
-                          "in": [
-                            "attempt_result",
-                            {
-                              "var": "last_reply.fields"
-                            }
-                          ]
                         }
                       ]
                     }
                   ]
                 },
-                "failed",
-                "ok"
+                "ok",
+                "failed"
               ]
             }
           }

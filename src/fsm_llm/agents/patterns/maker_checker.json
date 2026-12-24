@@ -742,7 +742,6 @@
       "answer_keys": [
         "draft_output"
       ],
-      "judged": true,
       "context_seed": {
         "revision_count": 0
       },

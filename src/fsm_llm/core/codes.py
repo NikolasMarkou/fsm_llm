@@ -33,7 +33,6 @@ __all__ = [
     "ToolErrorCode",
     "current_message_source",
     "message_source",
-    "status_of_stop_reason",
 ]
 
 _E = TypeVar("_E", bound=Enum)
@@ -259,34 +258,3 @@ class LlmFailureCode(_Vocabulary):
     HTTP_ERROR = "http_error"
     CANCELLED = "cancelled"
     UNKNOWN = "unknown"
-
-
-_STOP_REASON_CODES: dict[str, tuple[Status, Reason | None]] = {
-    "answered": (Status.OK, None),
-    "evidence": (Status.OK, None),
-    "max_iterations": (Status.ABORTED, Reason.BUDGET_SPENT),
-    "ended": (Status.ABORTED, None),
-    "forced_pass": (Status.FAILED, None),
-    "stalled": (Status.FAILED, None),
-    "verification_failed": (Status.FAILED, None),
-    "no_result": (Status.FAILED, None),
-    "gate_failed": (Status.FAILED, None),
-    "truncated": (Status.FAILED, None),
-}
-
-
-def status_of_stop_reason(stop_reason: str) -> tuple[Status, Reason | None]:
-    """Map an agent run's ``detail["stop_reason"]`` to a status and a reason.
-
-    Lossy: only a spent ``max_iterations`` budget gets a reason (``budget_spent``).
-    The other forced stops map to ``failed`` and ``ended`` to ``aborted``, with no
-    reason; ``stop_reason`` stays the wire field and carries the detail. Raises
-    ``ValueError`` for a value it does not know.
-    """
-    try:
-        return _STOP_REASON_CODES[stop_reason]
-    except (KeyError, TypeError):
-        raise ValueError(
-            f"Invalid stop_reason: {stop_reason!r}. "
-            f"Must be one of {list(_STOP_REASON_CODES)}"
-        ) from None

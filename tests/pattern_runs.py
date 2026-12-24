@@ -310,8 +310,8 @@ def graph_variants(name: str) -> tuple[str, ...]:
     return ("approval",) if name.endswith("_approval") else ()
 
 
-#: ``(status, reason)`` of a graph terminal state to the ``StopReason`` the agent classes report: the
-#: lossy inverse of ``core.codes.status_of_stop_reason`` for the three endings of the react family.
+#: ``(status, reason)`` of a graph terminal state to the ``StopReason`` the agents report, for the three
+#: endings of the react family.
 _STOP_REASON_OF = {
     ("ok", None): "answered",
     ("aborted", "budget_spent"): "max_iterations",

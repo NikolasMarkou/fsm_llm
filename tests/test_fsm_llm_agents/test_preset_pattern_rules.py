@@ -1,7 +1,7 @@
 """A preset runs under the rules of the pattern it extends.
 
-The per-pattern facts of an ``Agent`` (the keys a caller may not seed, the keywords, the answer and
-success rules) follow the template of the file, not the id of the document: a preset has an id of
+The per-pattern facts of an ``Agent`` (the keys a caller may not seed, the keywords, the answer
+rule) follow the template of the file, not the id of the document: a preset has an id of
 its own and the template of its base.
 """
 

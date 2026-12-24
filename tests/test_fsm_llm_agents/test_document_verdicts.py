@@ -25,7 +25,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
-from fsm_llm.engine.kinds.primitives import ToolTargets
+from fsm_llm.engine.kinds.primitives import NoTargets
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.testing import ScriptedLLM
 from tests import pattern_runs as runs
@@ -162,19 +162,23 @@ class _Cut(runs.ScriptedModel):
         return found.model_copy(update={"truncated": cut})
 
 
-class _CutPlan(runs.ScriptedModel):
-    """The plan of the work was cut off; every reply is whole."""
+class _CutOnce(runs.ScriptedModel):
+    """Ask *nth* of one field was cut off; every reply is whole."""
+
+    def __init__(self, field: str, nth: int = 1) -> None:
+        super().__init__()
+        self.field, self.nth = field, nth
 
     def extract_field(self, request):
         found = super().extract_field(request)
-        return found.model_copy(update={"truncated": request.field_name == "subtasks"})
+        cut = request.field_name == self.field and self.counts[self.field] == self.nth
+        return found.model_copy(update={"truncated": cut})
 
 
-class _OnePattern(ToolTargets):
+class _OnePattern(NoTargets):
     """The document of one agent as a ``call`` target, beside its private tools."""
 
-    def __init__(self, tools: Any, definition: Any) -> None:
-        super().__init__(tools or ToolRegistry())
+    def __init__(self, definition: Any) -> None:
         self.definition = definition
 
     def resolve_target(self, target_id: str, *, conversation_id: str | None = None):
@@ -223,11 +227,9 @@ def _called(agent: Agent, llm: Any) -> tuple[str, str | None]:
         **{k: {"var": [k, v]} for k, v in seed.items() if k != "task"},
         **first.get("set", {}),
     }
-    targets = _OnePattern(
-        plan.graph_kwargs.get("tools"), FSMDefinition.model_validate(document)
-    )
+    targets = _OnePattern(FSMDefinition.model_validate(document))
     api = API.from_definition(
-        parent, llm_interface=llm, tools=targets.tools, targets=targets
+        parent, llm_interface=llm, tools=plan.graph_kwargs.get("tools"), targets=targets
     )
     try:
         cid, _ = api.start_conversation(seed)
@@ -313,5 +315,67 @@ def test_a_cut_plan_does_not_fail_the_work_that_was_done_and_told_whole():
             llm_interface=llm,
         )
 
-    assert _called(build(llm := _CutPlan()), llm) == ("ok", None)
-    assert build(_CutPlan()).run(runs._TASK).detail["stop_reason"] == "evidence"
+    assert _called(build(llm := _CutOnce("subtasks")), llm) == ("ok", None)
+    assert (
+        build(_CutOnce("subtasks")).run(runs._TASK).detail["stop_reason"] == "evidence"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "field", "nth"),
+    [
+        ("debate", "proposition", 2),
+        ("debate", "consensus_reached", 2),
+        ("maker_checker", "draft_output", 1),
+        ("evaluator_optimizer", "generated_output", 1),
+        ("prompt_chain", "chain_step_result", 2),
+        ("react", "should_terminate", 2),
+    ],
+)
+def test_a_cut_of_what_the_answer_rests_on_is_truncated(name, field, nth):
+    build = _BUILDS[name]
+    assert _called(build(llm := _CutOnce(field, nth)), llm) == ("failed", None)
+    result = build(_CutOnce(field, nth)).run(runs._TASK)
+    assert (result.status.value, result.detail["stop_reason"]) == (
+        "failed",
+        "truncated",
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "field", "nth"),
+    [
+        ("debate", "proposition", 1),
+        ("debate", "critique", 2),
+        ("react", "tool_input", 1),
+        ("reflexion", "evaluation_feedback", 1),
+        ("reflexion", "reflection", 1),
+    ],
+)
+def test_a_cut_of_what_was_replaced_or_only_noted_fails_nothing(name, field, nth):
+    result = _BUILDS[name](_CutOnce(field, nth)).run(runs._TASK)
+    assert (result.status.value, result.detail["stop_reason"]) == ("ok", "answered")
+
+
+@pytest.mark.parametrize(
+    ("name", "field"),
+    [
+        ("evaluator_optimizer", "generated_output"),
+        ("maker_checker", "draft_output"),
+        ("prompt_chain", "chain_step_result"),
+        ("debate", "proposition"),
+    ],
+)
+def test_a_blank_artifact_is_no_result(name, field):
+    class Blank(runs.ScriptedModel):
+        def extract_field(self, request):
+            found = super().extract_field(request)
+            return (
+                found.model_copy(update={"value": " \n"})
+                if request.field_name == field
+                else found
+            )
+
+    build = _BUILDS[name]
+    assert _called(build(llm := Blank()), llm) == ("failed", None)
+    assert build(Blank()).run(runs._TASK).detail["stop_reason"] == "no_result"

@@ -320,12 +320,9 @@ def check_option(name: str, spec: OptionSpec, value: object) -> Any:
 
 
 class AgentBlock(_Model):
-    """How an agent runs the FSM: which keys carry the answer and the proof, and its seed."""
+    """How an agent runs the FSM: which keys carry the answer, and its seed."""
 
     answer_keys: _Names = Field(default_factory=list)
-    success_keys: _Names = Field(default_factory=list)
-    evidence_keys: _Names = Field(default_factory=list)
-    judged: bool = False
     context_seed: dict[_Name, _Scalar | list[_Scalar]] = Field(
         default_factory=dict, max_length=EXECUTABLE_MAX_ITEMS
     )

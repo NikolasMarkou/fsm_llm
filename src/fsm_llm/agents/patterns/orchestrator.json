@@ -482,9 +482,6 @@
       "max_iterations": 10
     },
     "agent": {
-      "evidence_keys": [
-        "worker_results"
-      ],
       "context_seed": {
         "worker_results": []
       }

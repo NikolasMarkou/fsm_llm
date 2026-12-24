@@ -179,6 +179,17 @@ class TestHowItEnds:
         assert result.reason is Reason.RETURN_KEYS_MISSING
         assert result.detail["final_state"] == "member_failed"
 
+    def test_a_member_that_aborted_aborts_the_swarm(self) -> None:
+        stopped = _member("billing")
+        stopped["body"]["fsm"]["states"]["end"]["result"] = {
+            "status": "aborted",
+            "reason": "budget_spent",
+        }
+        result = _swarm(_member("triage", "billing"), stopped).run("bill")
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.detail["final_state"] == "member_failed"
+        assert result.detail["stop_reason"] == "no_result"
+
     def test_a_cancelled_run_is_a_value(self) -> None:
         token = CancelToken()
         token.cancel()

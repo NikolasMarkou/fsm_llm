@@ -8,7 +8,7 @@ state that applies one function here. A body returns every key it writes, never
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from fsm_llm.agents.constants import (
@@ -187,15 +187,12 @@ def run_turn(
         _K.FORCE_PENDING: force,
         _K.REPAIR_PENDING: repair,
         _K.STOP: _stop_reason(how, answer) if how else "",
-        _K.CUT: {} if asked else _cut_of(context, _K.MODEL_REPLY),
+        _K.CUT: not asked and _was_cut(context, _K.MODEL_REPLY),
     }
 
 
-def _cut_of(context: dict[str, Any], reply_key: str) -> dict[str, Any]:
-    """The cut-off record of the turn that wrote *reply_key*, ``{}`` for a whole reply."""
-    # the engine keeps the cut of an earlier reply too: never read the whole record as this turn's
-    fields = (context.get(CONTEXT_KEY_CUT_OFF) or {}).get("fields", [])
-    return {"fields": [reply_key]} if reply_key in fields else {}
+def _was_cut(context: Mapping[str, Any], reply_key: str) -> bool:
+    return reply_key in (context.get(CONTEXT_KEY_CUT_OFF) or {}).get("fields", ())
 
 
 def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any]:
@@ -217,7 +214,7 @@ def run_forced(context: dict[str, Any], *, tools: ToolRegistry) -> dict[str, Any
     return {
         _K.TRACE: trace,
         _K.FORCE_PENDING: False,
-        _K.CUT: _cut_of(context, _K.FORCED_REPLY),
+        _K.CUT: _was_cut(context, _K.FORCED_REPLY),
     }
 
 
@@ -238,5 +235,5 @@ def check_repair(
         _K.ANSWER: answer,
         _K.REPAIR_PENDING: False,
         _K.STOP: _stop_reason(context.get(_K.LOOP_END) or "", answer),
-        _K.CUT: _cut_of(context, _K.REPAIR_REPLY),
+        _K.CUT: _was_cut(context, _K.REPAIR_REPLY),
     }

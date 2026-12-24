@@ -446,7 +446,7 @@ class TestExtends:
             {"fsm": {"states": {}}},
             {"handlers": []},
             {"variants": {"v": []}},
-            {"agent": {"judged": True}},
+            {"agent": {"step_budget": 3}},
         ]:
             with subtests.test(body=body):
                 with pytest.raises(

@@ -1,8 +1,8 @@
 """``AgentVerdict``: the verdict of a finished ``Agent`` run.
 
-A mixin of ``Agent``. It applies the one outcome rule of ``agents.outcome``, with the
-answer and success rules a pattern's ``PatternSpec`` names in
-``pattern_judges.RULES``.
+A mixin of ``Agent``. Status and reason are the engine's reading of the document; this adds
+the answer (by the rule a pattern's ``PatternSpec`` names in ``pattern_answers.RULES``), the
+public outputs and the detail.
 """
 
 from __future__ import annotations
@@ -17,24 +17,20 @@ from fsm_llm import API
 from fsm_llm.agents.constants import (
     RESULT_DROPPED_CONTEXT_KEYS,
     ContextKeys,
-    ErrorMessages,
     StopReason,
 )
 from fsm_llm.agents.outcome import (
     RunTrace,
     build_trace,
-    run_outcome,
     standard_answer,
+    stop_reason_of,
 )
-from fsm_llm.agents.pattern_chain import chain_cut_off, is_chain, raw_context
-from fsm_llm.agents.pattern_graph import answer_marked_cut, carried_cut_off
-from fsm_llm.agents.pattern_judges import RULES, Rules
+from fsm_llm.agents.pattern_answers import RULES, Rules
+from fsm_llm.agents.pattern_chain import raw_context
 from fsm_llm.agents.pattern_specs import spec_of
-from fsm_llm.agents.recording import artifact_text
 from fsm_llm.agents.settings import AgentSettings
-from fsm_llm.agents.swarm_steps import swarm_end
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
-from fsm_llm.core.codes import status_of_stop_reason
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.kinds.frames import FrameView
@@ -64,38 +60,26 @@ class AgentVerdict:
         conversation_id = result.handle or ""
         final_state = str(result.detail.get("final_state", ""))
         steps = int(result.detail.get("steps", 0))
-        ended = not api.fsm_definition.states[final_state].transitions
         final_context = dict(data)
-        if conversation_id not in api.list_active_conversations() and not ended:
+        status, reason = result.status, result.reason
+        cut = {"reply": final_context.get(ContextKeys.ANSWER_TRUNCATED) is True}
+        if conversation_id in api.list_active_conversations():
+            cut |= raw_context(api, conversation_id).get(CONTEXT_KEY_CUT_OFF) or {}
+        elif api.fsm_definition.states[final_state].transitions:
             # closed from outside: no final state was reached, so it is a forced stop, not an answer
             final_context[ContextKeys.FORCED_STOP_REASON] = StopReason.ENDED.value
-        # The last turn's cut-off record rides out in `final_context` and is judged once in `_run_outcome`; never turn it into a stop reason here or read an earlier turn's cut.
-        elif cut := self._run_cut_off(api, conversation_id):
-            final_context[CONTEXT_KEY_CUT_OFF] = cut
-        run = self.envelope.body.agent_block
-        answer_keys = list(run.answer_keys) or None
+            status, reason = Status.ABORTED, None
         replies = [result.answer] if result.answer else []
-        answer = self._extract_answer(final_context, replies, answer_keys)
-        trace = self._build_trace(final_context, steps)
-        success_keys = list(run.success_keys) or None
-        success, stop_reason = self._run_outcome_of(
-            final_context,
-            trace,
-            answer_keys if success_keys is None else success_keys,
-            list(run.evidence_keys) or None,
-            judged=run.judged,
-            answer_cut_off=self._answer_was_cut_off(final_context, answer_keys),
-            answered=answer != ErrorMessages.NO_ANSWER,
+        answer = self._extract_answer(
+            final_context, replies, list(self.envelope.body.agent_block.answer_keys)
         )
-        if not success:
+        trace = self._build_trace(final_context, steps)
+        stop_reason = stop_reason_of(status, final_context, cut)
+        if status is not Status.OK:
             logger.warning(
                 f"Agent '{agent_type}' ended without success ({stop_reason.value}); "
                 "shipping its last answer."
             )
-        declared = swarm_end(self.envelope, api, final_state, data) if ended else None
-        if declared is not None:
-            stop_reason = StopReason.NO_RESULT
-        status, reason = declared or status_of_stop_reason(stop_reason.value)
         outputs = self._public_outputs(final_context)
         return result.model_copy(
             update={
@@ -129,30 +113,9 @@ class AgentVerdict:
             and not is_forbidden_context_entry(k, v)
         }
 
-    def _run_cut_off(
-        self, api: API | FrameView, conversation_id: str
-    ) -> dict[str, Any]:
-        """The cut-off record the run is judged on.
-
-        The last turn's, else the one a graph carried, else the marked cut of a vote; a
-        chain with gates adds the turn that entered a gate.
-        """
-        if conversation_id not in api.list_active_conversations():
-            return {}
-        record = raw_context(api, conversation_id).get(CONTEXT_KEY_CUT_OFF)
-        last = dict(record) if isinstance(record, dict) else {}
-        if is_chain(self.envelope):
-            return chain_cut_off(api, conversation_id, last)
-        if last:
-            return last
-        carried = carried_cut_off(api, conversation_id)
-        if not carried and answer_marked_cut(api, conversation_id):
-            return {"fields": list(self.envelope.body.agent_block.answer_keys)}
-        return carried
-
     @property
     def _rules(self) -> Rules:
-        return RULES[spec_of(self.envelope).judge]
+        return RULES[spec_of(self.envelope).answer_rule]
 
     def _extract_answer(
         self,
@@ -170,41 +133,6 @@ class AgentVerdict:
         if (clean := self._rules.clean) is not None:
             clean(final_context)
         return build_trace(final_context, iteration)
-
-    def _answer_was_cut_off(
-        self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
-    ) -> bool:
-        """True when the text that ships as the answer was cut off at ``max_tokens``.
-
-        For an answer drawn from context keys only a cut of one of those fields counts.
-        """
-        # Decide truncation where the answer source is known; never flag "the last reply was cut" for a pattern whose answer is a context key.
-        rules = self._rules
-        if rules.cut_off_applies is not None and not rules.cut_off_applies(
-            final_context
-        ):
-            return False
-        record = final_context.get(CONTEXT_KEY_CUT_OFF)
-        if not isinstance(record, dict) or not record:
-            return False
-        fields = record.get("fields") or []
-        # `[]` from a rule means that nothing in this run's own turns is the answer
-        if rules.source_keys is not None:
-            source = rules.source_keys(final_context)
-        else:
-            source = next(
-                (
-                    [key]
-                    for key in extra_answer_keys or []
-                    if artifact_text(final_context.get(key)).strip()
-                ),
-                None,
-            )
-        if source is None:
-            # a pattern that answers from executed work is judged on the reply alone, as its document is
-            by_work = self.envelope.body.agent_block.evidence_keys
-            return bool(record.get("reply") or (fields and not by_work))
-        return any(key in fields for key in source)
 
     def _try_parse_structured_output(
         self, answer: str, context: dict[str, Any] | None = None
@@ -277,27 +205,3 @@ class AgentVerdict:
 
         logger.warning(f"Structured output validation failed: {failure}")
         return None
-
-    def _run_outcome_of(
-        self,
-        final_context: dict[str, Any],
-        trace: RunTrace,
-        extra_answer_keys: list[str] | None,
-        execution_evidence_keys: list[str] | None,
-        *,
-        judged: bool,
-        answer_cut_off: bool,
-        answered: bool,
-    ) -> tuple[bool, StopReason]:
-        """``(success, stop_reason)`` by the pattern's rule, else by the one rule."""
-        if (rule := self._rules.outcome) is not None:
-            return rule(final_context, trace, answer_cut_off)
-        return run_outcome(
-            final_context,
-            trace,
-            extra_answer_keys,
-            execution_evidence_keys,
-            judged=judged,
-            answer_cut_off=answer_cut_off,
-            answered=answered,
-        )

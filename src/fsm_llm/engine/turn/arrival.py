@@ -95,8 +95,17 @@ def ended_result(
     ``last_reply``, so call it after the reply of the state. An expression that raises or
     yields no end status (``ok``, ``failed``, ``aborted``) or no ``Reason`` (null is none)
     gives ``failed/unexpected_error`` and one WARNING. A failure with no reason takes that of
-    the failed form record, the one of a state of *entered_from* first. Never raises.
+    the failed form record, the one of a state of *entered_from* first. Read once per run
+    and kept on *instance*. Never raises.
     """
+    if instance.ended_result is None:
+        instance.ended_result = _read_result(state, instance, entered_from)
+    return instance.ended_result
+
+
+def _read_result(
+    state: State, instance: FSMInstance, entered_from: Collection[str]
+) -> StateResult | None:
     declared = state.result
     if isinstance(declared, ComputedResult):
         declared = _computed(state, declared, instance)
@@ -109,10 +118,16 @@ def ended_result(
 def _computed(
     state: State, declared: ComputedResult, instance: FSMInstance
 ) -> StateResult:
-    """The literals the expressions of *declared* give now."""
+    """The literals the expressions of *declared* give now; a blank text reads as missing."""
     found: dict[str, Any] = {"status": declared.status, "reason": declared.reason}
     try:
-        data = instance.context.get_merged_data()
+        merged = instance.context.get_merged_data()
+        # a blank text is no result: whitespace would else read as an answer
+        data = {
+            key: value
+            for key, value in merged.items()
+            if not isinstance(value, str) or value.strip()
+        }
         data[CONTEXT_KEY_VISITS] = visit_overlay(data)
         data[CONTEXT_KEY_LAST_REPLY] = _last_reply(instance)
         for name, expression in declared.expressions.items():

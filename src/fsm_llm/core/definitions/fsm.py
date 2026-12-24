@@ -21,7 +21,7 @@ from fsm_llm.constants import (
 from fsm_llm.core.state_kinds import definition_problem, kind_of
 from fsm_llm.logging import logger
 
-from .arrival import arrival_problem
+from .arrival import StateResult, arrival_problem
 from .classification import ClassificationResult
 from .kinds import transcript_return_problem
 from .limits import CONVERSATION_SUMMARY_MAX_CHARS, SYNTHESIZE_ORIGIN
@@ -508,4 +508,8 @@ class FSMInstance(BaseModel):
 
     last_response_generation: ResponseGenerationResponse | None = Field(
         None, description="Last response generation for debugging"
+    )
+
+    ended_result: StateResult | None = Field(
+        None, description="The outcome of the run, once read in its terminal state"
     )

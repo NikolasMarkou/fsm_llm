@@ -1,33 +1,33 @@
 {
   "agents/adapt": {
-    "digest64": "a035dcccec17137814e56d65625c32556a44b09a448c494dd9a304dd86555fdc",
-    "fsm_id": "fsm_adapt_agent_a035dccc",
-    "sha256": "dc9ddc187d8a705cf211eb7dc2dc19875d94d1d83ddcd9aaba2c5c2091770e37"
+    "digest64": "ec745f8ca1881c9f0979c5031d10134bd9b01f5b0f2b6742ba02d1334bb0dcd0",
+    "fsm_id": "fsm_adapt_agent_ec745f8c",
+    "sha256": "9eac942e0a7ab988fd119eda8949e0ed38a9c6b652280d8fbde64b0a86781f84"
   },
   "agents/adapt_depth": {
-    "digest64": "abaa07f77a35efe4442bc71cb761d2a1320f7007c53e75c490edd2d11167f6aa",
-    "fsm_id": "fsm_adapt_agent_abaa07f7",
-    "sha256": "db970616f30a8423cd7238ce13d330b8da7ccd76108e7c2036427bdd4a58a6bf"
+    "digest64": "ed459568616c9bc41eb86ec63085cf70cc300636a9ac5cc6cb58f8ddbf591f97",
+    "fsm_id": "fsm_adapt_agent_ed459568",
+    "sha256": "d1c3664dd8964b348b5e00debfc191e612001e34afed78d8a0a9a5278f57b151"
   },
   "agents/debate": {
-    "digest64": "9234bf6887b05c31a0e982c63fe7f8bf8e60afba1de409a4a0fa0c34069955ad",
-    "fsm_id": "fsm_debate_agent_9234bf68",
-    "sha256": "a639532bfd8f098dfc7857a866d397ff337c69ad45a005e3f22ee13ad712e7a6"
+    "digest64": "4b3ed47ac7b2793b3cf768ce3488222c4175cf442f9a6028d7d5ea11c4477aab",
+    "fsm_id": "fsm_debate_agent_4b3ed47a",
+    "sha256": "a7744645a478288df25ad42013c92149e7547035380f6a87ff11ba1351e6d673"
   },
   "agents/debate_personas": {
-    "digest64": "f97f5286ad93f52844543adf1ba545b505ac3a599065e29626a66d1a3f4efd88",
-    "fsm_id": "fsm_debate_agent_f97f5286",
-    "sha256": "21dec94e3f35c2137b91b7454e1d44b8c00c9850a17b6a8e6cc26337bd0e4a18"
+    "digest64": "1211e8900124c2892502bbb86f778d4454030b88e9e8cfc888ef969aa1353f44",
+    "fsm_id": "fsm_debate_agent_1211e890",
+    "sha256": "e7d7774ff1ae9549d314e1a194e1c8815cbee6811aa6243fd3effcb95c2287cb"
   },
   "agents/evalopt": {
-    "digest64": "4de034e837ad2970f1de7117a68ba4f824c9dda25fa8a45f76ace81a05c276af",
-    "fsm_id": "fsm_evalopt_agent_4de034e8",
-    "sha256": "1911531dd754c026aec5da49e6258ee5b444c1545a06183ab7b0f54cf2cf02ae"
+    "digest64": "92d6d9f6b9ad0ca7c354b3fc0a1e0434849f4025be4acd80bb75266c57544288",
+    "fsm_id": "fsm_evalopt_agent_92d6d9f6",
+    "sha256": "5a55c331196a1f45e7f32ace5feced554098e8df4c68b7a068f24912895e2892"
   },
   "agents/evalopt_task": {
-    "digest64": "4de034e837ad2970f1de7117a68ba4f824c9dda25fa8a45f76ace81a05c276af",
-    "fsm_id": "fsm_evalopt_agent_4de034e8",
-    "sha256": "1911531dd754c026aec5da49e6258ee5b444c1545a06183ab7b0f54cf2cf02ae"
+    "digest64": "92d6d9f6b9ad0ca7c354b3fc0a1e0434849f4025be4acd80bb75266c57544288",
+    "fsm_id": "fsm_evalopt_agent_92d6d9f6",
+    "sha256": "5a55c331196a1f45e7f32ace5feced554098e8df4c68b7a068f24912895e2892"
   },
   "agents/maker_checker": {
     "digest64": "26c4b143e0f85fbaa1853469c7a0c5e9e8a684eb4ea9245a1950256a8a2030ec",
@@ -45,29 +45,29 @@
     "sha256": "34451eee91d06ef1aee7a78b2d3ffd01cc316d341d41e95a75f7046301d618ad"
   },
   "agents/native_fc": {
-    "digest64": "4e62b8bc1620150dc633f2f2670648429f37f4eee88654a93c0915dc3de02040",
-    "fsm_id": "fsm_native_fc_4e62b8bc",
-    "sha256": "30e35b970e36a1c3c334d71759c8b4f53cf0508d908617b364b9b5aaccda1573"
+    "digest64": "4e5b9b7af21a0d316f0e12fbcc28d56906681e38ead43c0fd6937d896e447d31",
+    "fsm_id": "fsm_native_fc_4e5b9b7a",
+    "sha256": "e1015437269939fc847801913b5ed661f69188f9b1ebb9fa0bbc270d2448f15e"
   },
   "agents/native_fc_forced": {
-    "digest64": "ba5f83450fd76359a96713b40f31013a6518b7227bcd1c1e76bf548a738da36f",
-    "fsm_id": "fsm_native_fc_ba5f8345",
-    "sha256": "a0b214ffb2f6badb870f265b8990d702210d88ec627871c896a73fe9564e9add"
+    "digest64": "081c3b790f24897ed0aa09e7ea7bc9c2ad78b2d1a08d8b2e390dc4619a2fe07c",
+    "fsm_id": "fsm_native_fc_081c3b79",
+    "sha256": "a67ed157424e7ff142fde5061de32bb57cebebc754f73902bb76a0d914cc4333"
   },
   "agents/native_fc_forced_repair": {
-    "digest64": "5886dec6cd79f2e5cc5fcb25fdbf210a978f48a8c0044b33867b9327623b5904",
-    "fsm_id": "fsm_native_fc_5886dec6",
-    "sha256": "f758750f57e1e4116e5942610e28f156fb91cb484212640caebdee8137514e80"
+    "digest64": "cdd0c59d638b75dba157ac17217ec01d10decc7e6a9c49b43478e6d6a7b1c1ee",
+    "fsm_id": "fsm_native_fc_cdd0c59d",
+    "sha256": "182979156dfb564e738a49726bb4c57089af530ad8bb7f7c806a0d9fb7404708"
   },
   "agents/native_fc_repair": {
-    "digest64": "131769ac02647ed048c0c56a34435ef76ea26061c8c5311dd1b6f7543fd88c41",
-    "fsm_id": "fsm_native_fc_131769ac",
-    "sha256": "c0e70de3b3b1619c6537f18e20f77cc33ecdcdfb50c391b18b570030bb3bb742"
+    "digest64": "75297485a45c3b810f78f19792c0f9aeb01e31df57c372177e9d06460a36d94c",
+    "fsm_id": "fsm_native_fc_75297485",
+    "sha256": "27329cd8dbd44281fb978ad1f42d0c7cbac18c1f74264a71b168e9945de080dc"
   },
   "agents/native_fc_undeclared_forced": {
-    "digest64": "4e62b8bc1620150dc633f2f2670648429f37f4eee88654a93c0915dc3de02040",
-    "fsm_id": "fsm_native_fc_4e62b8bc",
-    "sha256": "30e35b970e36a1c3c334d71759c8b4f53cf0508d908617b364b9b5aaccda1573"
+    "digest64": "4e5b9b7af21a0d316f0e12fbcc28d56906681e38ead43c0fd6937d896e447d31",
+    "fsm_id": "fsm_native_fc_4e5b9b7a",
+    "sha256": "e1015437269939fc847801913b5ed661f69188f9b1ebb9fa0bbc270d2448f15e"
   },
   "agents/orchestrator": {
     "digest64": "651be3ba62f91ca01b3c3316b176f21d25482b6dd5833b1d3a8556332d9ec9f9",
@@ -110,14 +110,14 @@
     "sha256": "047640fdb16fd20bbdbe1b546a882558c35783d2ff7b985861b9eea25b1a6d43"
   },
   "agents/prompt_chain_gates": {
-    "digest64": "7ffdaac2a99db31a4b39d7da7cc0fc02e53e898b3b9ffded69489ef207dba15e",
-    "fsm_id": "fsm_prompt_chain_agent_7ffdaac2",
-    "sha256": "55e6eff72f2f3f9c38ab793a4e05e5ebc96c7142216d26dfd769f44ce897d2a5"
+    "digest64": "9d1bec9b5a56f074963a3546f63e62ee7ec4234a08edf10c03612edadf3ffb8b",
+    "fsm_id": "fsm_prompt_chain_agent_9d1bec9b",
+    "sha256": "10074ddf4cf18fc026080dc0495d37080147c38671242ee0e46cf3123f93bddf"
   },
   "agents/prompt_chain_one": {
-    "digest64": "026a324b6205cd86d46920badfc064e84f191139d8693c7e76fa72964348ad93",
-    "fsm_id": "fsm_prompt_chain_agent_026a324b",
-    "sha256": "a05df290e9592f228e9e0220103c05b0e2ae0a6aa2ff947b3161d079193de23d"
+    "digest64": "337d53df4266a3efc6d9f0fed466262bb9e5dcebafd338f597eaa55d110c5574",
+    "fsm_id": "fsm_prompt_chain_agent_337d53df",
+    "sha256": "68bf1407ba11d745ccf3f7844954c2cbd152ca0d19d8b2edf127e81e914c470a"
   },
   "agents/react": {
     "digest64": "5b895ec74742587f032ee76ec4c6757d405130d6bcada1c9a08520721d9b93f7",

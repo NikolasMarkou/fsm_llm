@@ -113,6 +113,13 @@ class TestReading:
     def test_an_expression_reads_the_reply_of_its_own_state(self, rule, llm, status):
         assert _ended({"status": rule}, llm).status.value == status
 
+    @pytest.mark.parametrize(
+        ("value", "status"), [(" \n", "failed"), ("", "failed"), ("0", "ok")]
+    )
+    def test_a_blank_text_reads_as_missing(self, value, status):
+        rule = {"status": {"if": [{"var": "made"}, "ok", "failed"]}}
+        assert _ended(rule, context={"made": value}).status.value == status
+
     def test_a_cut_reply_is_still_cut_after_a_silent_state(self):
         first = {
             "conversation": {"purpose": "p", "response_instructions": "Speak."},
@@ -155,7 +162,7 @@ class TestReading:
         await flow.api.arun_until_terminal(flow.cid, max_steps=10)
         record = flow.record()
         assert (record["status"], record["reason"]) == ("failed", "unexpected_error")
-        assert warned()
+        assert len(warned()) == 1
 
 
 class TestLoading:

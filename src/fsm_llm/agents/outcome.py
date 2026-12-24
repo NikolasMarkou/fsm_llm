@@ -1,6 +1,6 @@
 """The outcome rule of a finished agent run and the helpers of ``Agent`` and its mixins.
 
-``run_outcome`` is the one success rule; ``pattern_judges`` holds the exceptions.
+The status of a run is its document's own (``State.result``); ``stop_reason_of`` labels it.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from fsm_llm.agents.constants import (
-    FORCED_STOP_REASONS,
     MISPLACED_AGENT_KWARGS,
     RUN_OUTPUT_KEYS,
     ContextKeys,
@@ -23,6 +22,7 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.recording import artifact_text
 from fsm_llm.constants import has_internal_prefix
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
@@ -31,6 +31,14 @@ from fsm_llm.tools import ToolCall
 
 #: The value shown for each input key of a graph trace entry (the graph never records the value).
 TRACE_INPUT_OMITTED = "<omitted>"
+
+#: The executed work of the patterns that answer from it.
+_WORK_KEYS = (
+    ContextKeys.EVIDENCE_STATUS,
+    ContextKeys.STEP_RESULTS,
+    ContextKeys.SUBTASK_RESULTS,
+    ContextKeys.WORKER_RESULTS,
+)
 
 
 @dataclass
@@ -79,64 +87,6 @@ def standard_answer(
     return ErrorMessages.NO_ANSWER
 
 
-def has_execution_evidence(
-    final_context: dict[str, Any],
-    evidence_keys: list[str],
-) -> bool:
-    """True if any *evidence_keys* context value proves real execution.
-
-    A list whose dict entries all carry a ``success`` flag counts only when one
-    succeeded.
-    """
-    for key in evidence_keys:
-        value = final_context.get(key)
-        if not value:
-            continue
-        if isinstance(value, dict):
-            return True
-        if isinstance(value, list):
-            dict_entries = [e for e in value if isinstance(e, dict)]
-            if dict_entries and all("success" in e for e in dict_entries):
-                if any(e.get("success") for e in dict_entries):
-                    return True
-                # all entries failed or are placeholders: not evidence, keep looking
-            else:
-                return True
-    return False
-
-
-def completion_is_real(
-    final_context: dict[str, Any],
-    trace: RunTrace,
-    extra_answer_keys: list[str] | None,
-) -> bool:
-    """True if the run has an answer key with text or an executed tool call.
-
-    With neither, the answer can only be reply prose of a planner state: no success.
-    """
-    has_answer_key = any(
-        artifact_text(final_context.get(k)).strip() for k in (extra_answer_keys or [])
-    )
-    tools_executed = len(trace.tool_calls) > 0
-    return has_answer_key or tools_executed
-
-
-def forced_stop_reason(
-    final_context: dict[str, Any], *, judged: bool = False
-) -> StopReason | None:
-    """The ``StopReason`` of a forced stop, or ``None`` if none was forced.
-
-    A recorded reason wins; a bare ``max_iterations_reached`` gives
-    ``MAX_ITERATIONS``. With *judged* only a recorded reason counts.
-    """
-    recorded = recorded_forced_reason(final_context)
-    if recorded is not None:
-        return recorded
-    if not judged and final_context.get(ContextKeys.MAX_ITERATIONS_REACHED) is True:
-        return StopReason.MAX_ITERATIONS
-    return None
-
-
 def build_trace(
     final_context: dict[str, Any],
     iteration: int,
@@ -175,49 +125,25 @@ def build_trace(
     return trace
 
 
-def run_outcome(
-    final_context: dict[str, Any],
-    trace: RunTrace,
-    extra_answer_keys: list[str] | None,
-    execution_evidence_keys: list[str] | None = None,
-    judged: bool = False,
-    answer_cut_off: bool = False,
-    answered: bool = True,
-) -> tuple[bool, StopReason]:
-    """The one success rule of every pattern: ``(success, stop_reason)``.
+def stop_reason_of(
+    status: Status, context: Mapping[str, Any], cut: Mapping[str, Any]
+) -> StopReason:
+    """The ``detail["stop_reason"]`` of an ended run: a label of the engine's verdict.
 
-    The first that applies wins: a recorded ``verification_failed``; a forced stop;
-    a cut answer (``truncated``); a recorded ``no_result``; in planner mode
-    ``evidence`` when *answered* and the context holds execution evidence, else
-    ``no_result``; otherwise ``answered`` when ``_completion_is_real``, else
-    ``no_result``. Never raises.
+    *cut* is the engine's record of a reply or fields cut off at ``max_tokens``.
     """
-    # A forced stop, forced pass or stall reports success=False with its reason and still ships the answer: never raise here, and this is the one success rule.
-    # `judged` patterns (EvalOpt, MakerChecker) report forced only on the judge's recorded override, never on their bare limiter flag.
-    # A run whose answer no verification retry made acceptable records `verification_failed` (the terminal state
-    # `failed_verification` of the verify variant). Like `no_result` below it is no forced stop (no warning, no
-    # limiter reads it), but it outranks one: the answer was judged and shipped rejected, whatever budget was left.
-    if (
-        final_context.get(ContextKeys.FORCED_STOP_REASON)
-        == StopReason.VERIFICATION_FAILED
-    ):
-        return False, StopReason.VERIFICATION_FAILED
-    forced = forced_stop_reason(final_context, judged=judged)
-    if forced is not None:
-        return False, forced
-    if answer_cut_off:
-        return False, StopReason.TRUNCATED
-    # A pattern with a stricter success rule states it through a recorded `no_result`, read HERE: never compute success in the pattern or put NO_RESULT in FORCED_STOP_REASONS.
-    if final_context.get(ContextKeys.FORCED_STOP_REASON) == StopReason.NO_RESULT:
-        return False, StopReason.NO_RESULT
-    # Planner patterns need real EXECUTION EVIDENCE, not just an answer key or a tool call: a planner can write an answer having executed nothing.
-    if execution_evidence_keys:
-        if answered and has_execution_evidence(final_context, execution_evidence_keys):
-            return True, StopReason.EVIDENCE
-        return False, StopReason.NO_RESULT
-    if completion_is_real(final_context, trace, extra_answer_keys):
-        return True, StopReason.ANSWERED
-    return False, StopReason.NO_RESULT
+    worked = any(context.get(key) for key in _WORK_KEYS)
+    if status is Status.OK:
+        return StopReason.EVIDENCE if worked else StopReason.ANSWERED
+    recorded = context.get(ContextKeys.FORCED_STOP_REASON) or StopReason.NO_RESULT
+    if recorded != StopReason.NO_RESULT:
+        return StopReason.from_string(recorded)
+    if status is Status.ABORTED and context.get(ContextKeys.MAX_ITERATIONS_REACHED):
+        return StopReason.MAX_ITERATIONS
+    # an answer made of executed work fails on the work, not on a cut field before it
+    if cut.get("reply") or (cut.get("fields") and not worked):
+        return StopReason.TRUNCATED
+    return StopReason.NO_RESULT
 
 
 def forced_stop_skip(context: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -232,14 +158,6 @@ def forced_stop_skip(context: Mapping[str, Any]) -> dict[str, Any] | None:
         ContextKeys.TOOL_INPUT: None,
         ContextKeys.SHOULD_TERMINATE: True,
     }
-
-
-def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
-    """The ``FORCED_STOP_REASONS`` member the run recorded, else ``None``."""
-    reason = context.get(ContextKeys.FORCED_STOP_REASON)
-    if isinstance(reason, str) and reason in FORCED_STOP_REASONS:
-        return StopReason(reason)
-    return None
 
 
 def _with_instructions(

@@ -12,7 +12,6 @@ from pydantic import BaseModel
 
 from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.agents.constants import (
-    ContextKeys,
     NativeFCContextKeys,
     StopReason,
 )
@@ -24,7 +23,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolCall
-from tests.agent_reads import run_outcome, tool_calls, trace_of
+from tests.agent_reads import tool_calls
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
@@ -183,20 +182,6 @@ class TestRunsOnCore:
         Agent("native_fc", _registry(), model="mock/model").run("q")
 
         assert sent[0]["timeout"] == 120.0
-
-
-class TestSuccessSeam:
-    """The one seam honours a handler-recorded ``no_result``."""
-
-    def test_recorded_no_result_beats_a_traced_tool_call(self):
-        """Parent: a run with a tool call read as ``(True, "answered")``."""
-        trace = trace_of("weather", total_iterations=2)
-        outcome = run_outcome(
-            {ContextKeys.FORCED_STOP_REASON: StopReason.NO_RESULT},
-            trace,
-            [NativeFCContextKeys.ANSWER],
-        )
-        assert outcome == (False, StopReason.NO_RESULT)
 
 
 _K = NativeFCContextKeys

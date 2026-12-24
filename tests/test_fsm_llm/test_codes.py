@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import ast
 import json
-from enum import Enum
 from pathlib import Path
-from typing import ClassVar, get_args
+from typing import get_args
 
 import pytest
 
-from fsm_llm.agents.constants import StopReason
 from fsm_llm.core import codes
 from fsm_llm.core.codes import (
     CompletionKind,
@@ -26,7 +24,6 @@ from fsm_llm.core.codes import (
     Reason,
     Status,
     ToolErrorCode,
-    status_of_stop_reason,
 )
 from fsm_llm.core.definitions import CompletionResponse, synthesize_form
 from fsm_llm.synthesis import constants as synth_constants
@@ -41,18 +38,6 @@ _ENUMS = [
     Purpose,
     LlmFailureCode,
 ]
-
-
-def _public_values(cls: type) -> dict[str, str]:
-    """The wire strings of a str enum (its members) or of a plain constants class
-    (its public string attributes, no dunders, no sets), name to value."""
-    if issubclass(cls, Enum):
-        return {member.name: member.value for member in cls}
-    return {
-        name: value
-        for name, value in vars(cls).items()
-        if not name.startswith("_") and isinstance(value, str)
-    }
 
 
 class TestMembers:
@@ -342,41 +327,6 @@ class TestAgainstThePinnedVocabularies:
         assert statuses == [Status.RUNNING, Status.FAILED, Status.ABORTED]
 
 
-class TestStatusOfStopReason:
-    _EXPECTED: ClassVar[dict] = {
-        StopReason.ANSWERED: (Status.OK, None),
-        StopReason.EVIDENCE: (Status.OK, None),
-        StopReason.MAX_ITERATIONS: (Status.ABORTED, Reason.BUDGET_SPENT),
-        StopReason.ENDED: (Status.ABORTED, None),
-        StopReason.FORCED_PASS: (Status.FAILED, None),
-        StopReason.STALLED: (Status.FAILED, None),
-        StopReason.VERIFICATION_FAILED: (Status.FAILED, None),
-        StopReason.NO_RESULT: (Status.FAILED, None),
-        StopReason.GATE_FAILED: (Status.FAILED, None),
-        StopReason.TRUNCATED: (Status.FAILED, None),
-    }
-
-    def test_every_public_stop_reason_is_mapped(self):
-        public = set(_public_values(StopReason).values())
-        assert public == set(self._EXPECTED)
-
-    @pytest.mark.parametrize("stop_reason", sorted(_EXPECTED))
-    def test_mapping(self, stop_reason):
-        assert status_of_stop_reason(stop_reason) == self._EXPECTED[stop_reason]
-
-    def test_every_public_stop_reason_maps(self):
-        for value in _public_values(StopReason).values():
-            status, reason = status_of_stop_reason(value)
-            assert isinstance(status, Status)
-            assert reason is None or isinstance(reason, Reason)
-
-    def test_unknown_value_raises(self, subtests):
-        for bad in ["bogus", "", "OK"]:
-            with subtests.test(bad=bad):
-                with pytest.raises(ValueError, match="stop_reason"):
-                    status_of_stop_reason(bad)
-
-
 class TestSource:
     """``codes.py`` stays stdlib-only and never formats a member into text."""
 
@@ -406,6 +356,5 @@ class TestSource:
                 "ToolErrorCode",
                 "current_message_source",
                 "message_source",
-                "status_of_stop_reason",
             ]
         )

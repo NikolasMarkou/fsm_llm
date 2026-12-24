@@ -758,12 +758,7 @@
                       },
                       "failed",
                       {
-                        "in": [
-                          "chain_step_result",
-                          {
-                            "var": "last_reply.fields"
-                          }
-                        ]
+                        "var": "last_reply.fields"
                       },
                       "failed",
                       {
@@ -1088,12 +1083,7 @@
                       },
                       "failed",
                       {
-                        "in": [
-                          "chain_step_result",
-                          {
-                            "var": "last_reply.fields"
-                          }
-                        ]
+                        "var": "last_reply.fields"
                       },
                       "failed",
                       {
@@ -1264,9 +1254,6 @@
       ]
     },
     "agent": {
-      "success_keys": [
-        "chain_step_result"
-      ],
       "context_seed": {
         "chain_results": [],
         "chain_step_index": 0

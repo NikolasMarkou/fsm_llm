@@ -539,18 +539,7 @@
                       {
                         "!": [
                           {
-                            "or": [
-                              {
-                                "var": "native_cut.reply"
-                              },
-                              {
-                                "!!": [
-                                  {
-                                    "var": "native_cut.fields"
-                                  }
-                                ]
-                              }
-                            ]
+                            "var": "native_cut"
                           }
                         ]
                       }
@@ -705,11 +694,6 @@
           "op": "remove",
           "path": "/states/run_forced"
         }
-      ]
-    },
-    "agent": {
-      "success_keys": [
-        "native_answer"
       ]
     }
   }

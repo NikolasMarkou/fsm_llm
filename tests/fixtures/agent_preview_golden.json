@@ -5280,12 +5280,12 @@
   "g2": {
     "ADaPTAgent": {
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "dc9ddc187d8a705cf211eb7dc2dc19875d94d1d83ddcd9aaba2c5c2091770e37",
+      "fsm_digest": "9eac942e0a7ab988fd119eda8949e0ed38a9c6b652280d8fbde64b0a86781f84",
       "id": "adapt"
     },
     "DebateAgent": {
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "c6504b7224c08ecab03aad90462532b5488882444e08b01d3755ec1b26e1d68e",
+      "fsm_digest": "670a08bfc523a2fa62cabaaaebb91508ffa44c08bbb944e0f9387df62a3b136b",
       "id": "debate"
     },
     "PlanExecuteAgent": {
@@ -5300,12 +5300,12 @@
     },
     "ReactAgent": {
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "3c28ccc1625b6dc36a05e21c65315d8f8e463f7efaee7fb5c6aaa2c6d5e2e552",
+      "fsm_digest": "f5669f4347bc504062d5f932118a5efd8e4a375f48b83e116319348cb4b4dcc5",
       "id": "react"
     },
     "ReflexionAgent": {
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "cf321287465f59220dc0b83a1e9648c40e4e2c682c6b257820a5bf350b28575c",
+      "fsm_digest": "836746dd1b5e5243e3428baefa8fe3a47b6f59da8d8ae2cc43f2825f20e9d316",
       "id": "reflexion"
     },
     "SelfConsistencyAgent": {

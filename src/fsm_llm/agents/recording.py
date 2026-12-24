@@ -82,7 +82,7 @@ def artifact_text(value: Any) -> str:
     """The text form of a generated artifact read from context.
 
     A non-empty ``dict`` or ``list`` gives indented JSON. Every falsy value that is not
-    a ``str`` gives ``""``: answer extraction and the success rule rely on ``""``
+    a ``str`` gives ``""``: answer extraction relies on ``""``
     meaning that nothing was produced, so ``[]``, ``{}`` or ``false`` must not count as
     an answer.
     """

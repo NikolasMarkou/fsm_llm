@@ -55,8 +55,8 @@ class PatternSpec:
     native: bool = False
     #: an option that, when set, keeps the answer out of the output schema (a subtask's is its parent's)
     unparsed: str | None = None
-    #: the key of its answer and success rules in ``pattern_judges.RULES``, ``""`` for the standard ones
-    judge: str = ""
+    #: the key of its answer rule in ``pattern_answers.RULES``, ``""`` for the standard ones
+    answer_rule: str = ""
 
 
 def _debate_texts(
@@ -141,7 +141,7 @@ SPECS: Mapping[str, PatternSpec] = {
         placeholders=("chain",),
         # the three iterations per step that `derived_options` sets
         iterations="max_iterations",
-        judge="prompt_chain",
+        answer_rule="prompt_chain",
     ),
     "orchestrator": PatternSpec(
         run_outputs=_keys(
@@ -160,7 +160,7 @@ SPECS: Mapping[str, PatternSpec] = {
         ),
         takes_tools=True,
         unparsed="depth",
-        judge="adapt",
+        answer_rule="adapt",
     ),
     "self_consistency": PatternSpec(
         run_outputs=_keys(_K.SAMPLES, _K.AGGREGATED_ANSWER),
@@ -182,7 +182,7 @@ SPECS: Mapping[str, PatternSpec] = {
         # the standing instructions of the system message, read at run time
         keywords=("system_policy",),
         native=True,
-        judge="native_fc",
+        answer_rule="native_fc",
     ),
 }
 # fmt: on

@@ -431,10 +431,23 @@
         "member_failed": {
           "id": "member_failed",
           "description": "A member did not end with a result",
+          "transitions": [],
           "result": {
-            "status": "failed"
-          },
-          "transitions": []
+            "status": {
+              "if": [
+                {
+                  "===": [
+                    {
+                      "var": "swarm_call.status"
+                    },
+                    "aborted"
+                  ]
+                },
+                "aborted",
+                "failed"
+              ]
+            }
+          }
         },
         "over_limit": {
           "id": "over_limit",

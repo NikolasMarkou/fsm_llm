@@ -656,12 +656,7 @@
                 },
                 "failed",
                 {
-                  "in": [
-                    "generated_output",
-                    {
-                      "var": "last_reply.fields"
-                    }
-                  ]
+                  "var": "last_reply.fields"
                 },
                 "failed",
                 {
@@ -732,7 +727,6 @@
       "answer_keys": [
         "generated_output"
       ],
-      "judged": true,
       "context_seed": {
         "refinement_count": 0
       },

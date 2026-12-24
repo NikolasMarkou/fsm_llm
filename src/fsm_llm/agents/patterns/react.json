@@ -116,7 +116,23 @@
                   },
                   "failed",
                   {
-                    "var": "last_reply.fields"
+                    "some": [
+                      {
+                        "var": "last_reply.fields"
+                      },
+                      {
+                        "in": [
+                          {
+                            "var": ""
+                          },
+                          [
+                            "tool_name",
+                            "tool_input",
+                            "should_terminate"
+                          ]
+                        ]
+                      }
+                    ]
                   },
                   "failed",
                   {
