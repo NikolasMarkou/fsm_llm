@@ -167,8 +167,8 @@ FSM definition (JSON, default `version` 6.0):
 - One evaluator: no package outside `engine/` loops over states or holds a stack. Agents never send a synthetic user message.
 - One namespace: a tool and an executable never share a name (`NameCollisionError`).
 - Text from a model, a document, an OKF bundle, a skill folder or another run is data, never a tool description, `instructions`, persona or state instruction. A model-written graph runs only after the gates (`core/verify/eval_gate.py`, `synthesis/gates.py`).
-- Approval: a tool with `requires_approval` runs only when the approver the host gave (`API(approver=)`) granted that exact call. No document, role, context key or caller input makes a grant. Everything fails closed (`engine/api/primitive_approval.py`).
-- A caller's `initial_context` never sets run-output keys; a child frame is handed only its declared inputs (`engine/kinds/call_inputs.py`).
+- Approval: a tool with `requires_approval` runs only when the approver the host gave (`API(approver=)`) granted that exact call, or its policy answered `False` (no other falsy value waives the ask). No document, role, context key or caller input makes a grant. Everything fails closed (`engine/api/primitive_approval.py`).
+- A caller's `initial_context` never sets run-output keys or a result key of the FSM; a child frame is handed only its declared inputs (`engine/kinds/call_inputs.py`).
 - Library logging is off until `setup_logging()` or `enable_debug_logging()`. Never add a per-subpackage `logger.disable`.
 - Every `API` has an event log: its own in memory by default (it holds the latest finished turn of a live conversation, not its history, and forgets a conversation that ends), files when the host names a directory. The log never changes what is sent to a model. In a directory log a line is written and fsynced before the model call it announces; order is `seq`, never `ts`.
 - `FSMValidator.validate()` is never stricter than the loader; `check_fsm` is the stricter check.
