@@ -88,9 +88,7 @@ class MessagePipeline(
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
-        **removed: Any,
     ):
-        refuse_handler_keywords("MessagePipeline", removed)
         self.llm_interface = llm_interface
         self.data_extraction_prompt_builder = data_extraction_prompt_builder
         self.response_generation_prompt_builder = response_generation_prompt_builder

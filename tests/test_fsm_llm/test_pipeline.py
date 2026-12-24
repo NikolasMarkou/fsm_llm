@@ -174,13 +174,9 @@ class TestThePipelineTakesNoHandlerKeyword:
             **extra,
         )
 
-    def test_handler_system_is_refused_by_name_with_what_replaces_it(self):
-        with pytest.raises(TypeError) as refused:
+    def test_handler_system_is_refused(self):
+        with pytest.raises(TypeError, match="'handler_system'"):
             self._build(handler_system=object())
-
-        message = str(refused.value)
-        assert "MessagePipeline() takes no 'handler_system' argument" in message
-        assert "event log" in message and "`call`" in message
 
     def test_any_other_unknown_keyword_is_a_plain_type_error(self):
         with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):

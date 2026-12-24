@@ -338,15 +338,9 @@ class TestAMismatchedGateReleaseSurfaces:
 
 class TestTheManagerTakesNoHandlerKeyword:
     @pytest.mark.parametrize("keyword", ["handler_system", "handler_error_mode"])
-    def test_a_handler_keyword_is_refused_by_name_with_what_replaces_it(
-        self, keyword, mock_llm2_interface
-    ):
-        with pytest.raises(TypeError) as refused:
+    def test_a_handler_keyword_is_refused(self, keyword, mock_llm2_interface):
+        with pytest.raises(TypeError, match=f"'{keyword}'"):
             FSMManager(llm_interface=mock_llm2_interface, **{keyword: None})
-
-        message = str(refused.value)
-        assert f"FSMManager() takes no '{keyword}' argument" in message
-        assert "event log" in message and "`call`" in message
 
     def test_any_other_unknown_keyword_is_a_plain_type_error(self, mock_llm2_interface):
         with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):

@@ -47,7 +47,6 @@ from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
 from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.engine.turn import MessagePipeline
-from fsm_llm.engine.turn.message_pipeline import refuse_handler_keywords
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
 
@@ -88,7 +87,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         targets: TargetResolver | None = None,
         roles: RoleCatalog | None = None,
         tools: ToolSource | None = None,
-        **removed: Any,
     ):
         """Create the manager.
 
@@ -101,7 +99,6 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         - ``tools``: a ``ToolRegistry`` whose tools are targets of a ``call`` state by name.
           A different registry beside the one of ``roles=`` is a ``ValueError``.
         """
-        refuse_handler_keywords("FSMManager", removed)
         if llm_interface is None:
             raise ValueError("llm_interface is required and cannot be None")
         # Never relax this to `>= 0` to mean "no cache": the eviction branch pops an empty OrderedDict at a bound of 0 and every start fails.

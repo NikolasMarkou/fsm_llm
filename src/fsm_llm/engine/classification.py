@@ -76,17 +76,6 @@ def _entities_of(raw: Any) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
-# The old keyword `llm` is refused by name (else `**llm_kwargs` swallows it and a private interface is built); no alias, and no generic unknown-kwarg check.
-def _refuse_old_llm_keyword(owner: str, llm_kwargs: dict[str, Any]) -> None:
-    """Raise ``TypeError`` when ``llm_kwargs`` holds the keyword ``llm``, which would otherwise be
-    swallowed: the parameter is ``llm_interface``. ``owner`` is the class name of the message."""
-    if "llm" in llm_kwargs:
-        raise TypeError(
-            f"{owner}() got an unexpected keyword argument 'llm': "
-            "the parameter is now 'llm_interface'"
-        )
-
-
 # --------------------------------------------------------------
 # Classifier
 # --------------------------------------------------------------
@@ -129,7 +118,12 @@ class Classifier:
     ) -> None:
         if model is not None and not model.strip():
             raise ValueError("model must be a non-empty string")
-        _refuse_old_llm_keyword("Classifier", llm_kwargs)
+        # The old keyword `llm` is refused by name (else `**llm_kwargs` swallows it and a private interface is built); no alias, and no generic unknown-kwarg check.
+        if "llm" in llm_kwargs:
+            raise TypeError(
+                "Classifier() got an unexpected keyword argument 'llm': "
+                "the parameter is now 'llm_interface'"
+            )
 
         self.schema = schema
         self.config = config or ClassificationPromptConfig()
