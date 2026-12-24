@@ -250,7 +250,7 @@ def is_own_record(record: Any, state_id: str) -> bool:
 
 def _identities(
     resolved: ResolvedTarget | ResolvedPrimitive | None,
-) -> dict[str, str | None]:
+) -> dict[str, Any]:
     # a primitive (a tool) has a template identity and no instance identity
     return {
         "template_identity": None if resolved is None else resolved.template_identity,
