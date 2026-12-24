@@ -38,7 +38,6 @@ class _InstanceSurface:
         _ended_usage: LLMUsage | None
         _catalog_lock: threading.Lock
         _executables: ExecutableRegistry | None
-        _executables_attached: bool
         _library: Path | None
         _roles: RoleCatalog | None
         _retired_roles: dict[int, RoleCatalog]

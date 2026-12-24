@@ -149,10 +149,19 @@ def _launch(client: TestClient) -> Any:
 
 
 class TestACallStateLaunches:
-    def test_without_a_registry_the_refusal_stays(self, scripted: ScriptedLLM) -> None:
+    def test_with_no_flag_only_a_built_in_target_launches(
+        self, scripted: ScriptedLLM
+    ) -> None:
         client = _serve(None)
         response = _launch(client)
         assert response.status_code == 400
-        assert "'call' state ('run')" in response.json()["detail"]
-        assert "fsm-llm-run" in response.json()["detail"]
+        assert "the call state 'run' targets 'kid'" in response.json()["detail"]
         assert get_manager().list_instances(None) == []
+        host = _host()
+        host["states"]["run"]["call"] = {
+            "target": "reasoning.deductive",
+            "inputs": {"problem": "What follows?"},
+            "on_failure": "sorry",
+        }
+        body = {"fsm_json": host, "model": "m"}
+        assert client.post("/api/fsm/launch", json=body).status_code == 200

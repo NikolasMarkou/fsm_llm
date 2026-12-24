@@ -27,7 +27,6 @@ from fsm_llm_monitor.instance_manager.roles import (
 from fsm_llm_monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager, run_main_cli
 from tests.test_fsm_llm_monitor.test_agent_types import _doc, _user_registry, _write
-from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
@@ -110,11 +109,6 @@ _CALM = {
         },
     },
 }
-_PINNED_CALL_TEXT = (
-    "this FSM has a 'call' state ('work'), which the monitor cannot run: a call hands the "
-    "chat to the child and the next messages drive it, and a strategy is built for a run "
-    "loop, not a chat; run the target with fsm-llm-run"
-)
 
 
 @pytest.fixture
@@ -144,14 +138,6 @@ def _serve(catalog=None):
         manager.attach_roles(catalog)
     configure(manager=manager)
     return TestClient(app), manager
-
-
-class TestACallStateThatWearsARole:
-    def _call_fsm(self, role="calm"):
-        data = _kind_fsm("call")
-        data["roles"] = {"calm": {"persona": "Calm"}}
-        data["states"]["work"]["role"] = role
-        return data
 
 
 class TestTheWordsOfARoleRefusal:
