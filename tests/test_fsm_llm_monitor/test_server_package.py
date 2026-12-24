@@ -278,7 +278,7 @@ _SIBLING_IMPORTS = {
     "design_wire": set(),
     "builder_sessions": set(),
     "routes_monitoring": {"application", "support"},
-    "routes_fsm": {"application", "support"},
+    "routes_fsm": {"application", "support", "design_wire"},
     "routes_agent": {"application", "support"},
     "routes_visualize": {"application", "support"},
     "routes_builder": {"application", "support", "design_wire", "builder_sessions"},
