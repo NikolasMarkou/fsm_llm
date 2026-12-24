@@ -361,7 +361,6 @@ def _models() -> dict[str, type]:
             super().generate_response(request)
             return ResponseGenerationResponse(
                 message="Answer: partial",
-                message_type="response",
                 reasoning="m",
                 truncated=True,
             )

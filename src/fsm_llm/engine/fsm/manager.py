@@ -25,11 +25,8 @@ from fsm_llm.constants import (
 )
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
-    DataExtractionPromptConfig,
     FieldExtractionPromptBuilder,
-    FieldExtractionPromptConfig,
     ResponseGenerationPromptBuilder,
-    ResponsePromptConfig,
 )
 from fsm_llm.core.definitions import (
     Conversation,
@@ -161,21 +158,15 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         # Pass the validated `max_history_size` unchanged as `max_history_messages`; never `2 *` it (default prompts would grow from 5 to 10 messages).
         self.data_extraction_prompt_builder = (
             data_extraction_prompt_builder
-            or DataExtractionPromptBuilder(
-                DataExtractionPromptConfig(max_history_messages=max_history_size)
-            )
+            or DataExtractionPromptBuilder(max_history_size)
         )
         self.response_generation_prompt_builder = (
             response_generation_prompt_builder
-            or ResponseGenerationPromptBuilder(
-                ResponsePromptConfig(max_history_messages=max_history_size)
-            )
+            or ResponseGenerationPromptBuilder(max_history_size)
         )
         self.field_extraction_prompt_builder = (
             field_extraction_prompt_builder
-            or FieldExtractionPromptBuilder(
-                FieldExtractionPromptConfig(max_history_messages=max_history_size)
-            )
+            or FieldExtractionPromptBuilder(max_history_size)
         )
 
         # Transition evaluator

@@ -1,12 +1,11 @@
-"""The purpose of a model call and usage by purpose (plan 3f4530d3 step 6, D-011).
+"""The purpose of a model call (plan 3f4530d3 step 6, D-011).
 
 ``purpose`` is a ContextVar read where the events are written. The rows pin: every
 ``llm/request``, ``llm/response`` and ``provider/error`` of a scripted run carries one (the
 tie-break is ``tie_break`` while the same ``classification`` call type through
 ``classification_extractions`` is ``classify``), a scope wins over the call type table and the
-table never leaves a call unlabeled, the purpose reaches no provider request byte, a scope is
-never held across a ``yield``, and ``usage_by_purpose`` is the same fold as ``usage_from_events``
-keyed by purpose.
+table never leaves a call unlabeled, the purpose reaches no provider request byte, and a scope
+is never held across a ``yield``.
 """
 
 from __future__ import annotations
@@ -30,14 +29,12 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.call_types import CALL_PROFILES
 from fsm_llm.llm.purpose import (
-    PURPOSE_BY_CALL_TYPE,
-    current_purpose,
+    _PURPOSE,
     purpose_of,
     purpose_scope,
     resolve_purpose,
 )
 from fsm_llm.runtime import EventLog, bind
-from fsm_llm.runtime.usage import usage_by_purpose, usage_from_events
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.test_fsm_llm.event_log_support import greeting_request as _request
 from tests.test_fsm_llm.event_log_support import usage_reply as _reply
@@ -216,16 +213,16 @@ class TestSettersAtTheRealCallSites:
 
 class TestTheScopeAndTheTable:
     def test_a_scope_resets_on_exit_and_on_error(self) -> None:
-        assert current_purpose() is None
+        assert _PURPOSE.get() is None
         with purpose_scope(Purpose.JUDGE):
-            assert current_purpose() is Purpose.JUDGE
+            assert _PURPOSE.get() is Purpose.JUDGE
             with purpose_scope(Purpose.COMPILE):
-                assert current_purpose() is Purpose.COMPILE
-            assert current_purpose() is Purpose.JUDGE
+                assert _PURPOSE.get() is Purpose.COMPILE
+            assert _PURPOSE.get() is Purpose.JUDGE
         with pytest.raises(RuntimeError):
             with purpose_scope(Purpose.SIMULATE):
                 raise RuntimeError("x")
-        assert current_purpose() is None
+        assert _PURPOSE.get() is None
 
     def test_resolve_prefers_the_scope_then_the_table_then_complete(self) -> None:
         assert resolve_purpose("classification") is Purpose.CLASSIFY
@@ -235,9 +232,8 @@ class TestTheScopeAndTheTable:
         assert purpose_of("") is Purpose.COMPLETE
 
     def test_the_table_covers_every_usage_call_type(self) -> None:
-        assert set(CALL_PROFILES) == set(PURPOSE_BY_CALL_TYPE)
-        assert "response_stream" in PURPOSE_BY_CALL_TYPE
-        assert set(PURPOSE_BY_CALL_TYPE.values()) <= set(Purpose)
+        assert "response_stream" in CALL_PROFILES
+        assert {p.purpose for p in CALL_PROFILES.values()} <= set(Purpose)
 
     def test_embedding_has_no_purpose(self) -> None:
         # the embedder has no observer: an embed call writes no event, so no member names it
@@ -275,7 +271,7 @@ class TestNoRequestByteMoves:
                 assert "purpose" not in fields, name
 
 
-class TestUsageByPurpose:
+class TestThePurposeOfEveryOutcome:
     def _run(self, log: EventLog) -> LiteLLMInterface:
         llm = LiteLLMInterface(model="gpt-4o")
         with bind(log, ROOT), patch(COMPLETION, lambda **kw: _reply()):
@@ -296,66 +292,25 @@ class TestUsageByPurpose:
                     )
         return llm
 
-    def test_the_sums_equal_the_totals_of_the_same_log_and_of_the_meter(
-        self, log: EventLog
-    ) -> None:
-        llm = self._run(log)
-        events = _events(log, ROOT)
-        by_purpose = usage_by_purpose(events)
-        total = usage_from_events(events)
-        for name in (
-            "calls",
-            "errors",
-            "prompt_tokens",
-            "completion_tokens",
-            "total_tokens",
-        ):
-            assert sum(getattr(c, name) for c in by_purpose.values()) == getattr(
-                total, name
-            )
-        meter = llm.usage()
-        assert (total.calls, total.errors, total.total_tokens) == (
-            meter.calls,
-            meter.errors,
-            meter.total_tokens,
-        )
-        assert total.calls == 4 and total.errors == 1
-
-    def test_the_counts_per_purpose(self, log: EventLog) -> None:
+    def test_every_outcome_carries_the_purpose_of_its_call(self, log: EventLog) -> None:
         self._run(log)
-        by_purpose = usage_by_purpose(_events(log, ROOT))
-        assert sorted(by_purpose) == ["compile", "judge", "reply"]
-        assert (by_purpose["reply"].calls, by_purpose["reply"].total_tokens) == (2, 30)
-        assert (by_purpose["judge"].calls, by_purpose["judge"].prompt_tokens) == (1, 11)
-        assert (by_purpose["compile"].calls, by_purpose["compile"].errors) == (1, 1)
-
-    def test_an_old_event_without_a_purpose_folds_through_its_call_type(self) -> None:
-        events = [
-            {
-                "type": "llm/response",
-                "call_type": "classification",
-                "prompt_tokens": 1,
-                "completion_tokens": 2,
-                "total_tokens": 3,
-            },
-            {"type": "llm/response", "call_type": "never heard of it"},
-            {"type": "provider/error", "call_type": "data_extraction"},
-            {"type": "llm/response", "call_type": "x", "purpose": "not a purpose"},
-            {"type": "llm/request", "call_type": "classification", "purpose": "judge"},
+        outcomes = [
+            (e["type"], e["purpose"])
+            for e in _events(log, ROOT)
+            if e["type"] in ("llm/response", "provider/error")
         ]
-        by_purpose = usage_by_purpose(events)
-        assert sorted(by_purpose) == ["classify", "complete", "extract"]
-        assert (
-            by_purpose["complete"].calls == 2
-        )  # the unknown type and the foreign value
-        assert by_purpose["classify"].total_tokens == 3
-        assert by_purpose["extract"].errors == 1
+        assert outcomes == [
+            ("llm/response", "reply"),
+            ("llm/response", "reply"),
+            ("llm/response", "judge"),
+            ("provider/error", "compile"),
+        ]
 
-    def test_a_shape_log_folds_too(self, tmp_path: Path) -> None:
+    def test_a_shape_log_carries_it_too(self, tmp_path: Path) -> None:
         with EventLog(tmp_path / "shape", privacy="shape") as shape:
             llm = LiteLLMInterface(model="gpt-4o")
             with bind(shape, ROOT), patch(COMPLETION, lambda **kw: _reply()):
                 with purpose_scope(Purpose.SUMMARIZE):
                     llm.generate_response(_request())
-            by_purpose = usage_by_purpose(shape.query(ROOT))
-        assert {k: v.calls for k, v in by_purpose.items()} == {"summarize": 1}
+            kinds = [e["purpose"] for e in shape.query(ROOT, types=["llm/response"])]
+        assert kinds == ["summarize"]

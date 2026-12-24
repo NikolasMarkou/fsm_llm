@@ -47,9 +47,7 @@ def _write(root, privacy: str = "values") -> None:
         total_tokens=7,
         response_ref="sha256:cc",
     )
-    log.append(
-        "abc", "compaction/epoch", name="h", secret="hunter2"
-    )  # no allow-list entry
+    log.append("abc", "executor/start", name="h", secret="hunter2")  # neither listed
     log.append(
         "abc",
         "transition",

@@ -15,7 +15,7 @@ from typing import Any
 
 import fsm_llm
 from fsm_llm.core.definitions import CompletionResponse, LLMResponseError
-from fsm_llm.llm.purpose import current_purpose
+from fsm_llm.llm.purpose import _PURPOSE
 from fsm_llm.simulation import write_scenarios
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.text import safe_text
@@ -32,7 +32,7 @@ class Recording(ScriptedLLM):
         self.reply, self.seen = reply, []
 
     def complete(self, request: Any) -> CompletionResponse:
-        self.seen.append((request, current_purpose()))
+        self.seen.append((request, _PURPOSE.get()))
         if isinstance(self.reply, Exception):
             raise self.reply
         return self.reply
@@ -60,7 +60,7 @@ def _write(llm: Any, **kw: Any) -> list[dict[str, Any]]:
 class TestTheRequest:
     def test_the_purpose_does_not_leak_out_of_the_call(self):
         _write(Recording(_final()))
-        assert current_purpose() is None
+        assert _PURPOSE.get() is None
 
 
 class TestTheReply:

@@ -1277,7 +1277,7 @@ class TestEnvelopeSalvageIsEscapeAware:
     _TEXT = 'He said "hello" and then left.\nSee you tomorrow.'
 
     def test_every_string_key_of_the_salvage_is_escape_aware(self, subtests):
-        for key in ("message", "selected_transition", "reasoning"):
+        for key in ("message", "reasoning"):
             with subtests.test(key=key):
                 text = f'garbled "{key}": "say \\"hi\\" now", oops'
                 assert extract_json_from_text(text) == {key: 'say "hi" now'}

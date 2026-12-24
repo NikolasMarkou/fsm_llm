@@ -22,11 +22,8 @@ from .context import ContextCompactor
 # --------------------------------------------------------------
 from .context.layout import (
     DataExtractionPromptBuilder,
-    DataExtractionPromptConfig,
     FieldExtractionPromptBuilder,
-    FieldExtractionPromptConfig,
     ResponseGenerationPromptBuilder,
-    ResponsePromptConfig,
     build_classification_json_schema,
     build_classification_system_prompt,
 )
@@ -227,9 +224,6 @@ __all__ = [
     "DataExtractionPromptBuilder",
     "ResponseGenerationPromptBuilder",
     "FieldExtractionPromptBuilder",
-    "DataExtractionPromptConfig",
-    "ResponsePromptConfig",
-    "FieldExtractionPromptConfig",
     # Transition evaluation
     "TransitionEvaluator",
     "TransitionEvaluatorConfig",

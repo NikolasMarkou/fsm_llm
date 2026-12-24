@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -122,28 +122,6 @@ def emit(type: EventType | str, **fields: Any) -> int | None:
     if scope is None:
         return None
     return scope.log.append(scope.root_id, type, frame=scope.frame, **fields)
-
-
-def scoped_iter(scope: TurnScope, iterator: Iterable[Any]) -> Iterator[Any]:
-    """Yield what *iterator* yields, with *scope* bound only while *iterator* runs.
-
-    The binding covers each ``next()`` and the ``close()``; the yield is OUTSIDE it, so a
-    stream consumed on another thread or context never resets a token it did not set.
-    """
-    inner = iter(iterator)
-    try:
-        while True:
-            with activate(scope):
-                try:
-                    item = next(inner)
-                except StopIteration:
-                    return
-            yield item
-    finally:
-        close = getattr(inner, "close", None)
-        if close is not None:
-            with activate(scope):
-                close()
 
 
 def write_quietly(scope: TurnScope, kind: EventType, **fields: Any) -> None:
@@ -417,7 +395,7 @@ class _ScopeObserver:
         )
 
     def fail_send(self, token: object | None, error: BaseException) -> None:
-        # A stream fails while it is read, outside `_send`: `llm_call` writes its one
+        # A stream fails while it is read, outside `_send`: `allm_call` writes its one
         # `provider/error` (as `end_send` leaves its one reply to `stream_done`).
         if not isinstance(token, _Pending) or token.stream:
             return

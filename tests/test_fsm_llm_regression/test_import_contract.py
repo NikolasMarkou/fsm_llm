@@ -49,9 +49,8 @@ needs_linter = pytest.mark.skipif(
 
 # `a.** -> a.**` lines: the modules of one package importing each other. They are tagged
 # `permanent` like every other ignore (the tag check has no special case for them). A
-# wildcard is allowed for these two edges only: never across a package boundary.
+# wildcard is allowed for this edge only: never across a package boundary.
 PACKAGE_OWN_IGNORES = {
-    "fsm_llm.core.** -> fsm_llm.core.**",
     "fsm_llm.security.** -> fsm_llm.security.**",
 }
 
@@ -59,7 +58,7 @@ PACKAGE_OWN_IGNORES = {
 # no ignore line: an import of an application package from `fsm_llm` is fixed, not listed.
 KERNEL_WHEEL = "kernel-wheel-imports-no-application"
 
-# The named debts: every ignore line of `.importlinter`, the two own-package lines included.
+# The named debts: every ignore line of `.importlinter`, the own-package line included.
 # Edge -> how it ends. A new line is a new debt: it needs a row that retires it or a written
 # reason, and an entry here, in the same commit.
 NAMED_DEBTS = {
@@ -294,6 +293,21 @@ class TestTheContractRuns:
                 "import fsm_llm.agents  # planted",
                 "Section 5.2 layers",
             ),
+            (
+                "fsm_llm/simulation/stats.py",
+                "import fsm_llm.eval  # planted",
+                "Section 5.2 layers",
+            ),
+            (
+                "fsm_llm/agents/definitions.py",
+                "import fsm_llm.reasoning  # planted",
+                "Section 5.2 layers",
+            ),
+            (
+                "fsm_llm/core/coerce.py",
+                "import fsm_llm.testing  # planted",
+                "no library module imports fsm_llm.testing",
+            ),
         ]
         for rel, line, contract in plants:
             path = tree / rel
@@ -351,7 +365,7 @@ def _untagged_ignores() -> list[tuple[str, str, str]]:
 
 class TestTheDebts:
     def test_every_ignore_line_is_a_tagged_named_debt(self) -> None:
-        # no exemption: the two `a.** -> a.**` lines carry `# permanent: ...` like the rest
+        # no exemption: the `a.** -> a.**` line carries `# permanent: ...` like the rest
         assert _untagged_ignores() == []
 
     @pytest.mark.parametrize("edge", sorted(PACKAGE_OWN_IGNORES))

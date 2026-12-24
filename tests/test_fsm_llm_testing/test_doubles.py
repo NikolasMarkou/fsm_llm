@@ -243,9 +243,8 @@ class TestMockLLM2Interface:
         plain = MockLLM2Interface(response_text="fixed").generate_response(_reply())
         cut = MockLLM2Interface(response_text="fixed", cut_reply=True)
 
-        assert (plain.message, plain.message_type, plain.truncated) == (
+        assert (plain.message, plain.truncated) == (
             "fixed",
-            "response",
             False,
         )
         assert cut.generate_response(_reply()).truncated is True
@@ -524,7 +523,7 @@ class _SyncOnly(LLMInterface):
 
     def generate_response(self, request: ResponseGenerationRequest) -> Any:
         self.threads["generate_response"] = threading.get_ident()
-        return ResponseGenerationResponse(message="m", message_type="response")
+        return ResponseGenerationResponse(message="m")
 
     def extract_field(self, request: FieldExtractionRequest) -> Any:
         self.threads["extract_field"] = threading.get_ident()

@@ -27,7 +27,8 @@ from fsm_llm.runtime import EventLog, EventType, LogCorruptError, LogLockedError
 from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import event_log_child as child
-from tests.test_fsm_llm.event_log_support import _Dead
+from tests.test_fsm_llm.event_log_child import logged_tool
+from tests.test_fsm_llm.event_log_support import _Dead, has_writer
 from tests.test_fsm_llm.test_event_log_forks import (
     _GRANT,
     _KIDS,
@@ -226,7 +227,7 @@ class TestResumeContinuesTheSameLog:
         for text in ("Ann", "b"):
             api.converse(text, cid)
         api.end_conversation(cid)
-        assert cid in api._ended_conversations and not log.has_writer(cid)
+        assert cid in api._ended_conversations and not has_writer(log, cid)
         api.resume(cid)
         assert cid not in api._ended_conversations
         assert api.get_current_state(cid) == "w2" and not api.has_conversation_ended(
@@ -289,10 +290,10 @@ class TestTheLockDecidesOwnership:
             loser.resume(cid)
         with pytest.raises(FSMError, match="live"):
             winner.resume(cid)
-        assert loser.list_active_conversations() == [] and log.has_writer(cid)
+        assert loser.list_active_conversations() == [] and has_writer(log, cid)
         winner.converse("b", cid)  # the winner still appends
         winner.end_conversation(cid)
-        assert not log.has_writer(cid)
+        assert not has_writer(log, cid)
         loser.resume(cid)
         assert loser.get_current_state(cid) == "w2"
 
@@ -353,7 +354,7 @@ class TestRefusals:
         api = _logged_api(log)
         with pytest.raises(FSMError, match="no recorded state"):
             api.resume("ghost")
-        assert not log.has_writer("ghost") and api.list_active_conversations() == []
+        assert not has_writer(log, "ghost") and api.list_active_conversations() == []
 
     def test_a_damaged_log_is_corrupt_and_not_locked(self, log: EventLog) -> None:
         log.append("bad", EventType.CONTEXT_RECORD, source="x")
@@ -364,7 +365,7 @@ class TestRefusals:
         ):  # the second try would be LogLockedError if the lock had leaked
             with pytest.raises(LogCorruptError):
                 log.open_existing("bad")
-        assert not log.has_writer("bad")
+        assert not has_writer(log, "bad")
 
 
 class TestAnInFlightToolIsReportedOnce:
@@ -374,7 +375,9 @@ class TestAnInFlightToolIsReportedOnce:
         cid = child.start(api)
         child.drive_exchange(api, log, cid)
         with pytest.raises(_Dead):
-            with log.tool_call(cid, name="charge", call_id="c-1", arguments={"n": 5}):
+            with logged_tool(
+                log, cid, name="charge", call_id="c-1", arguments={"n": 5}
+            ):
                 raise _Dead
         return cid
 
@@ -481,7 +484,7 @@ class TestAFailureAfterTheLockFreesIt:
         with pytest.raises(LogCorruptError):
             api2.resume(cid)
         _nothing_left(api2, again)
-        assert not again.has_writer(cid) and _lock_is_free(again.root, cid)
+        assert not has_writer(again, cid) and _lock_is_free(again.root, cid)
 
 
 class TestAFailedRestoreLeavesTheEndedCacheAsItWas:

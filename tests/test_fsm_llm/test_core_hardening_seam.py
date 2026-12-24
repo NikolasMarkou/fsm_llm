@@ -20,9 +20,7 @@ import pytest
 from fsm_llm.constants import PROVENANCE_METADATA_KEY
 from fsm_llm.context.layout import (
     FieldExtractionPromptBuilder,
-    FieldExtractionPromptConfig,
     ResponseGenerationPromptBuilder,
-    ResponsePromptConfig,
 )
 from fsm_llm.core.definitions import (
     FieldExtractionConfig,
@@ -212,8 +210,9 @@ class TestCurrentContextIsBounded:
     def _big_context(self) -> dict:
         return {f"field_{i:04d}": f"value_{i:04d}" for i in range(self._TOTAL)}
 
-    def _build_response(self, context_data, **cfg):
-        builder = ResponseGenerationPromptBuilder(ResponsePromptConfig(**cfg))
+    def _build_response(self, context_data, max_context_keys=200):
+        builder = ResponseGenerationPromptBuilder()
+        builder._MAX_CONTEXT_KEYS = max_context_keys
         return builder.build_response_prompt(
             _make_prompt_instance(context_data=context_data),
             _make_prompt_state(response_instructions="Reply politely"),
@@ -270,8 +269,9 @@ class TestFieldExtractionContextIsBounded:
     _CAP = 10
     _TOTAL = 500
 
-    def _build(self, context_data, **cfg):
-        builder = FieldExtractionPromptBuilder(FieldExtractionPromptConfig(**cfg))
+    def _build(self, context_data, max_context_keys=200):
+        builder = FieldExtractionPromptBuilder()
+        builder._MAX_CONTEXT_KEYS = max_context_keys
         return builder.build_field_extraction_prompt(
             instance=_make_prompt_instance(),
             user_message="I want to go to Paris",

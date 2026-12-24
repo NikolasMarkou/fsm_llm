@@ -173,7 +173,6 @@ def _reply_from_mapping(data: dict[str, Any]) -> ResponseGenerationResponse | No
         return None
     return ResponseGenerationResponse(
         message=message[:RESPONSE_TEXT_MAX_LENGTH],
-        message_type=_safe_str(data.get("message_type")) or "response",
         reasoning=_safe_str(data.get("reasoning")),
     )
 
@@ -199,7 +198,7 @@ def _structured_reply(
             and "message" not in data
             and len(as_text) <= RESPONSE_TEXT_MAX_LENGTH
         ):
-            return ResponseGenerationResponse(message=as_text, message_type="response")
+            return ResponseGenerationResponse(message=as_text)
         raise ValueError("No usable message in response")
     except (json.JSONDecodeError, ValueError) as e:
         logger.warning(f"Failed to parse structured response generation response: {e}")
@@ -471,7 +470,6 @@ class ParseMixin:
             content = _CUT_OFF_FALLBACK_MESSAGE
         return ResponseGenerationResponse(
             message=content[:RESPONSE_TEXT_MAX_LENGTH],
-            message_type="response",
             reasoning="Unstructured response - used entire content as message",
         )
 

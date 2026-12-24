@@ -26,7 +26,7 @@ import pytest
 
 import fsm_llm.runtime.log as log_module
 from fsm_llm.aio import run_sync
-from fsm_llm.runtime import EventLog, LogWriteError, bind, llm_call
+from fsm_llm.runtime import EventLog, LogWriteError, bind
 from fsm_llm.runtime import lanes as lanes_module
 from fsm_llm.runtime.calls import LlmCall, allm_call
 from fsm_llm.runtime.lanes import Lanes
@@ -34,7 +34,7 @@ from fsm_llm.runtime.stores import jsonl, read_events
 from fsm_llm.runtime.stores.jsonl import JsonlWriter
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor
-from tests.test_fsm_llm.event_log_support import greeting_request
+from tests.test_fsm_llm.event_log_support import greeting_request, has_writer, llm_call
 
 CAP_SECONDS = 20.0  # only caps a hang; no assertion reads a duration
 LANE_PREFIX = "fsm-llm-log-lane"
@@ -278,11 +278,11 @@ class TestCloseAndRelease:
         pool = _pool_of(log, "root")
         releaser, out = _run_in_thread(lambda: log.release("root"))
         _until(lambda: _queued(pool) == 2, "the release job to queue behind both")
-        assert log.has_writer("root") and releaser.is_alive()  # it waits for them
+        assert has_writer(log, "root") and releaser.is_alive()  # it waits for them
         release.set()
         await asyncio.gather(t1, t2)
         _until(lambda: not releaser.is_alive(), "release to return")
-        assert out == [None] and not log.has_writer("root")
+        assert out == [None] and not has_writer(log, "root")
         assert outcome == [2]
         log.append("root", "context/record", n=3)  # a later append reopens the writer
         assert [e["n"] for e in read_events(log.root / "logs" / "root.jsonl")] == [
@@ -309,7 +309,7 @@ class TestCloseAndRelease:
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(JsonlWriter, "close", slow_close)
             log.release("root")
-            assert writer._fd < 0 and not log.has_writer("root")
+            assert writer._fd < 0 and not has_writer(log, "root")
         with EventLog(log.root) as other:  # the advisory lock is free again
             assert other.open_existing("root") >= 1
 
@@ -352,10 +352,10 @@ class TestCloseAndRelease:
             await asyncio.sleep(0)
         waiter, out = _run_in_thread(lambda: log.release("root"))
         _until(lambda: not waiter.is_alive(), "a bounded release to return")
-        assert out == [None] and log.has_writer("root")  # the job still owns the close
+        assert out == [None] and has_writer(log, "root")  # the job still owns the close
         release.set()
         await task
-        _until(lambda: not log.has_writer("root"), "the queued close to run")
+        _until(lambda: not has_writer(log, "root"), "the queued close to run")
 
     async def test_a_release_and_a_close_called_on_a_lane_thread_never_wait(
         self, log, monkeypatch
@@ -388,7 +388,7 @@ class TestCloseAndRelease:
         log.append("root", "context/record", n=1)
         writer = log._writers["root"]
         log.release("root")
-        assert writer._fd < 0 and not log.has_writer("root")
+        assert writer._fd < 0 and not has_writer(log, "root")
         log.append("root", "context/record", n=2)
         writer2 = log._writers["root"]
         log.close()
@@ -815,7 +815,7 @@ class TestADeferredStreamReply:
     def test_no_public_name_was_added(self) -> None:
         """A review rule as a row: the deferral is a closure handed to ``lane_after``."""
         public = {n for n in dir(LlmCall) if not n.startswith("_")}
-        assert public == {"response", "aresponse", "stream", "astream", "stream_done"}
+        assert public == {"response", "aresponse", "astream", "stream_done"}
         assert {n for n in dir(EventLog) if n.startswith("lane")} == {
             "lane_call",
             "lane_after",

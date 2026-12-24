@@ -29,7 +29,8 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LiteLLMInterface, failures
 from fsm_llm.llm.failures import classify_failure
-from fsm_llm.runtime import EventLog, bind, llm_call
+from fsm_llm.runtime import EventLog, bind
+from tests.test_fsm_llm.event_log_support import llm_call
 
 ROOT = "root-1"
 COMPLETION = "fsm_llm.llm.providers.litellm.completion"

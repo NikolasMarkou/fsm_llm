@@ -1,31 +1,7 @@
-# Import contracts of the kernel package `fsm_llm` and of the distributions under `packages/`,
-# run by `make lint-imports` (import-linter) and, as one pytest test, by
-# tests/test_fsm_llm_regression/test_import_contract.py. The file holds, in this order:
-#   1. `layers-section-5-2`: a layer package imports only the layers below it.
-#   2. `kernel-imports-no-layer`: the kernel modules import no layer package.
-#   3. What the layers contract cannot say: `tools` and `policy` read no `llm`, `policy` reads no
-#      `context`, `core` reads no `memory`.
-#   4. litellm, testing, pytest, the entry modules, `reasoning` and `security`.
-#   5. The order of the modules INSIDE one layer package (`engine`, `agents`, `workflows`,
-#      `monitor`).
-#   6. The distributions of `packages/`: `fsm_llm` imports none of them, and their file-format
-#      modules import no engine.
-# A contract is never weakened to pass: a debt is an `ignore_imports` line that names what retires
-# it (`# retired by: ...`) or the reason it stays (`# permanent: ...`); the test pins the whole set
-# of debts, so adding one is a visible diff. import-linter fails on an ignore that matches no
-# import, so a stale entry is caught.
-#
-# No `forbidden` contract here uses `allow_indirect_imports`: a chain through another module
-# counts, so a re-export cannot launder an import.
-#
-# Source `fsm_llm.*` (every direct child) or an explicit module list is used where the forbidden
-# module is itself inside `fsm_llm`: with the bare root as source import-linter treats the
-# forbidden module as part of the source and reports nothing. The root `fsm_llm/__init__.py` is
-# not a child: `TestPackageInitImportsNoSubpackage` in tests/test_packaging.py covers it.
-#
-# A new layer package: add it to the `layers` contract and to the forbidden list of the kernel
-# contract. A new distribution: add its import name to `root_packages` and to the forbidden list
-# of `kernel-wheel-imports-no-application`. The test cross-checks both against the disk.
+# Import contracts, run by `make lint-imports` and tests/test_fsm_llm_regression/test_import_contract.py.
+# Never weaken one to pass: a debt is an `ignore_imports` line tagged `# retired by: ...` or `# permanent: ...`.
+# Never use `allow_indirect_imports`: a re-export would launder an import.
+# Never forbid a module of `fsm_llm` to the bare root: import-linter reports nothing. Use `fsm_llm.*`.
 
 [importlinter]
 root_packages =
@@ -38,28 +14,7 @@ include_external_packages = True
 # An import under `if TYPE_CHECKING:` costs nothing at run time.
 exclude_type_checking_imports = True
 
-# 1. The layered contract. Top to bottom, as the roadmap's Section 5.2 table with the measured
-# deviations of D-014, D-016 and D-042; `|` joins independent siblings (no import either way), a
-# row may import every row below it, never one above. A name in parentheses is a package of the
-# roadmap that does not exist yet (`serve`, `oo`, `retrieval`): optional,
-# so it takes its place the day it is created (`runtime` did, plan 21e6f00d).
-#   serve | eval                                L7  consumers
-#   meta                                        L6+ the meta-builder: reads `agents`
-#   agents | synthesis | workflows | reasoning  L6  patterns and runtimes
-#   simulation | oo                             L5  (`oo` absent)
-#   engine                                      L4  API, manager, turn, kinds
-#   policy                                      L3  above `tools` (D-037, D-042): it gates a tool call
-#   context | retrieval | tools               L3  independent siblings
-#   runtime                                     L2  the event log: imports core, llm and the kernel only
-#   llm                                         L1
-#   core                                        L0
-# Not in the contract: the kernel (`constants`, `logging`, `security`, `text`, `env`, `fileio`,
-# `frontmatter`, `memory`, `cli_support`: held by the kernel contract), the entry modules (`run_cli`, `runner`, `__main__`) and
-# `testing` (held by the entry and testing contracts).
-# Debts, each measured by the first run of this contract on the real tree (progress.md "Step 95"):
-# three named (D-016 a, b, c): a (`synthesis` to `eval`, retired by roadmap 6.6, plan c720601d), b
-# (`synthesis` to `agents.semantic_tools`, retired by P7.4a, plan c720601d) and c (`agents` to
-# `reasoning`, retired by plan e2f26d0e step 6.6) are gone. Six more edges the first run listed were fixed by moving a symbol down instead (D-042).
+# `|` joins independent siblings; a name in parentheses is optional (not on disk yet).
 [importlinter:contract:layers-section-5-2]
 name = Section 5.2 layers: a layer package imports only the layers below it
 type = layers
@@ -77,11 +32,6 @@ layers =
     llm
     core
 
-# 2. The kernel (D-014, D-016): modules every layer may read, so they read no layer package, no
-# subpackage, no `testing` and no entry module. A kernel module imports only the standard library
-# and other kernel modules. `security` is stricter still (`security-is-a-leaf` below: standard
-# library only). `text` and `cli_support` were the first two held this way (step 83, D-033); the
-# contract that named them is replaced by this one.
 [importlinter:contract:kernel-imports-no-layer]
 name = kernel modules import no layer package, subpackage, testing or entry module
 type = forbidden
@@ -116,9 +66,6 @@ forbidden_modules =
     fsm_llm.tools
     fsm_llm.workflows
 
-# 3. What the layers contract cannot say. The L3 layers sit above `llm` in the table, so they MAY
-# import it by that contract; only `context` needs it (the compactor's summary call). `tools`
-# and `policy` read the kernel and `core` and nothing else.
 [importlinter:contract:l3-layers-import-no-llm]
 name = fsm_llm.tools and policy import no llm module
 type = forbidden
@@ -128,9 +75,6 @@ source_modules =
 forbidden_modules =
     fsm_llm.llm
 
-# `policy` sits above `tools` (it wraps a tool call; D-037), which the layers contract expresses by
-# giving it a row of its own above the L3 row. That row would let it import `context` too; it
-# does not read it and stays independent of it.
 [importlinter:contract:policy-imports-no-sibling-layer]
 name = fsm_llm.policy imports no context module
 type = forbidden
@@ -147,8 +91,7 @@ source_modules =
 forbidden_modules =
     litellm
 ignore_imports =
-    # permanent: the one LLM layer (step 73: the old `llm.py`, split into the `llm/` package,
-    # keeps the one `import litellm` in `llm/providers/litellm.py`).
+    # permanent: the one LLM layer
     fsm_llm.llm.providers.litellm -> litellm
 
 [importlinter:contract:testing-is-never-imported]
@@ -158,27 +101,6 @@ source_modules =
     fsm_llm.*
 forbidden_modules =
     fsm_llm.testing
-
-# `simulation` (L5) is the generic simulator the consumers share: it reads no consumer. The layers
-# contract already keeps it off `eval`, `synthesis`, `agents`, `meta`, `workflows` and `reasoning`
-# (they sit above it); this one names them with `testing` and the entry modules, so a move of the
-# row cannot lift the rule.
-[importlinter:contract:simulation-imports-no-consumer]
-name = fsm_llm.simulation imports no eval, synthesis, agents, meta, workflows, reasoning, testing or entry module
-type = forbidden
-source_modules =
-    fsm_llm.simulation
-forbidden_modules =
-    fsm_llm.__main__
-    fsm_llm.agents
-    fsm_llm.eval
-    fsm_llm.meta
-    fsm_llm.reasoning
-    fsm_llm.run_cli
-    fsm_llm.runner
-    fsm_llm.synthesis
-    fsm_llm.testing
-    fsm_llm.workflows
 
 [importlinter:contract:pytest-is-not-shipped]
 name = no shipped module imports pytest
@@ -199,28 +121,10 @@ forbidden_modules =
     fsm_llm.runner
     fsm_llm.__main__
 ignore_imports =
-    # permanent: `python -m fsm_llm` is the one entry that hands over to the
-    # runner (a lazy import inside `main_cli`); no other module may.
+    # permanent: `python -m fsm_llm` hands over to the runner
     fsm_llm.__main__ -> fsm_llm.runner
 
-# Stricter than the layers contract, which lets `monitor`, `eval` and `serve` import `reasoning`
-# (they sit above it): `agents` does not (plan e2f26d0e step 6.6: the `reasoning_react` pattern runs
-# `reasoning.solve` by name through an `ExecutableRegistry`, the entry point
-# `fsm_llm.executable_sources` serves it; the permanent debt D-016 c is retired).
-[importlinter:contract:agents-import-no-reasoning]
-name = no module of fsm_llm.agents imports fsm_llm.reasoning
-type = forbidden
-source_modules =
-    fsm_llm.agents
-forbidden_modules =
-    fsm_llm.reasoning
-
-# Step 67 (security split): the first layer package. `security` is a KERNEL module (D-014,
-# D-016): it imports the standard library only, today and by contract, which is stricter
-# than the kernel contract above (kernel modules import no layer package). The forbidden
-# set is `fsm_llm.*` (every direct child), not the bare root: with the root as the
-# forbidden module and a source inside it, import-linter reports nothing (measured at
-# step 67: a planted `from fsm_llm.constants import ...` in `security/paths.py` was missed).
+# The forbidden set is `fsm_llm.*`: with the bare root a source inside it is never reported.
 [importlinter:contract:security-is-a-leaf]
 name = fsm_llm.security imports no other fsm_llm module (standard library only)
 type = forbidden
@@ -232,49 +136,14 @@ ignore_imports =
     # permanent: the package's own modules import each other
     fsm_llm.security.** -> fsm_llm.security.**
 
-# Steps 69 and 70 (definitions split, then `codes`, `schema`, `state_kinds` and
-# `transition_evaluator` placed): the layer package `core` (L0). It reads only the kernel
-# (`constants`, `logging`, `security`); step 71 moved `expressions` into it as `core.expressions`,
-# a package whose modules import each other and `core.definitions` and are read by
-# `core.transition_evaluator`; step 75 added `core.verify` (the validator split into modules and
-# `flow`, which read the kernel and `core` only, so this contract covers them with no new line (step 76 added `core.visualize`, the old `visualizer`; its one named debt, `core.visualize.cli -> cli_support`, was retired at step 83: `cli_support` is a kernel leaf now, D-033) and
-# `fsm_llm.validator` left the lists of the `llm` and `context` contracts below: the module is
-# gone and both layers may import `core`); it never reaches a higher layer or a subpackage
-# (`FSMDefinition._check_synthesize_states` imports `core.transition_evaluator` lazily, a core
-# edge). Step 95: the `layers` contract (core is its bottom row) now forbids every layer package;
-# this list stays whole for what that contract cannot see, `fsm_llm.memory` (a kernel module the
-# core does not read) and the entry and testing modules.
-[importlinter:contract:core-imports-no-higher-layer]
-name = fsm_llm.core imports no engine, llm, context, tools, policy or subpackage module
+[importlinter:contract:core-imports-no-memory]
+name = fsm_llm.core imports no fsm_llm.memory
 type = forbidden
 source_modules =
     fsm_llm.core
 forbidden_modules =
-    fsm_llm.agents
-    fsm_llm.context
-    fsm_llm.engine
-    fsm_llm.eval
-    fsm_llm.llm
     fsm_llm.memory
-    fsm_llm.meta
-    fsm_llm.policy
-    fsm_llm.reasoning
-    fsm_llm.run_cli
-    fsm_llm.runner
-    fsm_llm.simulation
-    fsm_llm.synthesis
-    fsm_llm.testing
-    fsm_llm.tools
-    fsm_llm.workflows
-ignore_imports =
-    # permanent: the package's own modules import each other
-    fsm_llm.core.** -> fsm_llm.core.**
 
-# Step 79 (pipeline.py split into the layer package `engine/turn/`): the per-turn engine sits
-# below the conversation manager (`engine/fsm`, which builds a `MessagePipeline`), the `API`
-# that wraps the manager; it imports none of them, directly
-# or through another module. The layers contract orders the packages, not the modules inside
-# `engine`, so this contract stays (the internal order of the engine).
 [importlinter:contract:engine-turn-imports-no-manager-or-api]
 name = fsm_llm.engine.turn imports no manager or API module
 type = forbidden
@@ -284,14 +153,7 @@ forbidden_modules =
     fsm_llm.engine.api
     fsm_llm.engine.fsm
 
-# Step 80 (executors.py became the layer package `engine/kinds/`; the conversation Pass-1
-# machinery moved out of `engine/turn/` into it): the kind executors sit BELOW the turn pipeline
-# (the pipeline imports them, never the reverse) and below the manager and the API.
-# They reach the pipeline only through the `_PipelineServices` protocol
-# of `engine/kinds/services.py`. The contract does not see an import under `TYPE_CHECKING`
-# (`exclude_type_checking_imports`); `test_executors.py` scans every module of the package for
-# one. The `engine-turn` contract above does not forbid `engine.kinds` (the turn calls it).
-# Kept at step 95: the layers contract does not order the modules inside `engine`.
+# The layers contract does not order the modules inside `engine`.
 [importlinter:contract:engine-kinds-imports-no-turn-or-manager-or-api]
 name = fsm_llm.engine.kinds imports no turn, manager or API module
 type = forbidden
@@ -302,13 +164,6 @@ forbidden_modules =
     fsm_llm.engine.fsm
     fsm_llm.engine.turn
 
-# Step 81 (api.py split into the layer package `engine/api/`): the API is the top of the engine
-# layer. It sits ABOVE the manager (`engine/fsm`), the turn (`engine/turn`) and the kinds
-# (`engine/kinds`), which it reaches through `FSMManager` and the per-API `executors` map. So the
-# three lower engine packages import it nowhere (the turn and the kinds contracts above name it;
-# this contract holds the manager). The `core`, `llm` and `context` contracts forbid `fsm_llm.engine`
-# as a whole, so the lower layers never import it either (the layers contract now says so for the
-# whole engine). Kept at step 95: it does not order the modules inside `engine`.
 [importlinter:contract:engine-fsm-imports-no-api]
 name = fsm_llm.engine.fsm imports no API module
 type = forbidden
@@ -317,11 +172,6 @@ source_modules =
 forbidden_modules =
     fsm_llm.engine.api
 
-# Step 82 (classification.py moved into `engine/` as a single module):
-# the classifier is a leaf of the engine layer. It reads the kernel, `core`,
-# `llm` and `context` only; the turn, the kinds, the manager and the API import it, never the
-# reverse. Plan 32019baf step 7: `engine/roles.py`, the host role catalog, is a leaf too (core, `llm`, and `tools` and `policy` imported inside a function).
-# Kept at step 95: the layers contract does not order the modules inside `engine`.
 [importlinter:contract:engine-classification-and-roles-are-leaves]
 name = fsm_llm.engine classification and roles import no engine peer
 type = forbidden
@@ -334,12 +184,7 @@ forbidden_modules =
     fsm_llm.engine.kinds
     fsm_llm.engine.turn
 
-# Plan ace7a8c8 step 22 (D-059): `engine/context.py` (the run context) and `engine/executables/`
-# (the executable protocol, the FSM-body adapter, the registry) sit ABOVE the API. The engine
-# packages below them import neither, so `import fsm_llm` can never load them through the engine
-# and a turn never depends on a registry. They import no subpackage: the layers contract already
-# keeps the engine off every L6 package, so a built-in reaches the registry through the
-# `executable_sources` namespace. No `ignore_imports`.
+# A turn never depends on a registry, and `import fsm_llm` loads neither.
 [importlinter:contract:engine-below-executables-imports-no-executables-or-context]
 name = engine peers import no executables or run context
 type = forbidden
@@ -355,13 +200,7 @@ forbidden_modules =
     fsm_llm.engine.executables
     fsm_llm.engine.context
 
-# The agents modules that import no pattern module (a pattern imports them; the reverse would be
-# a cycle) and no transport (`mcp`, `remote`): the mixins and helpers of `Agent` (`agent_context`,
-# `agent_hitl`), the run-support modules a pattern reads (`outcome`, `recording`, `settings`,
-# `run_guards`, `summarization`, `aggregation`, `untrusted_reply`,
-# `agent_verdict` is EXCLUDED: it reads `pattern_graph`), and the shared leaves (`definitions`,
-# `exceptions`, `tools`). `constants` is a package, covered by the layers contract.
-# The meta-builder sits a layer above (`fsm_llm.meta`), so the layers contract keeps them off it.
+# A pattern imports these, so the reverse is a cycle (`agent_verdict` reads `pattern_graph` and is left out).
 [importlinter:contract:agents-support-modules-import-no-pattern]
 name = the run-support modules of fsm_llm.agents import no agent pattern or transport module
 type = forbidden
@@ -388,11 +227,6 @@ forbidden_modules =
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.tool_registries
 
-# Step 89 (the artifact builders became a package, D-041; `fsm_llm.meta.builders` since plan b437dce8
-# step 28). The artifact builders are what `meta.prompts` and `MetaBuilderAgent` read, so the package
-# imports no pattern class, no other meta-builder module, no transport and not the run-support modules
-# (`agents.outcome`) (all of them reach it or sit beside it; the reverse would be a cycle): it reads its
-# sibling support modules (`meta.constants`, `meta.definitions`, `meta.exceptions`) and `core`.
 [importlinter:contract:meta-builders-imports-no-pattern]
 name = fsm_llm.meta.builders imports no agent pattern, meta-builder peer, transport or base module
 type = forbidden
@@ -414,9 +248,6 @@ forbidden_modules =
     fsm_llm.meta.output
     fsm_llm.meta.prompts
 
-# The two modules of `builders` sit side by side: `fsm.py` (the FSM builder) and `executables.py`
-# (the profiles of a workflow or an agent build: the compiler, the allow-lists and the `Draft`
-# record, plan 276ef57a step 14, plan 156336e1 step 7) import neither the other.
 [importlinter:contract:meta-builders-modules-are-independent]
 name = no builder module of fsm_llm.meta.builders imports the other
 type = forbidden
@@ -427,12 +258,6 @@ forbidden_modules =
     fsm_llm.meta.builders.executables
     fsm_llm.meta.builders.fsm
 
-# Step 90 (`MetaBuilderAgent` as mixins over a shell). The meta-builder agent drives the meta FSM on a
-# core `API` and assembles each build reply on the artifact builders, so the package imports no
-# pattern class, no transport and no consumer of the agent (`cli`, `design`: the reverse would be a
-# cycle); it reads `agents.outcome` (the misplaced-keyword refusal), `builders`, `output`, `prompts`,
-# the sibling support modules (`constants`, `definitions`, `exceptions`, `definition`) and the layers
-# below `meta`.
 [importlinter:contract:meta-builder-imports-no-pattern]
 name = fsm_llm.meta.builder imports no agent pattern, transport or consumer of the meta-builder agent
 type = forbidden
@@ -469,8 +294,6 @@ source_modules =
 forbidden_modules =
     fsm_llm.meta.builder.agent
 
-# The design chat (`fsm_llm_design`, its own distribution) is a consumer of `MetaBuilderAgent`: it
-# reads the builder, never the reverse. It imports no agent pattern and no transport.
 [importlinter:contract:meta-design-imports-no-pattern]
 name = fsm_llm_design imports no agent pattern or transport
 type = forbidden
@@ -486,10 +309,6 @@ forbidden_modules =
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.tool_registries
 
-# Step 93 (monitor/instance_manager.py became the package monitor/instance_manager/, InstanceManager as
-# mixins over a shell). The shell composes the mixins, so no mixin, helper or surface module may import it
-# back (a cycle the mixins would only avoid by a function-local import), and the package is read by the
-# dashboard server (`monitor/server/` imports it), so no module of it imports the server back.
 [importlinter:contract:monitor-instance-manager-mixins-do-not-import-the-shell]
 name = the mixins, helpers and surface of fsm_llm_monitor.instance_manager do not import its shell (manager.py)
 type = forbidden
@@ -527,13 +346,7 @@ source_modules =
 forbidden_modules =
     fsm_llm_monitor.server
 
-# Step 94 (monitor/server.py became the package monitor/server/: the app and its state in application.py, the
-# helpers every route uses in support.py, one module per route group, the /ws push in websocket.py). The route
-# modules register on the one `app` of application.py, and every piece of state that `configure()` rebinds lives
-# there, so the imports run one way only: websocket, then the route modules (independent of each other; the one
-# exception is the push sweeping the builder sessions, which is a higher layer reading a lower one), then the
-# builder session table (no route, no HTTP), then support, then application. A route module that imported another, or application importing a route, would be a cycle at
-# import time (the registration order is the import order) and a bound copy of state `configure()` cannot reach.
+# State that `configure()` rebinds lives in application.py: a bound copy elsewhere would go stale.
 [importlinter:contract:monitor-server-layers]
 name = the modules of fsm_llm_monitor.server import only downward: websocket, route modules, support, application
 type = layers
@@ -544,8 +357,6 @@ layers =
     fsm_llm_monitor.server.support
     fsm_llm_monitor.server.application
 
-# The distributions under `packages/` sit on top of the kernel wheel: `fsm_llm` imports none of them,
-# directly or through another module.
 [importlinter:contract:kernel-wheel-imports-no-application]
 name = fsm_llm imports no distribution of packages/
 type = forbidden
@@ -557,8 +368,7 @@ forbidden_modules =
     fsm_llm_okf
     fsm_llm_skills
 
-# The file-format modules of OKF and Skills read plain files: no model, no engine, no agent. Only
-# `agent_tools` (the tools an agent gets) and `fsm_llm_okf.summaries` (a tool for a `call` state) sit on the agents and tools layers.
+# Only `agent_tools` and `fsm_llm_okf.summaries` read the agents and tools layers.
 [importlinter:contract:plain-file-formats-import-no-engine]
 name = the file-format modules of fsm_llm_okf and fsm_llm_skills import no llm, engine or agents module
 type = forbidden

@@ -203,9 +203,7 @@ class _BatchLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="final answer", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="final answer", reasoning="mock")
 
 
 def _run(batches, *, registry=None, max_iterations=6, max_parallel=4, task="Paris?"):

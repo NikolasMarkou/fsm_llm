@@ -441,7 +441,6 @@ class _NamingLLM(_ScriptedLLM):
         )
         return ResponseGenerationResponse(
             message=match.group(1) if match else "?",
-            message_type="response",
             reasoning="",
         )
 

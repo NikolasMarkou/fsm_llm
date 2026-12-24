@@ -8,8 +8,7 @@ Two model paths: ``ScriptedLLM`` (an engine-path double that never reaches
 seam writes them). Bytes, counts and sequences, never timing. Unverified until the Windows run:
 nothing here opens a file itself (the files are ``stores.jsonl``'s and ``blobs``').
 
-Not produced yet (``NOT_YET_PRODUCED``, declared in ``DECLARED_TYPES``): ``compaction/epoch``. ``TestTheProductPathMatrix`` runs one product
-scenario per produced type and bans a direct log write in this module. ``decision`` (the budget
+``TestTheProductPathMatrix`` runs one product scenario per event type and bans a direct log write in this module. ``decision`` (the budget
 stop, plan 5a6a1f80 step 7) is produced; its tests are in ``test_turn_budgets.py``.
 """
 
@@ -43,15 +42,12 @@ from fsm_llm.engine.turn.events import _priority
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import (
-    DECLARED_TYPES,
-    PRODUCED_TYPES,
     EventLog,
     EventLogError,
     EventType,
     LogWriteError,
     bind,
     current_scope,
-    llm_call,
 )
 from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing import ScriptedLLM, final_reply
@@ -61,6 +57,7 @@ from tests.test_fsm_llm.event_log_support import (
     _chunk,
     _reply,
     _Wrapper,
+    llm_call,
     sync_stream,
     tree_files,
 )
@@ -650,8 +647,8 @@ def _scenario_notice(log: EventLog) -> set[str]:
 
 
 #: Per type, the product scenario that writes it: through ``API``, ``API.resume`` or an executable
-#: run, never through ``EventLog.tool_call`` or ``EventLog.append`` (an AST row below bans both
-#: in this module). Later steps move a type from ``NOT_YET_PRODUCED`` to this table.
+#: run, never through ``EventLog.tool_begin`` or ``EventLog.append`` (an AST row below bans both
+#: in this module).
 _PRODUCT_SCENARIOS: dict[EventType, Callable[[EventLog], set[str]]] = {
     EventType.TURN_START: _scenario_turns,
     EventType.TURN_END: _scenario_turns,
@@ -679,17 +676,13 @@ _PRODUCT_SCENARIOS: dict[EventType, Callable[[EventLog], set[str]]] = {
     EventType.NOTICE_DELIVER: _scenario_notice,
 }
 
-#: Declared and with no product producer: compaction/epoch (roadmap row 2.5, out of plan 3f4530d3).
-#: run/start and run/end left this set at plan 9ee64bbc step 7 (D-024): a resumable executable run
-#: writes them again (delegated mode wrote them until plan 984b4c50 step 4).
-NOT_YET_PRODUCED = frozenset({EventType.COMPACTION_EPOCH})
-_DIRECT_WRITERS = {"tool_call", "append_batch"}
+_DIRECT_WRITERS = {"tool_begin", "tool_end", "append_batch"}
 _LOG_NAMES = {"log", "_event_log", "event_log"}
 
 
 def _direct_writes(source: str) -> list[int]:
-    """Line numbers of a direct write to a log object: ``.tool_call(`` and ``.append_batch(``
-    on anything, ``.append(`` on a receiver named like a log (a list's ``append`` is fine)."""
+    """Line numbers of a direct write to a log object: ``.tool_begin(``, ``.tool_end(`` and
+    ``.append_batch(`` on anything, ``.append(`` on a receiver named like a log (a list's ``append`` is fine)."""
     found: list[int] = []
     for node in ast.walk(ast.parse(source)):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
@@ -708,13 +701,11 @@ def _direct_writes(source: str) -> list[int]:
 
 
 class TestTheProductPathMatrix:
-    """``PRODUCED_TYPES`` is what product code writes: one scenario per type, none seeded by a
+    """Product code writes every ``EventType``: one scenario per type, none seeded by a
     helper call of the test (plan 3f4530d3 step 2; roadmap row 1.1)."""
 
     def test_the_table_has_one_row_per_produced_type(self):
-        assert set(_PRODUCT_SCENARIOS) == PRODUCED_TYPES
-        assert PRODUCED_TYPES.isdisjoint(NOT_YET_PRODUCED)
-        assert DECLARED_TYPES - PRODUCED_TYPES == NOT_YET_PRODUCED
+        assert set(_PRODUCT_SCENARIOS) == set(EventType)
 
     def test_the_union_of_the_scenarios_is_exactly_the_produced_set(
         self, tmp_path: Path
@@ -723,15 +714,14 @@ class TestTheProductPathMatrix:
         for index, scenario in enumerate(dict.fromkeys(_PRODUCT_SCENARIOS.values())):
             with EventLog(tmp_path / f"m{index}") as fresh:
                 seen |= scenario(fresh)
-        assert seen == {t.value for t in PRODUCED_TYPES}
-        assert {t.value for t in NOT_YET_PRODUCED}.isdisjoint(seen)
+        assert seen == {t.value for t in EventType}
 
     def test_this_module_never_writes_to_a_log_directly(self):
         source = Path(__file__).read_text(encoding="utf-8")
         assert _direct_writes(source) == []
 
     def test_the_sweep_flags_a_direct_tool_call_and_a_direct_append(self):
-        assert _direct_writes("with log.tool_call('c', name='a'):\n    pass\n") == [1]
+        assert _direct_writes("log.tool_begin('c', name='a')\n") == [1]
         assert _direct_writes("api._event_log.append('c', kind)\n") == [1]
         assert _direct_writes("scope.log.append_batch('c', [])\n") == [1]
         assert _direct_writes("errors.append(exc)\nseen.append(1)\n") == []
@@ -1198,30 +1188,27 @@ class TestEverySiteIsWrapped:
     @staticmethod
     def _inside_llm_call(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
         """True when *node* sits in the block that records it: ``async with allm_call`` inside an
-        ``async def`` (the lane hop, plan 3f4530d3 step 8b: a site cannot forget it) and
-        ``with llm_call`` inside a ``def``."""
+        ``async def`` (the lane hop, plan 3f4530d3 step 8b: a site cannot forget it)."""
         function = node
         while function in parents and not isinstance(
             function, (ast.FunctionDef, ast.AsyncFunctionDef)
         ):
             function = parents[function]
-        asynchronous = isinstance(function, ast.AsyncFunctionDef)
-        block, name = (
-            (ast.AsyncWith, "allm_call") if asynchronous else (ast.With, "llm_call")
-        )
+        if not isinstance(function, ast.AsyncFunctionDef):
+            return False
         while node in parents:
             node = parents[node]
             if node is function:
                 return False
-            if isinstance(node, block) and any(
-                isinstance(item.context_expr, ast.Call)
-                and getattr(item.context_expr.func, "id", None) == name
-                for item in node.items
+            if isinstance(node, ast.AsyncWith) and (
+                TestEverySiteIsWrapped._opens_allm_call(node)
+                or any(
+                    isinstance(item.context_expr, ast.Call)
+                    and getattr(item.context_expr.func, "id", None) == "allm_call"
+                    for item in node.items
+                )
             ):
                 return True
-            if asynchronous and isinstance(node, ast.AsyncWith):
-                if TestEverySiteIsWrapped._opens_allm_call(node):
-                    return True
         return False
 
     @staticmethod
@@ -1346,16 +1333,6 @@ class TestEverySiteIsWrapped:
         call = next(n for n in ast.walk(tree) if isinstance(n, ast.Call))
         parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
         assert self._inside_llm_call(call, parents) is False
-        tree = ast.parse(
-            "def f(x):\n    with llm_call(x, 'a', 1) as c:\n        return x.generate_response(1)\n"
-        )
-        call = next(
-            n
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-        )
-        parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
-        assert self._inside_llm_call(call, parents) is True
 
 
 class TestWithNoScope:

@@ -25,11 +25,9 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.usage import (
     fold,
-    ledger_mark,
-    ledger_since,
 )
-from fsm_llm.runtime import EventLog, bind, llm_call
-from tests.test_fsm_llm.event_log_support import _chunk, sync_stream
+from fsm_llm.runtime import EventLog, bind
+from tests.test_fsm_llm.event_log_support import _chunk, llm_call, sync_stream
 from tests.test_fsm_llm.event_log_support import greeting_request as _request
 from tests.test_fsm_llm.event_log_support import usage_reply as _reply
 from tests.test_fsm_llm.test_event_log_producers import _FSM, _script
@@ -196,12 +194,11 @@ class TestTheProjectionEqualsTheMeter:
     def test_an_engine_logged_double_carries_usage_missing_like_scripted_llm(self, log):
         llm = _script()
         api = API(copy.deepcopy(_FSM), llm_interface=llm, event_log=log)
-        mark = ledger_mark(llm)  # before the greeting: it is a logged call
         cid, _ = api.start_conversation()
         api.converse("Ann", cid)
         api.advance(cid)
 
-        meter = ledger_since(llm, mark)  # type: ignore[arg-type]
+        meter = llm.usage()
         folded = projection().usage_from_events(log.read(cid))
 
         assert _dump(folded) == _dump(meter)

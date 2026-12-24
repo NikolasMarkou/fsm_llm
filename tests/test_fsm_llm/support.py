@@ -56,9 +56,7 @@ def _mock_llm() -> MagicMock:
         )
 
     llm.extract_field.side_effect = _extract_field
-    llm.generate_response.return_value = MagicMock(
-        message="ok", message_type="response", reasoning="mock"
-    )
+    llm.generate_response.return_value = MagicMock(message="ok", reasoning="mock")
     llm.generate_response_stream.side_effect = lambda request: iter(["o", "k"])
     # The classifier sends through the conversation's own interface (D-006 of
     # plan 944e2692): forward `complete` to a real LiteLLMInterface for the
@@ -1514,9 +1512,7 @@ class _Custom(LLMInterface):
         self.bug = bug
 
     def generate_response(self, request: Any) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning=""
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="")
 
     def extract_field(self, request: Any) -> FieldExtractionResponse:
         return FieldExtractionResponse(

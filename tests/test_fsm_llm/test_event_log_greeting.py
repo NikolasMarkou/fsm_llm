@@ -37,6 +37,7 @@ from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.event_log_support import (
     _Dead,
     _reply,
+    has_writer,
     own_descriptors,
     tree_bytes,
 )
@@ -234,7 +235,7 @@ class _Parked(ScriptedLLM):
 
 
 def _no_writers(log: EventLog) -> bool:
-    return not any(log.has_writer(cid) for cid in log.conversation_ids())
+    return not any(has_writer(log, cid) for cid in log.conversation_ids())
 
 
 class TestAFailedGreetingReleasesTheWriter:

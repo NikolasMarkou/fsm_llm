@@ -2,7 +2,6 @@
 
 import json
 import textwrap
-from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm.constants import FIELD_PROMPT_CONTEXT_LABEL
@@ -10,15 +9,9 @@ from fsm_llm.core.definitions import FieldExtractionConfig, FSMInstance
 
 from .base import (
     BasePromptBuilder,
-    BasePromptConfig,
     _cap_history_line,
     _history_messages,
 )
-
-
-@dataclass(frozen=True)
-class DataExtractionPromptConfig(BasePromptConfig):
-    """Configuration for the Pass-1 builder (the shared base settings only)."""
 
 
 class DataExtractionPromptBuilder(BasePromptBuilder):
@@ -30,11 +23,6 @@ class DataExtractionPromptBuilder(BasePromptBuilder):
     """
 
     # Do NOT add a second Pass-1 prompt here: change the one the pipeline sends.
-
-    config: DataExtractionPromptConfig
-
-    def __init__(self, config: DataExtractionPromptConfig | None = None):
-        super().__init__(config or DataExtractionPromptConfig())
 
     def build_extraction_source_sections(
         self, instance: FSMInstance, context: dict[str, Any]
@@ -63,25 +51,12 @@ _BOOL_FIELD_HINT = (
 )
 
 
-@dataclass(frozen=True)
-class FieldExtractionPromptConfig(BasePromptConfig):
-    """Configuration for field extraction prompts (``include_conversation_history``
-    is the base setting)."""
-
-    include_context_data: bool = True
-
-
 class FieldExtractionPromptBuilder(BasePromptBuilder):
     """Builds the prompt of one targeted single-field extraction.
 
     The response schema is
     ``{"field_name": ..., "value": ..., "confidence": ..., "reasoning": ...}``.
     """
-
-    config: FieldExtractionPromptConfig
-
-    def __init__(self, config: FieldExtractionPromptConfig | None = None):
-        super().__init__(config or FieldExtractionPromptConfig())
 
     def build_field_extraction_prompt(
         self,
@@ -131,12 +106,12 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
         if field_config.validation_rules:
             rules_json = json.dumps(
                 field_config.validation_rules,
-                sort_keys=self.config.deterministic_output,
+                sort_keys=True,
             )
             sections.append(f"Validation: {rules_json}")
 
         # Dynamic context (previously extracted fields)
-        if self.config.include_context_data and dynamic_context:
+        if dynamic_context:
             # This builder assembles its own context section, so it caps keys here (it runs once PER FIELD): security filter FIRST, then the cap, so secret keys cannot evict legitimate ones.
             filtered = self._filter_context_for_security(dynamic_context)
             filtered = self._limit_context_by_key_count(filtered)
@@ -148,7 +123,7 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
                 ctx_json = self._dump_json(
                     filtered,
                     "field-prompt context",
-                    sort_keys=self.config.deterministic_output,
+                    sort_keys=True,
                 )
             if ctx_json is not None:
                 # Sanitize the dumped JSON: the LLM wrote these values on a prior turn and they may hold structural tags; do NOT go back to a bare `json.dumps`.
@@ -159,33 +134,32 @@ class FieldExtractionPromptBuilder(BasePromptBuilder):
 
         # Conversation history (compact)
         # This block builds its own history text: keep the `_manage_conversation_history` call and cap `User:` lines too, and truncate BEFORE managing so the budget counts the text emitted.
-        if self.config.include_conversation_history:
-            summary, recent = instance.context.conversation.get_summary_and_recent(
-                self.config.max_history_messages
-            )
-            summary_block = self._build_summary_block(summary)
-            if summary_block:
-                sections.append("")
-                sections.append(summary_block)
-            # Emit ONE single-key dict per (role, message) pair: one dict per entry lost a message when two roles mapped to the same slot.
-            # The pairs come from `_history_messages`, the one role rule.
-            formatted: list[dict[str, str]] = []
-            for role, message in _history_messages(recent):
-                if not message:
-                    continue
-                # Sanitize BEFORE the per-line cap so the cap still bounds
-                # the text actually emitted into the prompt.
-                msg = _cap_history_line(self._sanitize_text_for_prompt(message))
-                formatted.append({role: msg})
+        summary, recent = instance.context.conversation.get_summary_and_recent(
+            self.max_history_messages
+        )
+        summary_block = self._build_summary_block(summary)
+        if summary_block:
+            sections.append("")
+            sections.append(summary_block)
+        # Emit ONE single-key dict per (role, message) pair: one dict per entry lost a message when two roles mapped to the same slot.
+        # The pairs come from `_history_messages`, the one role rule.
+        formatted: list[dict[str, str]] = []
+        for role, message in _history_messages(recent):
+            if not message:
+                continue
+            # Sanitize BEFORE the per-line cap so the cap still bounds
+            # the text actually emitted into the prompt.
+            msg = _cap_history_line(self._sanitize_text_for_prompt(message))
+            formatted.append({role: msg})
 
-            managed = self._manage_conversation_history(formatted)
-            if managed:
-                sections.append("")
-                sections.append("Recent conversation:")
-                for exchange in managed:
-                    for role, msg in exchange.items():
-                        label = "User" if role == "user" else "Assistant"
-                        sections.append(f"  {label}: {msg}")
+        managed = self._manage_conversation_history(formatted)
+        if managed:
+            sections.append("")
+            sections.append("Recent conversation:")
+            for exchange in managed:
+                for role, msg in exchange.items():
+                    label = "User" if role == "user" else "Assistant"
+                    sections.append(f"  {label}: {msg}")
 
         # User message
         if user_message is not None:

@@ -7,6 +7,8 @@ process; ``child_env()`` is the one environment of every child Python process of
 (the scrubbed ``support._child_env`` plus ``PYTHONPATH`` when the run uses one);
 ``fold_root(events, load_blob)`` is the root frame of ``fold_stack`` (``None`` when the log
 holds no state);
+``has_writer(log, cid)`` says whether *log* holds *cid* (appended to or opened, not released);
+``llm_call(...)`` is ``allm_call`` entered and left with no event loop;
 ``sync_stream(call, chunks)`` reads *chunks* through ``LlmCall.astream`` the way a sync turn
 does (``aio.iterate_sync``);
 ``reopen_after_kill(open_)`` calls *open_*, retrying on ``LogLockedError`` only on Windows;
@@ -44,10 +46,10 @@ from typing import Any, TypeVar
 import pytest
 from litellm.types.utils import Choices, Message, ModelResponse
 
-from fsm_llm.aio import aiterate, iterate_sync
+from fsm_llm.aio import aiterate, iterate_sync, run_sync
 from fsm_llm.core.definitions import ResponseGenerationRequest
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
-from fsm_llm.runtime import LlmCall
+from fsm_llm.runtime import EventLog, LlmCall, allm_call
 from fsm_llm.runtime.events import LogLockedError
 from fsm_llm.runtime.stores import SessionProjection, fold_stack
 from fsm_llm.runtime.stores.jsonl import LOCK_SUFFIX
@@ -133,6 +135,23 @@ class _Wrapper(LLMInterface):
 
 def sync_stream(call: LlmCall, chunks: Iterable[str]) -> Iterator[str]:
     return iterate_sync(call.astream(aiterate(chunks)))
+
+
+def has_writer(log: EventLog, conversation_id: str) -> bool:
+    return conversation_id in log._live
+
+
+@contextmanager
+def llm_call(*args: Any, **kwargs: Any) -> Iterator[LlmCall]:
+    recording = allm_call(*args, **kwargs)
+    call = run_sync(recording.__aenter__())
+    try:
+        yield call
+    except BaseException as exc:
+        if not run_sync(recording.__aexit__(type(exc), exc, exc.__traceback__)):
+            raise
+    else:
+        run_sync(recording.__aexit__(None, None, None))
 
 
 def child_env() -> dict[str, str]:

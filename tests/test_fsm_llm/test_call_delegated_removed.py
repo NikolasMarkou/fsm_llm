@@ -38,7 +38,7 @@ from fsm_llm.core.definitions.role import role_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
-from fsm_llm.runtime import PRODUCED_TYPES, EventLog, EventType
+from fsm_llm.runtime import EventLog, EventType
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.test_call_settle import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _choose, _parent
@@ -290,7 +290,6 @@ class TestTheRemovedApiIsGone:
         executable run into its own root log, never by a ``call`` state (the row above)."""
         assert EventType("run/start") is EventType.RUN_START
         assert EventType("run/end") is EventType.RUN_END
-        assert {EventType.RUN_START, EventType.RUN_END} <= PRODUCED_TYPES
 
     def test_the_delegated_module_is_gone(self) -> None:
         with pytest.raises(ImportError):

@@ -258,10 +258,6 @@ class ResponseGenerationResponse(BaseModel):
         max_length=RESPONSE_TEXT_MAX_LENGTH,
     )
 
-    message_type: str = Field(
-        default="response", description="Type of the response message"
-    )
-
     truncated: bool = Field(
         default=False,
         description=(

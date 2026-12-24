@@ -17,10 +17,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
-from fsm_llm.core.codes import Purpose
 from fsm_llm.core.definitions import LLMCallCounts, LLMUsage
 from fsm_llm.core.definitions.role import is_role_name
-from fsm_llm.llm.purpose import purpose_of
 from fsm_llm.llm.usage import UsageRecord, fold, usage_kind
 from fsm_llm.runtime.constants import USAGE_TOKEN_FIELDS, USAGE_UNATTRIBUTED_ROLE
 from fsm_llm.runtime.events import EventType
@@ -38,14 +36,6 @@ def _tokens_of(event: Mapping[str, Any]) -> tuple[int, int, int] | None:
     return None
 
 
-def _purpose_key(event: Mapping[str, Any], call_type: str) -> str:
-    """The ``purpose`` of an event, or the one its call type implies (absent or foreign value)."""
-    try:
-        return Purpose.from_string(event.get("purpose")).value  # type: ignore[arg-type]
-    except ValueError:
-        return purpose_of(call_type).value
-
-
 def _role_label(event: Mapping[str, Any]) -> str | None:
     """The ``role`` of a ``llm/request`` event when it is a role name, else ``None``."""
     role = event.get("role")
@@ -55,7 +45,6 @@ def _role_label(event: Mapping[str, Any]) -> str | None:
 def _records(
     events: Iterable[Mapping[str, Any]],
     *,
-    by_purpose: bool = False,
     by_role: bool = False,
 ) -> Iterator[UsageRecord]:
     roles: dict[int, str] = {}  # request seq -> role, for the requests that carry one
@@ -72,8 +61,6 @@ def _records(
         call_type = call_type if isinstance(call_type, str) else ""
         if by_role:
             key = roles.pop(event.get("request_seq"), USAGE_UNATTRIBUTED_ROLE)  # type: ignore[arg-type]
-        elif by_purpose:
-            key = _purpose_key(event, call_type)
         else:
             key = usage_kind(call_type, event.get("stream") is True)
         yield UsageRecord(
@@ -89,15 +76,6 @@ def usage_from_events(events: Iterable[Mapping[str, Any]]) -> LLMUsage:
     Keyed by ``usage_kind(call_type, stream)``; every other event is skipped.
     """
     return fold(_records(events))
-
-
-def usage_by_purpose(events: Iterable[Mapping[str, Any]]) -> dict[str, LLMCallCounts]:
-    """The calls, errors and tokens of *events* per purpose.
-
-    An event with no ``purpose``, or one outside ``Purpose``, takes the purpose its
-    ``call_type`` implies. The sums equal ``usage_from_events`` of the same events.
-    """
-    return dict(fold(_records(events, by_purpose=True)).by_kind)
 
 
 def usage_by_role(events: Iterable[Mapping[str, Any]]) -> dict[str, LLMCallCounts]:

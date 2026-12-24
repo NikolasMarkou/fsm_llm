@@ -66,7 +66,7 @@ The calculator:
 Executables and the entry point:
 
 - `pyproject.toml` declares `reasoning = "fsm_llm.reasoning:_builtin_executables"` in the entry-point group `fsm_llm.executable_sources`, and importing the package registers the same factory in `EXECUTABLE_SOURCES`. The factory imports `executables.py` on its first call, so importing the package loads no executable module. After a change of the entry points run `.venv/bin/pip install -e . --no-deps`.
-- `fsm_llm.agents` never imports this package (contract `agents-import-no-reasoning`): it runs `reasoning.solve` by name through that source.
+- `fsm_llm.agents` never imports this package (the layers contract of `.importlinter`): it runs `reasoning.solve` by name through that source.
 - `reasoning.solve` as an executable runs through `asolve`. It is never resumable and refuses a seed, setup, finish, handle, `on_start` and `seconds_exempt_states` with `TypeError`. Its result drops `final_context`, `all_responses`, `partial_context` and `message` from `detail`.
 - The private tools are offered to no caller and named by no model. A host that pushes a built-in calculator graph from its own `call` state passes `API(tools=private_primitives())`.
 

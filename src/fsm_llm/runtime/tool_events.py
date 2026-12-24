@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.redaction import redact_context
-from fsm_llm.logging import logger
 from fsm_llm.runtime.blobs import BlobStore
 from fsm_llm.runtime.constants import MAX_INLINE_BYTES, MAX_PAYLOAD_DEPTH
 from fsm_llm.runtime.events import (
@@ -24,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class ToolEventsMixin:
-    """``tool_begin``, ``tool_end``, ``approval_request`` and ``tool_call`` of ``EventLog``."""
+    """``tool_begin``, ``tool_end`` and ``approval_request`` of ``EventLog``."""
 
     if TYPE_CHECKING:  # provided by ``EventLog``, declared for mypy only
         _blobs: BlobStore | MemoryStore
@@ -170,56 +168,4 @@ class ToolEventsMixin:
             arguments,
             tool_name=tool_name,
             has_callback=bool(has_callback),
-        )
-
-    @contextmanager
-    def tool_call(
-        self,
-        conversation_id: str,
-        *,
-        name: str,
-        call_id: str,
-        arguments: Mapping[str, Any],
-        side_effecting: bool = True,
-        frame: int = 0,
-    ) -> Iterator[None]:
-        """Checkpoint a tool call: ``with log.tool_call(...): run_the_tool()``.
-
-        ``tool_begin`` BEFORE the body, then ``tool/result`` with ``status: "ok"`` on a normal
-        exit. When the body raises an ``Exception`` it appends ``status: "failed"`` with the
-        exception's type name (never its message) and re-raises; a failing append of that
-        result is logged, not raised, so the tool's own error is not masked. When the process
-        dies inside, or the body is cut by an interrupt or ``SystemExit``, no result is
-        written: a reader reports the call as ``unknown`` and nothing retries it.
-        ``ToolRegistry.execute`` does not use this manager: it reaches the log through
-        ``core.tool_observer``.
-        """
-        self.tool_begin(
-            conversation_id,
-            name=name,
-            call_id=call_id,
-            arguments=arguments,
-            side_effecting=side_effecting,
-            frame=frame,
-        )
-        try:
-            yield
-        except Exception as exc:
-            try:
-                self.tool_end(
-                    conversation_id,
-                    name=name,
-                    call_id=call_id,
-                    status="failed",
-                    frame=frame,
-                    error_type=type(exc).__name__,
-                )
-            except Exception as log_exc:
-                logger.warning(
-                    f"tool result of {name!r} not logged ({type(log_exc).__name__}); "
-                    "the call stays unknown"
-                )
-            raise
-        self.tool_end(
-            conversation_id, name=name, call_id=call_id, status="ok", frame=frame
         )

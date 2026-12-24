@@ -87,7 +87,6 @@ def _make_mock_llm():
     llm = MagicMock(spec=LLMInterface)
     llm.generate_response.return_value = ResponseGenerationResponse(
         message="Hello from mock LLM",
-        message_type="response",
         reasoning="mock response",
     )
     configure_mock_extract_field(llm)
@@ -489,9 +488,7 @@ class TestProcessStreamPass2FailureIsAtomic:
         llm.generate_response_stream.side_effect = RuntimeError("stream boom")
         pipeline = _make_pipeline(llm=llm, fsm_def=_transition_fsm())
         instance = _make_instance()
-        previous = ResponseGenerationResponse(
-            message="previous reply", message_type="response", reasoning="old"
-        )
+        previous = ResponseGenerationResponse(message="previous reply", reasoning="old")
         instance.last_response_generation = previous
 
         with pytest.raises(RuntimeError, match="stream boom"):
@@ -582,7 +579,7 @@ class TestIntrospectionRecordsBelongToTheTurn:
             assert instance.last_transition_decision.intent == "billing"
             # the earlier reply, as a pre-fix silent turn left it standing
             instance.last_response_generation = ResponseGenerationResponse(
-                message="earlier reply", message_type="response", reasoning="old"
+                message="earlier reply", reasoning="old"
             )
             yield api, conv_id, instance
 

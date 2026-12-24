@@ -1,4 +1,4 @@
-"""The ``fsm-llm`` chat REPL (``--mode run``)."""
+"""The ``fsm-llm`` chat REPL."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from .constants import (
     CLI_EXIT_INTERRUPTED,
     CLI_EXIT_OK,
     DEFAULT_TEMPERATURE,
-    ENV_FSM_PATH,
     ENV_LLM_MAX_TOKENS,
     ENV_LLM_TEMPERATURE,
 )
@@ -272,12 +271,7 @@ def main(
     # The one error boundary of startup: a setting or a definition that is refused.
     try:
         settings = _settings(llm_model, max_history_size, max_message_length)
-        path = fsm_path or os.getenv(ENV_FSM_PATH)
-        if not path:
-            raise RuntimeError(
-                "No FSM file specified. Use --fsm <path> or set FSM_PATH environment variable."
-            )
-        fsm = _open_api(path, settings, executables, library)
+        fsm = _open_api(fsm_path, settings, executables, library)
     except MissingExecutorError as e:
         print(f"Error: {_refusal(e)}", file=sys.stderr)
         return CLI_EXIT_FAILURE
@@ -289,7 +283,7 @@ def main(
     except (FSMError, ValueError, OSError) as e:
         return _report_failure(e)
 
-    logger.info(f"Starting conversation with FSM: {path}")
+    logger.info(f"Starting conversation with FSM: {fsm_path}")
     logger.info("Type 'exit' to end the conversation.")
     return _chat(fsm)
 

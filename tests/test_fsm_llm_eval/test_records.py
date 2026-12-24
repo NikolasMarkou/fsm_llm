@@ -1,8 +1,7 @@
-"""Tests for fsm_llm.eval.records: rows, JSON, git metadata, run dirs."""
+"""Tests for fsm_llm.eval.records: run dirs."""
 
 from __future__ import annotations
 
-import subprocess
 from datetime import datetime
 from pathlib import Path
 
@@ -10,24 +9,11 @@ import pytest
 
 from fsm_llm.eval import (
     EvalError,
-    git_commit,
     make_run_dir,
-    read_rows,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _NOW = datetime(2026, 9, 29, 9, 30, 45)
-
-
-class TestRows:
-    def test_missing_file_reads_as_empty(self, tmp_path: Path):
-        assert read_rows(tmp_path / "absent.jsonl") == []
-
-
-class TestTimeAndGit:
-    def test_git_commit_raises_outside_a_repo(self, tmp_path: Path):
-        with pytest.raises((subprocess.CalledProcessError, OSError)):
-            git_commit(tmp_path)
 
 
 class TestMakeRunDir:

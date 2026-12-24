@@ -231,38 +231,12 @@ def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
             except (json.JSONDecodeError, RecursionError):
                 logger.debug("Code block JSON parsing failed")
 
-    # Strategy 3: Find balanced JSON objects
-    try:
-        # Find all potential JSON start positions
-        brace_positions = [m.start() for m in re.finditer(r"\{", scan_text)]
-
-        # Brace partners are precomputed once (the rescan was O(n^2)); each span is still scanned from its own start, never in one global stack pass.
-        closing_index = _match_brace_partners(scan_text, brace_positions)
-
-        skip_until = -1
-        # First-wins on purpose, unlike Strategy 4: last-wins returns a restated schema example instead of the answer.
-        for start_pos in brace_positions:
-            if start_pos <= skip_until:
-                continue  # Skip positions inside a previously scanned span
-
-            end_pos = closing_index.get(start_pos)
-            if end_pos is None:
-                continue  # Never balances before end of text: try next start
-
-            # Found complete JSON object
-            json_str = scan_text[start_pos : end_pos + 1]
-            try:
-                brace_result: dict[str, Any] = json.loads(json_str)
-                logger.debug(
-                    "Successfully extracted JSON using balanced brace matching"
-                )
-                return brace_result, None
-            except json.JSONDecodeError:
-                # Skip nested positions inside this failed span
-                skip_until = end_pos
-
-    except Exception as e:
-        logger.debug(f"Error during balanced brace JSON extraction: {e}")
+    # Strategy 3: the first balanced JSON object of the text
+    # First-wins on purpose, unlike Strategy 4: last-wins returns a restated schema example instead of the answer.
+    spans = balanced_json_objects(scan_text)
+    if spans:
+        logger.debug("Successfully extracted JSON using balanced brace matching")
+        return json.loads(spans[0]), None
 
     return None, scan_text
 
@@ -272,7 +246,7 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
 
     *text* is the unparsed text ``_recover`` hands on, never the raw reply. Returns the
     envelope keys found (``message``, ``intent``, ``confidence``, ``reasoning``,
-    ``selected_transition``, ``extracted_data``), the last occurrence of each, or ``None``
+    ``extracted_data``), the last occurrence of each, or ``None``
     when no meaningful key is left. It is a regex read, not an object the model wrote:
     a caller whose keys are free must use ``recover_json_object``. Never raises.
     """
@@ -283,7 +257,7 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
         # Simple string values. `intent` rides the same last-match-wins loop:
         # without it a recoverable classification intent in garbled text
         # degrades to `fallback_intent`.
-        string_keys = ("message", "selected_transition", "reasoning", "intent")
+        string_keys = ("message", "reasoning", "intent")
 
         extracted: dict[str, Any] = {}
 
@@ -332,7 +306,7 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
         # mentions one must not become a dict (a lenient all-optional schema
         # would build a partial model from a stray `"confidence": 0.8`).
         # Keep a lone auxiliary key ONLY when a PRIMARY payload key is present
-        # IN THE TEXT (message, selected_transition, value, extracted_data) or
+        # IN THE TEXT (message, value, extracted_data) or
         # the OTHER member of the intent/confidence pair is. A counterpart key
         # that is present but malformed (`"confidence": 1.2.3`) still counts,
         # so a recoverable intent survives.
@@ -340,8 +314,7 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
             return re.search(rf'"{key}"\s*:', text) is not None
 
         _primary_present = any(
-            _key_present_in_text(k)
-            for k in ("message", "selected_transition", "value", "extracted_data")
+            _key_present_in_text(k) for k in ("message", "value", "extracted_data")
         )
         if not _primary_present:
             if "intent" in extracted and not _key_present_in_text("confidence"):
@@ -349,25 +322,11 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
             if "confidence" in extracted and not _key_present_in_text("intent"):
                 extracted.pop("confidence", None)
 
-        # Return only structurally meaningful keys: those of data extraction,
-        # classification (intent, confidence) and response generation.
-        meaningful_keys = {
-            "selected_transition",
-            "extracted_data",
-            "message",
-            "reasoning",
-            "intent",
-            "confidence",
-        }
-        if extracted and (meaningful_keys & extracted.keys()):
+        if extracted:
             logger.debug(
                 f"Extracted JSON using regex fallback: {list(extracted.keys())}"
             )
             return extracted
-        elif extracted:
-            logger.debug(
-                f"Regex fallback found only auxiliary keys {list(extracted.keys())}, treating as failed"
-            )
 
     except Exception as e:
         logger.debug(f"Regex fallback extraction failed: {e}")

@@ -334,7 +334,7 @@ class _ReactScript(LLMInterface):
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
         return ResponseGenerationResponse(
-            message="The limit is 6218 KB.", message_type="response", reasoning="x"
+            message="The limit is 6218 KB.", reasoning="x"
         )
 
 

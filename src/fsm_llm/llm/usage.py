@@ -62,10 +62,6 @@ class UsageRecord(NamedTuple):
     counts: tuple[int, int, int] | None = None
 
 
-#: The counters of every kind: ``{kind: {counter name: n}}`` (a mark is a copy of it).
-UsageMark = dict[str, dict[str, int]]
-
-
 def usage_kind(call_type: str, stream: bool) -> str:
     """The usage kind of a call: ``stream`` when streamed, else by call type, else ``complete``."""
     if stream:
@@ -142,32 +138,20 @@ def add_usage(total: LLMUsage | None, more: LLMUsage) -> LLMUsage:
     return LLMUsage(**_sum(total, more), by_kind=kinds, by_role={})
 
 
-def _minus(
-    now: Mapping[str, Mapping[str, int]], then: Mapping[str, Mapping[str, int]]
-) -> dict[str, dict[str, int]]:
-    """The counters of *now* less those of *then* (a kind *then* lacks counts from zero)."""
-    return {
-        kind: {name: counts[name] - then.get(kind, {}).get(name, 0) for name in counts}
-        for kind, counts in now.items()
-    }
-
-
-# The ledger only grows and `reset_usage` moves a marker: never clear the counts on reset, share a ledger between instances or add it to a log projection.
+# One meter per interface instance: never share it or add it to a log projection.
 class _UsageMeter:
-    """The provider-call ledger of one interface instance: counters by kind, plus a marker.
+    """The provider-call ledger of one interface instance: counters by kind.
 
     ``record`` counts one answered call (a streamed call passes ``None`` and counts as
     usage-missing) and ``record_error`` one call that raised. ``snapshot`` is a frozen
-    ``LLMUsage`` of the calls since the marker; with ``reset=True`` the marker moves in
-    the same critical section, so no call is lost between the read and the reset.
-    ``mark()`` copies the ledger and ``since(mark)`` gives the usage since a copy.
+    ``LLMUsage`` of the calls since the last reset; ``reset=True`` clears them in the
+    same critical section, so no call is lost between the read and the reset.
     Every method holds one lock, never across a provider call.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._counts: dict[str, dict[str, int]] = {}  # the ledger: never cleared
-        self._marker: dict[str, dict[str, int]] = {}  # the ledger at the last reset
+        self._counts: dict[str, dict[str, int]] = {}
 
     def _bump(self, kind: str, **deltas: int) -> None:
         with self._lock:
@@ -182,19 +166,11 @@ class _UsageMeter:
     def record_error(self, kind: str) -> None:
         self._bump(kind, **_record_deltas(UsageRecord(kind, False)))
 
-    def mark(self) -> UsageMark:
-        with self._lock:
-            return {kind: dict(counts) for kind, counts in self._counts.items()}
-
-    def since(self, mark: UsageMark) -> LLMUsage:
-        return _usage_from(_minus(self.mark(), mark))
-
     def snapshot(self, *, reset: bool = False) -> LLMUsage:
         with self._lock:
-            ledger = {kind: dict(counts) for kind, counts in self._counts.items()}
-            view = _minus(ledger, self._marker)
+            view = {kind: dict(counts) for kind, counts in self._counts.items()}
             if reset:
-                self._marker = ledger
+                self._counts = {}
         return _usage_from(view)
 
 
@@ -216,31 +192,6 @@ def _meter_of(owner: Any) -> _UsageMeter:
                 meter = _UsageMeter()
                 owner._usage_meter = meter
     return meter
-
-
-def _ledger_of(owner: object) -> _UsageMeter | None:
-    """The ledger of *owner*: only an interface whose ``usage`` is the one ``_Metered`` gives.
-
-    An object that overrides ``usage()`` reports its own counters, which this module cannot
-    see, so it has no ledger here.
-    """
-    if isinstance(owner, _Metered) and type(owner).usage is _Metered.usage:
-        return _meter_of(owner)
-    return None
-
-
-def ledger_mark(owner: object) -> UsageMark | None:
-    """A position in the ledger of *owner*, or ``None`` when it has no ledger of its own."""
-    meter = _ledger_of(owner)
-    return None if meter is None else meter.mark()
-
-
-def ledger_since(owner: object, mark: UsageMark) -> LLMUsage:
-    """The usage of *owner* since *mark* (``ValueError`` for an owner with no ledger)."""
-    meter = _ledger_of(owner)
-    if meter is None:
-        raise ValueError(f"{type(owner).__name__} has no usage ledger")
-    return meter.since(mark)
 
 
 class _Metered:
@@ -266,7 +217,6 @@ class _Metered:
         """Return the snapshot of the counters and start counting from zero.
 
         One atomic step: a concurrent request is counted in the returned snapshot or
-        in the next one, never lost. The ledger itself is kept (a marker moves), so a
-        mark taken before the reset still reads the calls made since.
+        in the next one, never lost.
         """
         return _meter_of(self).snapshot(reset=True)

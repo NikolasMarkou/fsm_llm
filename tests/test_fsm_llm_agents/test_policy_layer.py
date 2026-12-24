@@ -333,9 +333,7 @@ class _SelectsSend(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="mock")
 
 
 class TestOnlyTheValueTrueApproves:

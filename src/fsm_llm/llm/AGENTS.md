@@ -20,9 +20,9 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 | `json_extraction.py` | `extract_json_from_text`, `recover_json_object`, `salvage_envelope`, `balanced_json_objects` |
 | `text.py` | `resolve_reasoning_trace` (the one reader of the trace field), `remove_think_blocks`, `LeadingThinkStripper`, `strip_think_and_fences` |
 | `ollama.py` | `is_ollama_model`, the Ollama request parameters and message preparation, the extraction JSON schemas |
-| `usage.py` | `UsageRecord`, `fold`, `add_usage`, `usage_kind`, `ledger_mark`, `ledger_since`, the private per-instance meter (`_UsageMeter`, `_Metered`) |
-| `observer.py` | `RequestObserver` Protocol, `install_observer`, `reset_observer`, the `begin_send`, `end_send`, `fail_send` helpers and their `a` twins, `is_observed`, `OBSERVED_CALL_KEYS` |
-| `purpose.py` | `purpose_scope`, `current_purpose`, `resolve_purpose`, `role_scope`, `current_role`: ContextVar labels of a model call |
+| `usage.py` | `UsageRecord`, `fold`, `add_usage`, `usage_kind`, the private per-instance meter (`_UsageMeter`, `_Metered`) |
+| `observer.py` | `RequestObserver` Protocol, `install_observer`, `reset_observer`, the `abegin_send`, `aend_send`, `fail_send` helpers, `is_observed`, `OBSERVED_CALL_KEYS` |
+| `purpose.py` | `purpose_scope`, `resolve_purpose`, `role_scope`, `current_role`: ContextVar labels of a model call |
 | `failures.py` | `classify_failure` (an exception to an `LlmFailureCode`), `reason_of_llm_error` |
 | `similarity.py` | `EmbedTextsFn`, `cosine_similarity` |
 | `providers/` | The LiteLLM implementation; its `__init__.py` imports nothing |
@@ -45,12 +45,12 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 - `acall` picks the twin by attribute presence, never by MRO. A subclass of `LiteLLMInterface` that overrides a name of `_SYNC_TWINS` without its `a` twin is bypassed by async callers and only gets a `RuntimeWarning` at its class statement; an `a` twin overridden alone is supported.
 - A new public method: write the async body first, make the sync name the wrapper, add the sync name to `_SYNC_TWINS`.
 - A test patches a provider call on the module that looks it up: `fsm_llm.llm.providers.litellm.completion`, `.acompletion`, `.get_supported_openai_params`, and `fsm_llm.llm.providers.embedder.embedding`, `.aembedding`. Never patch `fsm_llm.llm` or `fsm_llm.llm.providers`.
-- Every chat request goes through `_send` or `_asend` and is counted there once. Never count in a public method and never read usage off a stream. Change the two together, through the `send.py` helpers.
+- Every chat request goes through `_send` or `_asend` and is counted there once. `_asend` is the one body and picks the transport by `aio.SYNC`; `_send` is its sync form. Never count in a public method and never read usage off a stream.
 - `_send`, `_asend` and the `observes_requests` marker stay on `LiteLLMInterface`: `observer.is_observed` compares the MRO position of the classes that define them. A subclass that replaces `_send` or `_asend` and calls the hooks restates the marker.
 - `_asend` also catches `asyncio.CancelledError`: a cancelled request was already sent, so it is recorded as failed before the cancel goes on. Never narrow or swallow that arm.
-- The observer gets an allow-listed copy of the request (`OBSERVED_CALL_KEYS`), never the whole `call_params`. `begin_send` fails closed (a raising observer stops the request); `end_send` and `fail_send` never raise.
+- The observer gets an allow-listed copy of the request (`OBSERVED_CALL_KEYS`), never the whole `call_params`. `abegin_send` fails closed (a raising observer stops the request); `aend_send` and `fail_send` never raise.
 - Purpose and role are ContextVars read where events are written. Never make either a `CompletionRequest` field, a request-builder input or a provider keyword, and never hold a scope across a `yield`.
-- The usage ledger only grows and `reset_usage` moves a marker. Never sum a meter with a projection of the event log; `add_usage` drops `by_role`.
+- `reset_usage` reads and clears the counters in one step. Never sum a meter with a projection of the event log; `add_usage` drops `by_role`.
 - A reply cut at `max_tokens` (`finish_reason == "length"`) is a value, never an exception: one WARNING per non-streamed reply (`_warn_if_cut`), `truncated=True` on the reply and field-extraction responses, `finish_reason` and the `truncated` property on a `CompletionResponse`. A stream gets no warning and no flag.
 - A cut reply that opens as JSON, does not parse and yields no readable `message` becomes the cut-off message, a different string from the generic fallback, so the single apology retry of `agenerate_response` does not fire on it. Cut prose is returned as is.
 - `resolve_model` has no built-in default: the argument, then `LLM_MODEL` read at call time, then `ModelNotConfiguredError`. A blank value and `PLACEHOLDER_MODEL` count as unset.

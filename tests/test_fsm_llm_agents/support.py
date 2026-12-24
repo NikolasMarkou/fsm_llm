@@ -96,7 +96,6 @@ class SequenceMockLLM(LLMInterface):
     ) -> ResponseGenerationResponse:
         return ResponseGenerationResponse(
             message=self._response_text,
-            message_type="response",
             reasoning="mock response",
         )
 
@@ -166,9 +165,7 @@ class _DecisionLLM(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="m"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="m")
 
 
 def _run_recording_states(agent: Any, task: str) -> tuple[Any, list[str]]:

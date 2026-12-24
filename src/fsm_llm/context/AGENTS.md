@@ -1,7 +1,7 @@
 # context
 
 Path: `src/fsm_llm/context`
-Purpose: The context layer: filters for context data, context writes with key rollback, history compaction and, in `layout/`, the prompt builders of the extraction, classification and response calls. It returns data and text; it never runs a turn and `layout/` never calls a model.
+Purpose: The context layer: filters for context data, the cut-off record, history compaction and, in `layout/`, the prompt builders of the extraction, classification and response calls. It returns data and text; it never runs a turn and `layout/` never calls a model.
 
 ## Scope
 
@@ -18,8 +18,8 @@ Purpose: The context layer: filters for context data, context writes with key ro
 | `filtering.py` | `filter_context_tree` (the one recursive walker; the caller's `should_drop`, `on_drop` and `leaf` closures hold the policy), `redact_non_json_leaf`, `redacting_json_default` (a `json.dumps` `default=` hook), `ContextFilterError` |
 | `compactor.py` | `clean_context_keys` (cleans data that will be stored) and `ContextCompactor` (`summarize`) |
 | `commit.py` | `was_cut_off`, `record_cut_off` |
-| `layout/__init__.py` | Static `__all__` of the prompt layout: the builders, their configs, the classification functions |
-| `layout/base.py` | `BasePromptBuilder` and `BasePromptConfig`: the tag sanitizer (`_SAFE_TAGS`, `_TAG_PATTERN`), the prompt-side security filter (`_filter_context_for_security`), the key-count cap, the history limits, `_history_messages` (the one role rule), the shared sections |
+| `layout/__init__.py` | Static `__all__` of the prompt layout: the builders and the classification functions |
+| `layout/base.py` | `BasePromptBuilder(max_history_messages)`: the tag sanitizer (`_SAFE_TAGS`, `_TAG_PATTERN`), the prompt-side security filter (`_filter_context_for_security`), the key-count cap, the history limits, `_history_messages` (the one role rule), the shared sections |
 | `layout/extraction.py` | `FieldExtractionPromptBuilder` (the prompt of one field) and `DataExtractionPromptBuilder.build_extraction_source_sections` (context and history sections of the bulk prompt) |
 | `layout/classification.py` | `build_classification_json_schema`, `build_classification_system_prompt`, `build_classification_context_block`, `sanitize_text_for_prompt` |
 | `layout/response.py` | `ResponseGenerationPromptBuilder.build_response_prompt`: the Pass 2 system prompt |
@@ -41,7 +41,7 @@ Filters:
 - In `filter_context_tree` a container that cannot reach a cycle is memoised per `(id, depth)`; one that can is walked per path under a work ceiling. Do not use a global `seen` set (it drops the second occurrence of a shared list) and do not memoise a cycle-reaching container.
 - Do not merge the three filters and do not move a caller's policy (`None` stripping, the forbidden-entry check, logging) into the walker: other callers pass a bare internal-prefix predicate.
 - Never `str()` or `repr()` a non-JSON value on its way to a prompt, a file or a socket: use `redact_non_json_leaf` or `redacting_json_default`. The keep-set of stdlib value scalars is matched by exact type; do not widen it to `isinstance`.
-- The prompt filter is the last filter before context reaches a model. `filter_internal_context=False` returns the context unfiltered: no internal-key drop, no secret check, no leaf redaction.
+- The prompt filter is the last filter before context reaches a model.
 - The id of a spawned run is hidden from prompts by value (`is_spawned_handle`, `without_spawned_handles`), never by key name, and it stays in the records that settle reads.
 
 Writes:
@@ -68,7 +68,6 @@ Prompts (`layout/`):
 
 - `ContextFilterError` (`FSMError` and `ValueError`): `filter_context_tree` met a cyclic input aliased past its work ceiling. No partial value is returned.
 - An over-deep or cyclic value is dropped and reported through `on_drop` (a WARNING in `clean_context_keys` and in the prompt filter), never raised.
-- `ValueError`: an invalid `BasePromptConfig` value at construction.
 - A failing summary call in `ContextCompactor.summarize` is logged at WARNING and replaced by the joined message previews.
 - A prompt section whose JSON cannot be dumped is dropped with a WARNING (`_dump_json`) and the rest of the prompt is built. The `validation_rules` of a field are dumped with a bare `json.dumps` and have no such guard.
 

@@ -49,7 +49,7 @@ from fsm_llm.runtime.privacy import SHAPE_FIELDS
 from fsm_llm.runtime.stores import fold_stack, jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
-from tests.test_fsm_llm.event_log_support import _Dead, tree_bytes
+from tests.test_fsm_llm.event_log_support import _Dead, has_writer, tree_bytes
 from tests.test_fsm_llm.test_event_log_census import Census
 from tests.test_fsm_llm.test_event_log_crash import _Crash
 from tests.test_fsm_llm.test_executable_adapters import _doc
@@ -249,7 +249,7 @@ class TestDurableFirst:
             with mock.patch.object(EventLog, "lane_call", lane_call):
                 with pytest.raises(ValueError, match="Unknown conversation"):
                     api.notify(cid, "paid")
-            assert not log.has_writer(cid)
+            assert not has_writer(log, cid)
             assert _of(log, cid, EventType.NOTICE_SEND) == []
             api.close()
             resumer = _api(log)
@@ -316,7 +316,7 @@ class TestDurableFirst:
         thread.join(10)
         monkeypatch.setattr(EventLog, "put_json", real)
         assert isinstance(outcome["notify"], ValueError)
-        assert not log.has_writer(cid) and _of(log, cid, EventType.NOTICE_SEND) == []
+        assert not has_writer(log, cid) and _of(log, cid, EventType.NOTICE_SEND) == []
         other = EventLog(tmp_path)
         other.open_existing(
             cid
@@ -459,12 +459,12 @@ class TestAnAppendThatNeverReopens:
             before = (tmp_path / "logs" / "c1.jsonl").read_bytes()
             with pytest.raises(LogReleasedError):
                 log.append("c1", EventType.NOTICE_DELIVER, held=True, **self._FIELDS)
-            assert not log.has_writer("c1")
+            assert not has_writer(log, "c1")
             assert (tmp_path / "logs" / "c1.jsonl").read_bytes() == before
             log.append(
                 "c1", EventType.NOTICE_DELIVER, **self._FIELDS
             )  # a plain one re-opens
-            assert log.has_writer("c1")
+            assert has_writer(log, "c1")
 
     def test_a_held_id_appends_even_when_its_idle_writer_was_evicted(
         self, tmp_path: Path
@@ -477,7 +477,7 @@ class TestAnAppendThatNeverReopens:
             log.append(
                 "c2", EventType.NOTICE_DELIVER, **self._FIELDS
             )  # evicts c1's writer
-            assert log.open_writer_count() == 1 and log.has_writer("c1")
+            assert len(log._writers) == 1 and has_writer(log, "c1")
             seq = log.append("c1", EventType.NOTICE_DELIVER, held=True, **self._FIELDS)
             assert seq == first + 1
 

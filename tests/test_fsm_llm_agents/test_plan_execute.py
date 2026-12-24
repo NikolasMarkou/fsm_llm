@@ -152,9 +152,7 @@ class _PlanScriptedLLM(LLMInterface):
         )
 
     def generate_response(self, request):
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="mock")
 
 
 class TestPlanIsExtractedThroughTheAgentPath:
@@ -258,9 +256,7 @@ class _StepPlanLLM(LLMInterface):
         )
 
     def generate_response(self, request):
-        return ResponseGenerationResponse(
-            message="done", message_type="response", reasoning="mock"
-        )
+        return ResponseGenerationResponse(message="done", reasoning="mock")
 
 
 def _work_registry(ran: list[int]) -> ToolRegistry:

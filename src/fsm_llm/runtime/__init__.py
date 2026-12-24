@@ -8,12 +8,10 @@ name is imported from the module that defines it.
 from __future__ import annotations
 
 from .blobs import BlobStore, blob_ref
-from .calls import LlmCall, allm_call, llm_call
+from .calls import LlmCall, allm_call
 from .checkpoint import CHECKPOINT_TYPES, is_checkpoint, unresolved_tool_calls
 from .constants import LOG_FORMAT_VERSION
 from .events import (
-    DECLARED_TYPES,
-    PRODUCED_TYPES,
     EventLogError,
     EventPayloadError,
     EventType,
@@ -38,14 +36,11 @@ from .scope import (
     bind,
     current_scope,
     emit,
-    scoped_iter,
 )
 
 __all__ = [
     "CHECKPOINT_TYPES",
-    "DECLARED_TYPES",
     "LOG_FORMAT_VERSION",
-    "PRODUCED_TYPES",
     "BlobStore",
     "EventLog",
     "EventLogError",
@@ -73,8 +68,6 @@ __all__ = [
     "encode_event",
     "filter_context",
     "is_checkpoint",
-    "llm_call",
-    "scoped_iter",
     "to_jsonable",
     "unresolved_tool_calls",
     "visible_entries",

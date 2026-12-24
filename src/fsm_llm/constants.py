@@ -317,7 +317,6 @@ ROLE_FACTORY_WAIT_SECONDS = 30.0
 ENV_LLM_MODEL = "LLM_MODEL"
 ENV_LLM_TEMPERATURE = "LLM_TEMPERATURE"
 ENV_LLM_MAX_TOKENS = "LLM_MAX_TOKENS"
-ENV_FSM_PATH = "FSM_PATH"
 
 # --------------------------------------------------------------
 # CLI Exit Codes (fsm-llm, fsm-llm-validate, fsm-llm-visualize)

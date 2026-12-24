@@ -312,9 +312,7 @@ def _api_with_failing_classifier(exc: BaseException):
     mock_llm = MagicMock(spec=LLMInterface)
     configure_mock_extract_field(mock_llm)
     mock_llm.model = "gpt-4"
-    mock_llm.generate_response.return_value = MagicMock(
-        message="ok", message_type="response", reasoning="mock"
-    )
+    mock_llm.generate_response.return_value = MagicMock(message="ok", reasoning="mock")
     api = API.from_definition(_ambiguous_fsm(), llm_interface=mock_llm)
     conv_id, _ = api.start_conversation()
     patcher = patch("fsm_llm.engine.turn.transitions.Classifier")
@@ -424,9 +422,7 @@ def _api_on(fsm_def: FSMDefinition):
     mock_llm = MagicMock(spec=LLMInterface)
     configure_mock_extract_field(mock_llm)
     mock_llm.model = "gpt-4"
-    mock_llm.generate_response.return_value = MagicMock(
-        message="ok", message_type="response", reasoning="mock"
-    )
+    mock_llm.generate_response.return_value = MagicMock(message="ok", reasoning="mock")
     api = API.from_definition(fsm_def, llm_interface=mock_llm)
     conv_id, _ = api.start_conversation()
     return api, conv_id
@@ -682,9 +678,7 @@ class _RecordingInterface(LLMInterface):
     def generate_response(
         self, request: ResponseGenerationRequest
     ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="ok", message_type="response", reasoning="r"
-        )
+        return ResponseGenerationResponse(message="ok", reasoning="r")
 
     def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
         return FieldExtractionResponse(

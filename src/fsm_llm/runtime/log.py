@@ -109,7 +109,7 @@ class EventLog(ToolEventsMixin):
 
     privacy: ``"values"`` (the default) stores prompts, replies and states as blobs.
         ``"shape"`` writes only the per-type fields of ``privacy.SHAPE_FIELDS``, no blob and
-        no ``*_ref``, and marks every event ``lvl``: ``put_json`` and ``put_blob`` refuse
+        no ``*_ref``, and marks every event ``lvl``: ``put_json`` refuses
         and a fold of such a log raises ``LogPrivacyError``.
     redact: a hook ``(kind, value) -> value``. It runs inside ``put_json`` and on the inline
         arguments of a tool call, after the built-in filters. Any failure of it is
@@ -265,11 +265,6 @@ class EventLog(ToolEventsMixin):
                 writer.close()
                 excess -= 1
 
-    def open_writer_count(self) -> int:
-        """The writers open now, two descriptors each (at most ``max_open_writers`` idle ones)."""
-        with self._guard:
-            return len(self._writers)
-
     async def lane_call(
         self, conversation_id: str, fn: Callable[..., _T], /, *args: Any
     ) -> _T:
@@ -315,14 +310,6 @@ class EventLog(ToolEventsMixin):
             raise LogWriteError(
                 "an earlier deferred write of this tree is still running"
             )
-
-    def has_writer(self, conversation_id: str) -> bool:
-        """True while *conversation_id* is live in this log: appended to or opened, not released.
-
-        Its writer may be closed while it idles (``max_open_writers``); the id is still owned.
-        """
-        with self._guard:
-            return conversation_id in self._live
 
     def open_existing(self, conversation_id: str) -> int:
         """Take the writer of an EXISTING log and return its last ``seq``.
@@ -500,19 +487,6 @@ class EventLog(ToolEventsMixin):
                 "a redaction hook is set: name the kind of the value"
             )
         return run_redaction(self._redact, kind, value)
-
-    def put_blob(self, data: bytes) -> str:
-        """Store *data* in the blob store and return its ``sha256:`` reference.
-
-        Refused (``EventPayloadError``) at level ``shape`` and while a redaction hook is set:
-        bytes cannot be redacted, and a producer must reach blobs through ``put_json``.
-        """
-        self._refuse_values("blob")
-        if self._redact is not None:
-            raise EventPayloadError(
-                "a redaction hook is set: store JSON, not raw bytes"
-            )
-        return self._blobs.put(data)
 
     def put_json(self, value: Any, *, kind: RedactionKind | str | None = None) -> str:
         """Store the canonical JSON of *value* (``EventPayloadError`` when too deep or not JSON).

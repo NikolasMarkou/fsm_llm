@@ -63,7 +63,6 @@ ROADMAP_TYPES = [
     "stack/push",
     "stack/pop",
     "context/record",
-    "compaction/epoch",
     "turn/end",
     "executable/resolve",
     "run/start",

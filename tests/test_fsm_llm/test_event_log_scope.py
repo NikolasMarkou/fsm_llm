@@ -30,7 +30,6 @@ from fsm_llm.runtime import (
     bind,
     current_scope,
     emit,
-    llm_call,
 )
 from fsm_llm.runtime.events import EventPayloadError
 from fsm_llm.runtime.scope import TurnScope, activate
@@ -39,6 +38,7 @@ from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.test_fsm_llm.event_log_support import (
     _reply,
     _Wrapper,
+    llm_call,
     sync_stream,
     tree_bytes,
 )
@@ -87,12 +87,6 @@ class TestBinding:
                 emit("llm_request")
             with pytest.raises(EventPayloadError):
                 emit(EventType.CONTEXT_RECORD, seq=9)
-
-
-class TestTheSyncReaders:
-    """``scoped_iter`` and ``LlmCall.stream`` are the public sync forms of ``asteps`` and
-    ``LlmCall.astream``. They step a host's iterator directly: an ``iterate_sync`` wrapper
-    would run it with ``aio.SYNC`` set, and async code it runs would take the sync path."""
 
 
 def _scoped(scope: TurnScope, source: Any) -> Any:
