@@ -7,18 +7,15 @@ reaches a provider request, a request builder or a ``CompletionRequest``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
-from types import MappingProxyType
 
 from fsm_llm.core.codes import Purpose
 
-from .call_types import CALL_PROFILES, profile_of
+from .call_types import profile_of
 
 __all__ = [
-    "PURPOSE_BY_CALL_TYPE",
-    "current_purpose",
     "current_role",
     "purpose_of",
     "purpose_scope",
@@ -28,12 +25,6 @@ __all__ = [
 
 # The purpose is a ContextVar read where events are written: never a request field, an observer keyword or the `call_type`, and never held across a `yield`.
 _PURPOSE: ContextVar[Purpose | None] = ContextVar("fsm_llm_purpose", default=None)
-
-#: The purpose each known call type implies when no scope is set: the ``purpose`` column of
-#: ``call_types.CALL_PROFILES``.
-PURPOSE_BY_CALL_TYPE: Mapping[str, Purpose] = MappingProxyType(
-    {name: profile.purpose for name, profile in CALL_PROFILES.items()}
-)
 
 
 @contextmanager
@@ -48,11 +39,6 @@ def purpose_scope(purpose: Purpose) -> Iterator[Purpose]:
         yield purpose
     finally:
         _PURPOSE.reset(token)
-
-
-def current_purpose() -> Purpose | None:
-    """The purpose scope bound in this context, or ``None``."""
-    return _PURPOSE.get()
 
 
 def purpose_of(call_type: str) -> Purpose:

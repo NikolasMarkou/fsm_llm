@@ -32,12 +32,10 @@ from .config import EvalConfig, load_config, merge_config
 from .exceptions import EvalConfigError, EvalDatasetError, EvalError
 from .records import (
     append_row,
-    git_commit,
     git_short_hash,
     make_run_dir,
     model_slug,
     open_run_dir,
-    read_rows,
     utc_now,
     write_json,
 )
@@ -54,7 +52,6 @@ __all__ = [
     "TrialResult",
     "append_row",
     "check_expectations",
-    "git_commit",
     "git_short_hash",
     "load_cases",
     "load_config",
@@ -63,7 +60,6 @@ __all__ = [
     "model_slug",
     "open_run_dir",
     "pass_rate",
-    "read_rows",
     "run_case_trial",
     "run_cases",
     "run_dataset",

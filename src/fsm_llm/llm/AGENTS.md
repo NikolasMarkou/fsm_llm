@@ -20,9 +20,9 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 | `json_extraction.py` | `extract_json_from_text`, `recover_json_object`, `salvage_envelope`, `balanced_json_objects` |
 | `text.py` | `resolve_reasoning_trace` (the one reader of the trace field), `remove_think_blocks`, `LeadingThinkStripper`, `strip_think_and_fences` |
 | `ollama.py` | `is_ollama_model`, the Ollama request parameters and message preparation, the extraction JSON schemas |
-| `usage.py` | `UsageRecord`, `fold`, `add_usage`, `usage_kind`, `ledger_mark`, `ledger_since`, the private per-instance meter (`_UsageMeter`, `_Metered`) |
+| `usage.py` | `UsageRecord`, `fold`, `add_usage`, `usage_kind`, the private per-instance meter (`_UsageMeter`, `_Metered`) |
 | `observer.py` | `RequestObserver` Protocol, `install_observer`, `reset_observer`, the `begin_send`, `end_send`, `fail_send` helpers and their `a` twins, `is_observed`, `OBSERVED_CALL_KEYS` |
-| `purpose.py` | `purpose_scope`, `current_purpose`, `resolve_purpose`, `role_scope`, `current_role`: ContextVar labels of a model call |
+| `purpose.py` | `purpose_scope`, `resolve_purpose`, `role_scope`, `current_role`: ContextVar labels of a model call |
 | `failures.py` | `classify_failure` (an exception to an `LlmFailureCode`), `reason_of_llm_error` |
 | `similarity.py` | `EmbedTextsFn`, `cosine_similarity` |
 | `providers/` | The LiteLLM implementation; its `__init__.py` imports nothing |
@@ -50,7 +50,7 @@ Purpose: The one LLM layer: the provider-neutral `LLMInterface`, its LiteLLM imp
 - `_asend` also catches `asyncio.CancelledError`: a cancelled request was already sent, so it is recorded as failed before the cancel goes on. Never narrow or swallow that arm.
 - The observer gets an allow-listed copy of the request (`OBSERVED_CALL_KEYS`), never the whole `call_params`. `begin_send` fails closed (a raising observer stops the request); `end_send` and `fail_send` never raise.
 - Purpose and role are ContextVars read where events are written. Never make either a `CompletionRequest` field, a request-builder input or a provider keyword, and never hold a scope across a `yield`.
-- The usage ledger only grows and `reset_usage` moves a marker. Never sum a meter with a projection of the event log; `add_usage` drops `by_role`.
+- `reset_usage` reads and clears the counters in one step. Never sum a meter with a projection of the event log; `add_usage` drops `by_role`.
 - A reply cut at `max_tokens` (`finish_reason == "length"`) is a value, never an exception: one WARNING per non-streamed reply (`_warn_if_cut`), `truncated=True` on the reply and field-extraction responses, `finish_reason` and the `truncated` property on a `CompletionResponse`. A stream gets no warning and no flag.
 - A cut reply that opens as JSON, does not parse and yields no readable `message` becomes the cut-off message, a different string from the generic fallback, so the single apology retry of `agenerate_response` does not fire on it. Cut prose is returned as is.
 - `resolve_model` has no built-in default: the argument, then `LLM_MODEL` read at call time, then `ModelNotConfiguredError`. A blank value and `PLACEHOLDER_MODEL` count as unset.

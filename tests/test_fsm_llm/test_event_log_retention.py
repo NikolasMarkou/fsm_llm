@@ -33,6 +33,7 @@ from fsm_llm.runtime.constants import BLOB_REF_RE
 from fsm_llm.runtime.stores.jsonl import LOCK_SUFFIX
 from tests.test_fsm_llm.event_log_support import (
     child_env,
+    has_writer,
     tree_files,
     wait_ready,
 )
@@ -246,7 +247,7 @@ class TestTheWriterLock:
         self, log: EventLog
     ) -> None:
         path = _mklog(log, "live", hold=True)
-        assert log.has_writer("live")
+        assert has_writer(log, "live")
         assert log.prune(max_age_seconds=1) == PruneReport(logs_busy=1)
         assert path.is_file() and log.append("live", EventType.TURN_START) == 2
         _age(path)
@@ -384,9 +385,9 @@ class TestBlobs:
         assert log.prune(max_logs=5, blob_grace_seconds=0.0).blobs_removed == 2
 
     def test_a_blob_that_names_blobs_keeps_them_all_alive(self, log: EventLog) -> None:
-        third = log.put_blob(b"the end of the chain")
-        second = log.put_blob(json.dumps({"next": third}).encode())
-        first = log.put_blob(json.dumps({"next": second, "more": [1]}).encode())
+        third = log._blobs.put(b"the end of the chain")
+        second = log._blobs.put(json.dumps({"next": third}).encode())
+        first = log._blobs.put(json.dumps({"next": second, "more": [1]}).encode())
         loose = _mkblob(log, "loose")
         for ref in (first, second, third):
             _age(_blobfile(log, ref))
@@ -461,10 +462,10 @@ class TestAReputCountsAsYoung:
         self, log: EventLog
     ) -> None:
         data = b"some bytes a conversation reuses"
-        ref = log.put_blob(data)
+        ref = log._blobs.put(data)
         path = _blobfile(log, ref)
         _age(path)
-        assert log.put_blob(data) == ref
+        assert log._blobs.put(data) == ref
         assert time.time() - path.stat().st_mtime < 600
         assert log.prune(max_logs=5) == PruneReport(blobs_young=1) and _exists(log, ref)
 
@@ -472,13 +473,13 @@ class TestAReputCountsAsYoung:
         self, log: EventLog, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         data = b"an old orphan a writer needs again"
-        ref = log.put_blob(data)
+        ref = log._blobs.put(data)
         _age(_blobfile(log, ref))
         real = retention._mark
 
         def mark_then_reput(*args: Any) -> Any:
             live = real(*args)
-            log.put_blob(data)
+            log._blobs.put(data)
             return live
 
         monkeypatch.setattr(retention, "_mark", mark_then_reput)
@@ -488,7 +489,7 @@ class TestAReputCountsAsYoung:
     def test_the_touch_changes_nothing_about_the_size_only_trust(
         self, log: EventLog, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        ref = log.put_blob(b"abcdef")
+        ref = log._blobs.put(b"abcdef")
         path = _blobfile(log, ref)
         path.write_bytes(b"ABCDEF")  # tampered, same size
         monkeypatch.setattr(
@@ -496,27 +497,27 @@ class TestAReputCountsAsYoung:
             "_write_new",
             lambda *a: pytest.fail("a present blob is rewritten"),
         )
-        assert log.put_blob(b"abcdef") == ref and path.read_bytes() == b"ABCDEF"
+        assert log._blobs.put(b"abcdef") == ref and path.read_bytes() == b"ABCDEF"
 
     def test_a_touch_that_fails_is_ignored_and_a_vanished_file_is_written_again(
         self, log: EventLog, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         data = b"bytes of a blob"
-        ref = log.put_blob(data)
+        ref = log._blobs.put(data)
         path = _blobfile(log, ref)
 
         def refused(target: Any) -> None:
             raise PermissionError(13, "held open")
 
         monkeypatch.setattr(blobs, "_utime", refused)
-        assert log.put_blob(data) == ref and path.read_bytes() == data
+        assert log._blobs.put(data) == ref and path.read_bytes() == data
 
         def swept(target: Any) -> None:
             os.unlink(target)  # a prune removed it between the size check and the touch
             raise FileNotFoundError(2, "gone")
 
         monkeypatch.setattr(blobs, "_utime", swept)
-        assert log.put_blob(data) == ref and path.read_bytes() == data
+        assert log._blobs.put(data) == ref and path.read_bytes() == data
 
 
 class TestAFailedUnlinkIsSkippedAndCounted:
@@ -577,7 +578,7 @@ def _scenario(rnd: random.Random, log: EventLog) -> dict[str, Any]:
     blob_old: dict[str, bool] = {}
     for i in range(rnd.randint(3, 10)):
         inner = [r for r in refs if rnd.random() < 0.25]
-        ref = log.put_blob(json.dumps({"i": i, "named": inner}).encode())
+        ref = log._blobs.put(json.dumps({"i": i, "named": inner}).encode())
         refs.append(ref)
         named_by_blob[ref] = inner
         blob_old[ref] = rnd.random() < 0.6

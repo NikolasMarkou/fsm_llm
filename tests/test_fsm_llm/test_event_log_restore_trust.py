@@ -23,6 +23,7 @@ from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm import test_event_log_forks as _forks
+from tests.test_fsm_llm.event_log_support import has_writer
 from tests.test_fsm_llm.test_event_log_forks import (
     _GRANT,
     _KIDS,
@@ -205,7 +206,7 @@ class TestASymlinkedLogIsRefusedBeforeTheLock:
         with pytest.raises(LogCorruptError, match="not a regular file"):
             _api(fresh).resume(cid)
         assert target.stat().st_size == size and path.is_symlink()
-        assert not fresh.has_writer(cid)
+        assert not has_writer(fresh, cid)
 
 
 _FORGED: dict[str, Any] = {"_approval_granted": _GRANT, "_run_output_keys": ["x"]}

@@ -41,6 +41,7 @@ from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.event_log_support import (
     _reply,
     fold_root,
+    has_writer,
 )
 from tests.test_fsm_llm.test_async_cancel import (
     _gate_is_free,
@@ -326,7 +327,7 @@ class TestTheSweepOfTheStartHops:
                 await _barrier(
                     api.event_log, root
                 )  # the release queued behind the jobs ran
-                assert not api.event_log.has_writer(root), f"k={k}"
+                assert not has_writer(api.event_log, root), f"k={k}"
                 hops.arm(-1)
                 await api.astart_conversation()
                 api.close()
@@ -368,7 +369,7 @@ class TestAnAbandonedStartIsNotEnded:
             (root,) = api.event_log.conversation_ids()
             await _barrier(api.event_log, root)
             self._nothing_is_left(api)
-            assert not api.event_log.has_writer(root)
+            assert not has_writer(api.event_log, root)
             hops.arm(-1)
             await api.astart_conversation()  # the API is usable again
             api.close()
@@ -428,7 +429,7 @@ class TestAnOrphanAndTheRelease:
             await asyncio.wait({task}, timeout=CAP_SECONDS)
             await _barrier(api.event_log, _CID)
             assert hops.ran.is_set()
-        assert not api.event_log.has_writer(_CID)
+        assert not has_writer(api.event_log, _CID)
         with EventLog(root) as other:  # the lock is free: a second log takes the writer
             assert other.open_existing(_CID) >= 1
         api.close()
@@ -628,7 +629,7 @@ class TestAnEndedLoggedConversationHoldsNoWriter:
             api, _, cid = await _prepare("plain", 1, tmp_path / f"log{n}")
             state = api.get_current_state(cid)
             api.end_conversation(cid)
-            assert not api.event_log.has_writer(cid), n
+            assert not has_writer(api.event_log, cid), n
             api.resume(cid)
             assert api.get_current_state(cid) == state, n
             api.close()
@@ -864,7 +865,7 @@ class TestACloseWithJobsStillQueued:
         kinds = [e["type"] for e in events]
         _every_request_has_its_end(kinds)
         assert kinds[-2:] == ["provider/error", "turn/end"], kinds
-        assert not api.event_log.has_writer(_CID)
+        assert not has_writer(api.event_log, _CID)
         with EventLog(root) as other:  # no writer, file or lock is left
             assert other.open_existing(_CID) >= 1
 
@@ -999,7 +1000,7 @@ class TestTheNextCallSeesTheReply:
             await _collect(api.aconverse_stream("hi", cid))
             state = api.get_current_state(cid)
             api.end_conversation(cid)
-            assert not api.event_log.has_writer(cid), n
+            assert not has_writer(api.event_log, cid), n
             api.resume(cid)
             assert api.get_current_state(cid) == state, n
             assert len(_stream_ends(api)) == 1, n

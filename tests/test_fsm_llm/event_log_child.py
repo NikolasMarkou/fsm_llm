@@ -8,7 +8,7 @@ so the child and the in-process sweep drive the same conversation.
 Interface contract:
     - ``tool_fsm()`` -> the definition dict: ``intake -> call_model (completion, tools) ->
       run_tools -> call_model -> ... -> done``. The consumer runs a tool, around
-      ``EventLog.tool_call``.
+      ``logged_tool``.
     - ``ChildLLM(replies, *, block_at=None)``: a ``ScriptedLLM`` (a custom interface, so the
       engine fallback writes the request events) whose ``complete`` call number *block_at*
       (0-based) calls ``on_block`` and then never returns. A safety bound ends it after
@@ -16,7 +16,7 @@ Interface contract:
     - ``view(api, cid)`` -> a JSON-able dict of what a restore must give back: ``current_state``,
       ``data`` (public context), ``history`` and the completion ``transcript``.
     - ``drive_exchange(api, log, cid, mark=None)``: advance to ``call_model``, let the model ask
-      for a tool, run it inside ``log.tool_call`` (a side-effecting checkpoint), append the
+      for a tool, run it inside ``logged_tool`` (a side-effecting checkpoint), append the
       paired exchange with ``update_context`` and advance back to ``call_model``. *mark* (no
       arguments) is called after every step that wrote events, so a caller can record a view at
       each boundary. Raises whatever the API raises.
@@ -29,7 +29,7 @@ Interface contract:
       the tool BODY announces itself by writing *ready_file* and blocks, and the parent kills it
       there (plan 3f4530d3 step 3, the done-when of roadmap row 1.3).
     - ``main(argv)``: the child. Drives the exchange, takes ``view`` as the expected restore,
-      then calls ``api.advance`` inside a second ``tool_call`` named ``in-flight``; the model
+      then calls ``api.advance`` inside a second ``logged_tool`` named ``in-flight``; the model
       double announces itself by writing *ready_file* (``conversation_id`` and ``expected``,
       through a temp file and ``os.replace`` so the parent never reads half of it) and blocks.
 
@@ -50,7 +50,8 @@ import json
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,17 @@ def open_log(directory: Path) -> EventLog:
     if bound is None:
         return EventLog(directory)
     return EventLog(directory, max_open_writers=None if bound == "none" else int(bound))
+
+
+@contextmanager
+def logged_tool(
+    log: EventLog, conversation_id: str, *, name: str, call_id: str, **fields: Any
+) -> Iterator[None]:
+    """``tool/call`` before the body and an ``ok`` ``tool/result`` after it; a body that
+    raises leaves the call with no result, as a kill does."""
+    log.tool_begin(conversation_id, name=name, call_id=call_id, **fields)
+    yield
+    log.tool_end(conversation_id, name=name, call_id=call_id, status="ok")
 
 
 MESSAGES = DEFAULT_COMPLETION_MESSAGES_KEY
@@ -255,7 +267,8 @@ def drive_exchange(
     result = api.get_data(cid)[RESULT]["value"]
     outputs: list[str] = []
     for call in result["calls"]:
-        with log.tool_call(
+        with logged_tool(
+            log,
             cid,
             name=call["name"],
             call_id=call["id"],
@@ -355,8 +368,13 @@ def stacked_main(argv: list[str]) -> None:
         cid = stacked_start(api, log)
         expected = stack_view(api, cid)
         llm.on_block = lambda: _announce(ready, conversation_id=cid, expected=expected)
-        with log.tool_call(
-            cid, name="add", call_id="in-flight", arguments={"a": 1, "b": 1}, frame=1
+        with logged_tool(
+            log,
+            cid,
+            name="add",
+            call_id="in-flight",
+            arguments={"a": 1, "b": 1},
+            frame=1,
         ):
             api.advance(cid)
 
@@ -438,8 +456,8 @@ def main(argv: list[str]) -> None:
     expected = view(api, cid)
     llm.on_block = lambda: _announce(ready, conversation_id=cid, expected=expected)
     # The tool is in flight while the second model call is made: a tool whose body asks the model.
-    with log.tool_call(
-        cid, name="add", call_id="in-flight", arguments={"a": 1, "b": 1}
+    with logged_tool(
+        log, cid, name="add", call_id="in-flight", arguments={"a": 1, "b": 1}
     ):
         api.advance(cid)
 

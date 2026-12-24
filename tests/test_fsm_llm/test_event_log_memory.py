@@ -36,7 +36,7 @@ from fsm_llm.runtime import (
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.runtime.stores.memory import MemoryStore
 from fsm_llm.testing import MockLLM2Interface
-from tests.test_fsm_llm.event_log_support import child_env
+from tests.test_fsm_llm.event_log_support import child_env, has_writer
 from tests.test_fsm_llm.support import _state
 
 _FSM: dict[str, Any] = {
@@ -106,7 +106,7 @@ class TestStore:
         with EventLog() as log:
             log.append("c1", EventType.DECISION, kind="one")
             log.release("c1")
-            assert not log.has_writer("c1")
+            assert not has_writer(log, "c1")
             assert log.open_existing("c1") == 1
             assert log.append("c1", EventType.DECISION, kind="two") == 2
 

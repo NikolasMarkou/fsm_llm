@@ -1,7 +1,7 @@
-"""The engine-call recorder: ``llm_call``, its async form ``allm_call`` and ``LlmCall``.
+"""The engine-call recorder: ``allm_call`` and ``LlmCall``.
 
-``with llm_call(llm, "completion", request) as call: reply = ...; call.response(reply)``. A
-stream reads its chunks through ``call.stream(chunks)`` and calls
+``async with allm_call(llm, "completion", request) as call: ...; await call.aresponse(reply)``.
+A stream reads its chunks through ``call.astream(chunks)`` and calls
 ``call.stream_done(joined_text)`` in its ``finally``.
 
 An observed interface (``is_observed``) is logged by the request observer of the scope; the
@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from typing import Any
 
-from fsm_llm.aio import SYNC, run_sync
+from fsm_llm.aio import SYNC
 from fsm_llm.llm.interface import interface_model
 from fsm_llm.llm.observer import install_observer, is_observed, reset_observer
 from fsm_llm.llm.purpose import resolve_purpose
@@ -41,7 +41,7 @@ from fsm_llm.runtime.scope import (
 
 
 class LlmCall:
-    """The recorder ``llm_call`` yields. An internal helper, not for construction."""
+    """The recorder ``allm_call`` yields. An internal helper, not for construction."""
 
     __slots__ = (
         "_call_type",
@@ -115,19 +115,12 @@ class LlmCall:
         await self._scope.log.lane_call(self._scope.root_id, self.response, reply)
         self._replying = False
 
-    def stream(self, chunks: Iterable[str]) -> Iterable[str]:
+    def astream(self, chunks: AsyncGenerator[str, None]) -> AsyncGenerator[str, None]:
         """Yield the chunks of *chunks* and remember how the stream ended.
 
         An engine-logged call switches the inner request observer off only WHILE each chunk
-        is being produced, never across a ``yield``. Not ``iterate_sync`` over ``astream``:
-        that would run the caller's iterator with ``aio.SYNC`` set.
+        is being produced, never across a ``yield``.
         """
-        if self._scope is None:
-            return chunks
-        return self._produce(chunks)
-
-    def astream(self, chunks: AsyncGenerator[str, None]) -> AsyncGenerator[str, None]:
-        """The async form of ``stream``: the same bookkeeping over an async generator."""
         if self._scope is None:
             return chunks
         return self._aproduce(chunks)
@@ -154,36 +147,11 @@ class LlmCall:
         finally:
             await chunks.aclose()
 
-    def _produce(self, chunks: Iterable[str]) -> Iterator[str]:
-        suppress = self._source == SOURCE_ENGINE
-        inner = iter(chunks)
-        try:
-            while True:
-                token = install_observer(None) if suppress else None
-                try:
-                    chunk = next(inner)
-                except StopIteration:
-                    self._exhausted = True
-                    return
-                except Exception:
-                    self._errored = True
-                    raise
-                finally:
-                    if token is not None:
-                        reset_observer(token)
-                yield chunk
-        finally:
-            # a reader that stops early closes the provider stream now, not when the last
-            # reference to it goes (a wrapper may keep one), as `scoped_iter` does
-            close = getattr(inner, "close", None)
-            if close is not None:
-                close()
-
     # In async mode the blob and the `llm/response` line are one lane job, queued and never awaited, with every flag read here on the loop; never skip or split it.
     def stream_done(self, text: str, *, abandoned: bool | None = None) -> None:
         """Record the joined reply of a streamed call (once), and whether the reader gave up.
 
-        *abandoned* ``None`` is read from ``stream``: abandoned unless the chunks ran out. A
+        *abandoned* ``None`` is read from ``astream``: abandoned unless the chunks ran out. A
         stream that raised writes nothing here: its ``provider/error`` is the outcome.
         """
         scope = self._scope
@@ -235,29 +203,11 @@ class LlmCall:
 _NO_CALL = LlmCall(None, None, "", "", logs_reply=False)
 
 
-@contextmanager
-def llm_call(
-    interface: Any, call_type: str, request: Any, *, stream: bool = False
-) -> Iterator[LlmCall]:
-    """Wrap one engine model call so the log holds its request and outcome: ``allm_call``
-    entered and left with no event loop."""
-    recording = allm_call(interface, call_type, request, stream=stream)
-    call = run_sync(recording.__aenter__())
-    try:
-        yield call
-    except BaseException as exc:
-        if not run_sync(recording.__aexit__(type(exc), exc, exc.__traceback__)):
-            raise
-    else:
-        run_sync(recording.__aexit__(None, None, None))
-
-
 @asynccontextmanager
 async def allm_call(
     interface: Any, call_type: str, request: Any, *, stream: bool = False
 ) -> AsyncIterator[LlmCall]:
-    """The one body of ``llm_call``: ``async with allm_call(...) as call``, then
-    ``await call.aresponse(reply)``. The request of an engine-logged call is ONE lane job (the
+    """Wrap one engine model call so the log holds its request and outcome. The request of an engine-logged call is ONE lane job (the
     body is built on the loop first; inline in sync mode); an observed interface logs through
     the request observer of the scope."""
     scope = SCOPE.get()
@@ -328,7 +278,7 @@ def _recorded(
         tools_sent=tools_sent,
     )
     # An inner LiteLLMInterface (a wrapper) must not log the call a second time. A stream
-    # is read after this block yields, so `LlmCall.stream` switches the observer off per chunk.
+    # is read after this block yields, so `LlmCall.astream` switches the observer off per chunk.
     token = None if stream else install_observer(None)
     try:
         yield call

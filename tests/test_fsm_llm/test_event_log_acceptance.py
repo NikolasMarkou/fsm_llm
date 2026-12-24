@@ -27,7 +27,7 @@ from fsm_llm import API
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.llm.observer import OBSERVED_CALL_KEYS
-from fsm_llm.runtime import PRODUCED_TYPES, EventLog, canonical_json
+from fsm_llm.runtime import EventLog, canonical_json
 from tests.test_fsm_llm.event_log_support import _chunk, _reply, tree_bytes
 from tests.test_fsm_llm.test_event_log_producers import (
     _CHILD,
@@ -179,8 +179,6 @@ class TestTheLogTest:
             assert canonical_json(log.get_json(event["prompt_ref"])) == expected
             assert (event["source"], event["model"]) == ("provider", "gpt-4o")
             assert event["stream"] is bool(kwargs.get("stream"))
-        seen = {e["type"] for e in log.read(run.cid)}
-        assert seen <= {t.value for t in PRODUCED_TYPES}
 
     def test_the_failed_call_is_an_error_event_and_its_retry_a_new_request(
         self, log: EventLog, tmp_path: Path

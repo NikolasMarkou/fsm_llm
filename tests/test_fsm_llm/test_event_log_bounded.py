@@ -67,6 +67,7 @@ from tests.test_fsm_llm.event_log_support import (
     REPO,
     child_env,
     count_reads,
+    has_writer,
     own_descriptors,
     reopen_after_kill,
 )
@@ -292,9 +293,9 @@ class TestTheCountIsTheLogsOwn:
             try:
                 _converse_idle(api, 12, use_async=False)
                 gc.collect()  # the four unrelated files close during the run
-                assert open_descriptors() - wide_before < 2 * log.open_writer_count()
-                assert log.open_writer_count() == 4
-                assert own_descriptors(tmp_path) == 2 * log.open_writer_count() == 8
+                assert open_descriptors() - wide_before < 2 * len(log._writers)
+                assert len(log._writers) == 4
+                assert own_descriptors(tmp_path) == 2 * len(log._writers) == 8
             finally:
                 api.close()
                 log.close()
@@ -318,10 +319,8 @@ class TestTheCountIsTheLogsOwn:
         try:
             _converse_idle(api, 12, use_async=False)
             assert leaked  # evictions closed writers and the patch kept their lock fds
-            assert own_descriptors(tmp_path) > 2 * log.open_writer_count()
-            assert own_descriptors(tmp_path) == 2 * log.open_writer_count() + len(
-                leaked
-            )
+            assert own_descriptors(tmp_path) > 2 * len(log._writers)
+            assert own_descriptors(tmp_path) == 2 * len(log._writers) + len(leaked)
         finally:
             api.close()
             log.close()
@@ -407,19 +406,19 @@ class TestTheBoundIsValidated:
         with EventLog(tmp_path / "default") as log:
             for n in range(70):
                 _put(log, f"c{n}")
-            assert log.open_writer_count() == 64
-            assert all(log.has_writer(f"c{n}") for n in range(70))
+            assert len(log._writers) == 64
+            assert all(has_writer(log, f"c{n}") for n in range(70))
         with open_log(tmp_path / "none", None) as log:
             for n in range(70):
                 _put(log, f"c{n}")
-            assert log.open_writer_count() == 70
+            assert len(log._writers) == 70
 
     def test_zero_is_not_the_unbounded_log(self, tmp_path: Path) -> None:
         """Kills: 0 read as falsy and mapped to unbounded."""
         with open_log(tmp_path, 0) as log:
             for n in range(5):
                 _put(log, f"c{n}")
-            assert log.open_writer_count() == 0
+            assert len(log._writers) == 0
 
 
 class TestEviction:
@@ -433,7 +432,7 @@ class TestEviction:
                 _put(log, cid)
             assert list(log._writers) == ["a", "c"]
             assert [c[0] for c in closes] == ["b"]
-            assert all(log.has_writer(cid) for cid in "abc")
+            assert all(has_writer(log, cid) for cid in "abc")
 
     def test_an_eviction_closes_both_descriptors_under_the_guard_of_an_unpinned_id(
         self, tmp_path: Path, closes: Closes
@@ -505,7 +504,7 @@ class TestEviction:
             seqs = []
             for _ in range(3):
                 seqs.append(_put(log, "a", checkpoint=True))
-                assert log.open_writer_count() == 0 and log.has_writer("a")
+                assert len(log._writers) == 0 and has_writer(log, "a")
             assert seqs == [
                 1,
                 2,
@@ -558,14 +557,14 @@ class TestTheLeaseSet:
             _put(log, "a")
             _put(log, "b")
             assert "a" not in log._writers  # evicted
-            assert log.has_writer("a")
+            assert has_writer(log, "a")
             with pytest.raises(LogLockedError, match="live writer"):
                 log.open_existing("a")
-            assert log.open_writer_count() == 1  # the refusal opened nothing
+            assert len(log._writers) == 1  # the refusal opened nothing
             log.release("a")
-            assert not log.has_writer("a")
+            assert not has_writer(log, "a")
             assert log.open_existing("a") == 1  # the writer lock and the seq of the log
-            assert log.has_writer("a")
+            assert has_writer(log, "a")
 
     def test_open_existing_makes_room_first_and_its_writer_is_evictable_like_any(
         self, tmp_path: Path
@@ -575,10 +574,10 @@ class TestTheLeaseSet:
         with open_log(tmp_path / "other", 1) as log:
             _put(log, "y")
             assert log.open_existing("x") == 1
-            assert log.open_writer_count() == 1 and log.has_writer("y")
+            assert len(log._writers) == 1 and has_writer(log, "y")
             _put(log, "z")
-            assert log.open_writer_count() == 1  # the opened one went as any idle one
-            assert log.has_writer("x") and log.has_writer("z")
+            assert len(log._writers) == 1  # the opened one went as any idle one
+            assert has_writer(log, "x") and has_writer(log, "z")
 
     def test_close_forgets_the_live_ids_and_refuses_a_later_append(
         self, tmp_path: Path
@@ -587,8 +586,8 @@ class TestTheLeaseSet:
         _put(log, "a")
         _put(log, "b")
         log.close()
-        assert not log.has_writer("a") and not log.has_writer("b")
-        assert log.open_writer_count() == 0
+        assert not has_writer(log, "a") and not has_writer(log, "b")
+        assert len(log._writers) == 0
         with pytest.raises(LogWriteError, match="closed"):
             _put(log, "a")
 
@@ -651,7 +650,7 @@ class TestReopen:
             with pytest.raises(LogCorruptError, match="not a regular file"):
                 _put(log, "a")
             assert target.read_bytes() == b""
-            assert log.has_writer("a") and "a" not in log._writers
+            assert has_writer(log, "a") and "a" not in log._writers
 
     def test_a_lock_file_swapped_for_a_link_is_refused_by_o_nofollow(
         self, tmp_path: Path
@@ -702,7 +701,7 @@ class TestReopen:
                 with pytest.raises(LogLockedError):
                     _put(log, "a", checkpoint=True)
                 assert len(list(log.read("a"))) == 1
-                assert "a" not in log._writers and log.open_writer_count() <= 1
+                assert "a" not in log._writers and len(log._writers) <= 1
             assert _put(log, "a", checkpoint=True) == 2
 
     @pytest.mark.timeout(120)
@@ -756,7 +755,7 @@ class TestReopenFailsClosed:
         _put(log, "a")
         _put(log, "a")
         _put(log, "b")  # evicts "a"
-        assert "a" not in log._writers and log.has_writer("a")
+        assert "a" not in log._writers and has_writer(log, "a")
         return log, tmp_path / "logs" / "a.jsonl"
 
     def test_the_resume_point_is_recorded_at_the_eviction(self, tmp_path: Path) -> None:
@@ -783,7 +782,7 @@ class TestReopenFailsClosed:
             with pytest.raises(LogCorruptError, match="changed while idle"):
                 _put(log, "a", checkpoint=True)
             assert path.read_bytes() == before  # we wrote and cut nothing
-            assert log.has_writer("a") and "a" not in log._writers
+            assert has_writer(log, "a") and "a" not in log._writers
             with pytest.raises(LogCorruptError):  # and it stays refused
                 _put(log, "a")
             log.release("a")  # the way out: a first open, a full scan
@@ -961,7 +960,7 @@ class TestRaces:
             try:
                 await log.lane_call(second, _put, log, second)
                 assert victim._fd < 0 and victim._lock_fd < 0
-                assert log.open_writer_count() == 1
+                assert len(log._writers) == 1
             finally:
                 gate.set()
             await asyncio.wrap_future(job)
@@ -979,7 +978,7 @@ class TestRaces:
         queued = log._lanes.after(first, lambda: _put(log, first, checkpoint=True))
         assert queued is not None
         _put(log, "other")  # evicts the writer of `first`, no job holds it
-        assert "lane-a" not in log._writers and log.has_writer(first)
+        assert "lane-a" not in log._writers and has_writer(log, first)
         gate.set()
         await asyncio.to_thread(log.close)  # the lane drains, the queued job re-opens
         assert queued.exception() is None
@@ -987,7 +986,7 @@ class TestRaces:
             1,
             2,
         ]
-        assert not log.has_writer(first) and log.open_writer_count() == 0
+        assert not has_writer(log, first) and len(log._writers) == 0
 
 
 class TestForkAndResumeOfAnEvictedConversation:

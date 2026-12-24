@@ -30,14 +30,6 @@ def append_row(path: Path, row: dict[str, Any]) -> None:
         fh.flush()
 
 
-def read_rows(path: Path) -> list[dict[str, Any]]:
-    """Read every non-blank jsonl row; a missing file yields ``[]``."""
-    if not path.is_file():
-        return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
-
-
 def write_json(path: Path, obj: Any) -> None:
     """Write ``obj`` as JSON: indent 2, sorted keys, trailing newline."""
     path.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -46,17 +38,6 @@ def write_json(path: Path, obj: Any) -> None:
 def utc_now() -> str:
     """Current UTC time as ``YYYY-MM-DDTHH:MM:SSZ``."""
     return datetime.now(UTC).strftime(UTC_TIMESTAMP_FORMAT)
-
-
-def git_commit(cwd: PathLike | None = None) -> str:
-    """Full ``HEAD`` hash of the repo at ``cwd``.
-
-    Raises ``subprocess.CalledProcessError`` (not a repo) or ``OSError`` (no
-    ``git``): bench manifests must not record a commit they cannot prove.
-    """
-    cmd = ("git", "rev-parse", "HEAD")
-    res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=True)
-    return res.stdout.strip()
 
 
 def git_short_hash(cwd: PathLike | None = None) -> str:

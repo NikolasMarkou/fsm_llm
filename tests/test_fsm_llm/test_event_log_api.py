@@ -31,8 +31,10 @@ from fsm_llm.runtime.filtering import filter_context
 from fsm_llm.runtime.log import EventLog, warn_on_failure
 from fsm_llm.runtime.stores import jsonl
 from tests.conftest import EveryReadLater
+from tests.test_fsm_llm.event_log_child import logged_tool
 from tests.test_fsm_llm.event_log_support import (
     _Dead,
+    has_writer,
     tree_bytes,
     tree_files,
 )
@@ -191,32 +193,25 @@ class TestFailClosed:
         monkeypatch.setattr(jsonl, "_write", broken)
         ran: list[int] = []
         with pytest.raises(LogWriteError):
-            with log.tool_call("c1", name="w", call_id="1", arguments={}):
+            with logged_tool(log, "c1", name="w", call_id="1", arguments={}):
                 ran.append(1)
         assert ran == []
 
 
 class TestToolCall:
-    def test_a_failing_body_records_the_type_name_only_and_reraises(
-        self, log: EventLog
-    ) -> None:
-        with pytest.raises(ValueError, match="private-detail"):
-            with log.tool_call("c1", name="w", call_id="k1", arguments={}):
-                raise ValueError("private-detail")
-        result = list(log.read("c1"))[-1]
-        assert (result["status"], result["error_type"]) == ("failed", "ValueError")
-        assert b"private-detail" not in tree_bytes(log.root)
-        assert log.unknown_tool_calls("c1") == []
-
     def test_secret_arguments_are_redacted_and_large_ones_become_a_blob(
         self, log: EventLog
     ) -> None:
-        with log.tool_call(
-            "c1", name="w", call_id="a", arguments={"api_key": SECRET_KEY, "q": "x"}
+        with logged_tool(
+            log,
+            "c1",
+            name="w",
+            call_id="a",
+            arguments={"api_key": SECRET_KEY, "q": "x"},
         ):
             pass
         big = {"text": "y" * (MAX_INLINE_BYTES + 1), "password": SECRET_PASSWORD}
-        with log.tool_call("c1", name="w", call_id="b", arguments=big):
+        with logged_tool(log, "c1", name="w", call_id="b", arguments=big):
             pass
         first, _, second, _ = list(log.read("c1"))
         assert first["arguments"] == {"api_key": "<redacted>", "q": "x"}
@@ -308,14 +303,14 @@ class TestBlobs:
         self, log: EventLog
     ) -> None:
         with pytest.raises(LogCorruptError):
-            log.get_json(log.put_blob(b"\xff not json"))
+            log.get_json(log._blobs.put(b"\xff not json"))
         for depth in (
             40,
             100_000,
         ):  # valid JSON: past the cap, and past any parser's recursion
             deep = b"[" * depth + b"]" * depth
             with pytest.raises(LogCorruptError):
-                log.get_json(log.put_blob(deep))
+                log.get_json(log._blobs.put(deep))
 
 
 def _reads_every_file(source: str) -> list[int]:
@@ -397,7 +392,7 @@ class TestAHookThatDeepensToolArguments:
     @staticmethod
     def _call(tmp_path: Path, depth: int) -> tuple[EventLog, dict[str, Any]]:
         log = EventLog(tmp_path / "deep", redact=lambda kind, value: _nest(depth))
-        with log.tool_call("c1", name="t", call_id="k1", arguments={"q": 1}):
+        with logged_tool(log, "c1", name="t", call_id="k1", arguments={"q": 1}):
             pass
         (event,) = [e for e in log.read("c1") if e["type"] == "tool/call"]
         return log, event
@@ -405,7 +400,7 @@ class TestAHookThatDeepensToolArguments:
     def test_depth_33_is_refused_and_the_body_never_runs(self, tmp_path: Path) -> None:
         with EventLog(tmp_path / "deep", redact=lambda kind, value: _nest(33)) as log:
             with pytest.raises(EventPayloadError):
-                with log.tool_call("c1", name="t", call_id="k1", arguments={"q": 1}):
+                with logged_tool(log, "c1", name="t", call_id="k1", arguments={"q": 1}):
                     pytest.fail("the body must not run")
 
 
@@ -414,7 +409,7 @@ class TestAnEmptyBatchCreatesNothing:
 
     def test_an_empty_batch_makes_no_file_and_no_writer(self, log: EventLog) -> None:
         assert log.append_batch("c1", []) == []
-        assert not log.has_writer("c1")
+        assert not has_writer(log, "c1")
         assert not (log.root / "logs").exists()
         assert log.conversation_ids() == []
 

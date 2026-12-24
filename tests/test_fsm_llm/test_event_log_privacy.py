@@ -25,7 +25,6 @@ from fsm_llm.core.definitions import FSMError
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import (
-    PRODUCED_TYPES,
     EventLog,
     EventPayloadError,
     EventType,
@@ -39,7 +38,13 @@ from fsm_llm.runtime.privacy import SHAPE_FIELDS, run_redaction
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolCall
-from tests.test_fsm_llm.event_log_support import _reply, tree_bytes, tree_files
+from tests.test_fsm_llm.event_log_child import logged_tool
+from tests.test_fsm_llm.event_log_support import (
+    _reply,
+    has_writer,
+    tree_bytes,
+    tree_files,
+)
 from tests.test_fsm_llm.support import _c_log_capture
 from tests.test_fsm_llm.test_call_log import _api as _call_api
 from tests.test_fsm_llm.test_call_log import _play as _call_play
@@ -51,7 +56,6 @@ from tests.test_fsm_llm.test_event_log_producers import (
     _FSM,
     _TABLE,
     COMPLETION,
-    NOT_YET_PRODUCED,
     _events,
     _Failing,
     _run,
@@ -141,10 +145,7 @@ class TestTheLevelAndItsDefault:
                 assert not list(log.read("c-1"))
 
     def test_the_allow_list_is_per_type_names_only_and_never_a_reference(self):
-        assert PRODUCED_TYPES <= set(SHAPE_FIELDS)
-        assert (
-            set(SHAPE_FIELDS) - PRODUCED_TYPES <= NOT_YET_PRODUCED
-        )  # a list ahead of its producer
+        assert set(SHAPE_FIELDS) == set(EventType)
         for kind, names in SHAPE_FIELDS.items():
             assert not {n for n in names if n.endswith("_ref")}, kind
             assert not names & _ENVELOPE, kind
@@ -182,8 +183,6 @@ class TestTheLevelAndItsDefault:
         with _shape(tmp_path) as log:
             with pytest.raises(EventPayloadError, match="shape"):
                 log.put_json({"a": 1})
-            with pytest.raises(EventPayloadError, match="shape"):
-                log.put_blob(b"x")
             assert log.digest_json({"a": 1}) == blob_ref(canonical_json({"a": 1}))
         assert not (tmp_path / "ev" / "blobs").exists()
 
@@ -228,7 +227,9 @@ class TestAShapeLog:
             with pytest.raises(FSMError):
                 capped.converse("two", capped_id)
             secret = {"card": "4111 1111 1111 1111", "b": 1, "a": 2}
-            with log.tool_call("tools-1", name="pay", call_id="c1", arguments=secret):
+            with logged_tool(
+                log, "tools-1", name="pay", call_id="c1", arguments=secret
+            ):
                 pass
             _call_play(_call_api(log))  # executable/resolve of a frame call
             extraction_turn(log, extraction_llm(data={}))  # miss and out_of_scope (5a)
@@ -242,10 +243,7 @@ class TestAShapeLog:
                     ToolCall(tool_name="pay", parameters=secret), {}
                 )
             events = _all_events(log)
-        # `tool/call` has no product producer yet (step 3): the helper above writes it, so its
-        # allow-list is still walked here
-        wanted = PRODUCED_TYPES | {EventType.TOOL_CALL}
-        assert {e["type"] for e in events} == {t.value for t in wanted}
+        assert {e["type"] for e in events} == {t.value for t in EventType}
         for event in events:
             allowed = SHAPE_FIELDS[EventType(event["type"])] | _ENVELOPE
             assert set(event) <= allowed, event["type"]
@@ -374,7 +372,7 @@ class TestEveryFoldRefusesAShapeLog:
                 api = API(copy.deepcopy(_FSM), llm_interface=_script(), event_log=log)
                 with pytest.raises(LogPrivacyError):
                     api.resume(cid)
-                assert not log.has_writer(cid)
+                assert not has_writer(log, cid)
                 assert api.list_active_conversations() == []
         assert tree_bytes(root) == before  # nothing was appended
 
@@ -454,11 +452,13 @@ class TestTheRedactionHook:
 
         arguments = {"who": "Ann", "api_key": "sk-live-0123456789abcdef0123456789"}
         with EventLog(tmp_path / "ev", redact=hook) as log:
-            with log.tool_call("t-1", name="greet", call_id="c1", arguments=arguments):
+            with logged_tool(
+                log, "t-1", name="greet", call_id="c1", arguments=arguments
+            ):
                 pass
             (call,) = [e for e in log.read("t-1") if e["type"] == "tool/call"]
-            with log.tool_call(
-                "t-1", name="big", call_id="c2", arguments={"x": "Ann" * 5000}
+            with logged_tool(
+                log, "t-1", name="big", call_id="c2", arguments={"x": "Ann" * 5000}
             ):
                 pass
             big = [e for e in log.read("t-1") if e["type"] == "tool/call"][-1]
@@ -563,16 +563,6 @@ class TestTheHookFailsClosed:
         with pytest.raises(EventPayloadError, match="hook"):
             run_redaction(lambda kind, value: value, "other", {})
 
-    def test_raw_bytes_are_refused_while_a_hook_is_set_and_allowed_without(
-        self, tmp_path: Path
-    ):
-        with EventLog(tmp_path / "ev", redact=lambda kind, value: value) as log:
-            with pytest.raises(EventPayloadError, match="hook"):
-                log.put_blob(b"raw")
-        with EventLog(tmp_path / "plain") as log:
-            assert log.get_blob(log.put_blob(b"raw")) == b"raw"
-            assert log.get_json(log.put_json({"a": 1}, kind="state")) == {"a": 1}
-
     def test_a_failing_prompt_hook_means_the_model_is_not_called(self, tmp_path: Path):
         def hook(kind: RedactionKind, value: Any) -> Any:
             if kind is RedactionKind.PROMPT:
@@ -609,9 +599,9 @@ class TestTheHookFailsClosed:
                 api.start_conversation()
             assert llm.call_history == []
             assert api.list_active_conversations() == []
-            assert [log.has_writer(c) for c in log.conversation_ids()] == [False] * len(
-                log.conversation_ids()
-            )
+            assert [has_writer(log, c) for c in log.conversation_ids()] == [
+                False
+            ] * len(log.conversation_ids())
 
     def test_a_failing_state_hook_stops_the_turn_before_any_call(self, tmp_path: Path):
         def hook(kind: RedactionKind, value: Any) -> Any:
@@ -653,7 +643,9 @@ class TestTheHookFailsClosed:
         ran: list[int] = []
         with EventLog(tmp_path / "ev", redact=hook) as log:
             with pytest.raises(EventPayloadError):
-                with log.tool_call("t-1", name="pay", call_id="c1", arguments={"a": 1}):
+                with logged_tool(
+                    log, "t-1", name="pay", call_id="c1", arguments={"a": 1}
+                ):
                     ran.append(1)
             assert ran == [] and not list(log.read("t-1"))
 
@@ -679,7 +671,6 @@ class TestEveryProducerGoesThroughPutJson:
                 continue
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                    assert node.func.attr != "put_blob", path
                     if node.func.attr == "put_json":
                         assert any(k.arg == "kind" for k in node.keywords), (
                             f"{path}:{node.lineno} put_json without a kind"
@@ -689,7 +680,7 @@ class TestEveryProducerGoesThroughPutJson:
                 if isinstance(node, ast.Name):
                     assert node.id != "BlobStore" or path.name == "__init__.py", path
 
-    def test_inside_the_log_only_three_methods_touch_the_store(self):
+    def test_inside_the_log_only_these_methods_touch_the_store(self):
         # EventLog and its ToolEventsMixin (runtime/tool_events.py, plan 77e5fef9 step 2)
         runtime = Path(fsm_llm.__file__).parent / "runtime"
         methods = {
@@ -711,16 +702,14 @@ class TestEveryProducerGoesThroughPutJson:
         }
         assert users == {
             "__init__",
-            "put_blob",
             "put_json",
             "_append_call",
             "get_blob",
             "get_json",
         }
-        for name in ("put_blob", "put_json"):
-            assert any(
-                isinstance(n, ast.Call)
-                and isinstance(n.func, ast.Attribute)
-                and n.func.attr == "_refuse_values"
-                for n in ast.walk(methods[name])
-            ), name
+        assert any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "_refuse_values"
+            for n in ast.walk(methods["put_json"])
+        )

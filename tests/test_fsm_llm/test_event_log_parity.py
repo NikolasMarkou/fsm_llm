@@ -19,8 +19,7 @@ would send. Per cell the rows pin:
    received, in order, the greeting included (no slicing), on both paths;
 4. the sync log and the async log of one cell hold the same event types in the same order, and
    the same prompt bytes (a lane hop moves no byte, no event);
-5. the final produced set is exactly the types of the plan, and the one declared type with no
-   producer is ``compaction/epoch`` (roadmap row 2.5), so a future type cannot slip in unseen.
+5. the final produced set is exactly the declared types, so a future type cannot slip in unseen.
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ from unittest import mock
 import pytest
 
 from fsm_llm.llm.observer import OBSERVED_CALL_KEYS
-from fsm_llm.runtime import DECLARED_TYPES, PRODUCED_TYPES, EventLog, canonical_json
+from fsm_llm.runtime import EventLog, EventType, canonical_json
 from fsm_llm.runtime.stores.jsonl import JsonlWriter
 from tests.test_fsm_llm import event_log_parity_cells as cells
 from tests.test_fsm_llm.event_log_support import tree_bytes, tree_files
@@ -61,10 +60,6 @@ PRODUCED_FINAL = frozenset(
         "executable/resolve", "run/start", "run/end", "notice/send", "notice/deliver",
     }
 )  # fmt: skip
-#: the declared type nothing writes (``run/start`` and ``run/end`` are produced again by a
-#: resumable executable run since plan 9ee64bbc step 7, D-024; the notice pair by ``notify`` and
-#: ``settle`` since step 10, D-032)
-NOT_YET_PRODUCED_FINAL = frozenset({"compaction/epoch"})
 
 
 @dataclass
@@ -234,7 +229,7 @@ def bounded_runs(
                         ) as log,
                     ):
                         run = cell(log, use_async)
-                        left = log.open_writer_count()
+                        left = len(log._writers)
                         got = _got(run, log)
                     table[name, mode, level, bound] = Bounded(got, len(opened), left)
     return table
@@ -277,16 +272,10 @@ class TestEveryAppendMayReopen:
 
 
 class TestTheFinalProducedSet:
-    def test_the_product_writes_exactly_these_types_and_nothing_else_is_declared_but_one(
+    def test_the_product_writes_exactly_these_types_and_nothing_else_is_declared(
         self,
     ) -> None:
-        assert {t.value for t in PRODUCED_TYPES} == PRODUCED_FINAL
-        assert {
-            t.value for t in DECLARED_TYPES - PRODUCED_TYPES
-        } == NOT_YET_PRODUCED_FINAL
-        assert {
-            t.value for t in DECLARED_TYPES
-        } == PRODUCED_FINAL | NOT_YET_PRODUCED_FINAL
+        assert {t.value for t in EventType} == PRODUCED_FINAL
 
     def test_the_cells_together_write_every_produced_type_the_matrix_can_reach(
         self, runs: dict[tuple[str, str, str], Got]
@@ -312,7 +301,7 @@ class TestTheFinalProducedSet:
 
 class TestTheSweepsCoverTheTypes:
     """A type the product writes is killed at every offset by at least one sweep, so a new
-    producer cannot join ``PRODUCED_TYPES`` without a sweep that dies inside it."""
+    producer cannot join ``EventType`` without a sweep that dies inside it."""
 
     #: Every produced type is swept: the run pair, carried from plan 9ee64bbc step 7 (D-024,
     #: D-026), is swept with the notice pair by ``test_notices.py`` (step 10, D-032), which kills a

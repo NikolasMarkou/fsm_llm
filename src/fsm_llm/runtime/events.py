@@ -30,9 +30,7 @@ from fsm_llm.runtime.constants import (
 class EventType(str, Enum):
     """The closed vocabulary of event types.
 
-    The values are the roadmap's wire strings verbatim (they contain ``/``, which the
-    repository's snake_case habit would not; D-004 of plan 21e6f00d records why), the
-    members are UPPER_SNAKE. ``PRODUCED_TYPES`` names the ones something writes today.
+    The values are the wire strings of a log line: never rename one with its member.
     """
 
     TURN_START = "turn/start"
@@ -53,7 +51,6 @@ class EventType(str, Enum):
     STACK_PUSH = "stack/push"
     STACK_POP = "stack/pop"
     CONTEXT_RECORD = "context/record"
-    COMPACTION_EPOCH = "compaction/epoch"
     TURN_END = "turn/end"
     # ``executable/resolve`` is written by the ``call`` executor when a target resolves. A
     # RESUMABLE executable run writes ``run/start`` and ``run/end`` into its own root log at
@@ -96,41 +93,6 @@ class TurnOutcome(str, Enum):
     def from_string(cls, value: TurnOutcome | str) -> TurnOutcome:
         """Return the member for a member or an exact value string (``ValueError`` else)."""
         return _parse(cls, value, "turn outcome")
-
-
-#: Every type the format declares. ``compaction/epoch`` is the one with no producer.
-DECLARED_TYPES: frozenset[EventType] = frozenset(EventType)
-
-#: The types product code writes today. The test that holds this set builds its scenarios from
-#: product paths only, never from ``EventLog.tool_call`` or ``EventLog.append``.
-PRODUCED_TYPES: frozenset[EventType] = frozenset(
-    {
-        EventType.TURN_START,
-        EventType.TURN_END,
-        EventType.LLM_REQUEST,
-        EventType.LLM_RESPONSE,
-        EventType.PROVIDER_ERROR,
-        EventType.TOOL_CALL,
-        EventType.TOOL_RESULT,
-        EventType.APPROVAL_REQUEST,
-        EventType.APPROVAL_OUTCOME,
-        EventType.EXTRACTION,
-        EventType.EXTRACTION_MISS,
-        EventType.INTENT_OUT_OF_SCOPE,
-        EventType.EXECUTABLE_RESOLVE,
-        EventType.CONTEXT_RECORD,
-        EventType.STACK_PUSH,
-        EventType.STACK_POP,
-        EventType.EXECUTOR_START,
-        EventType.EXECUTOR_RESULT,
-        EventType.TRANSITION,
-        EventType.DECISION,
-        EventType.RUN_START,
-        EventType.RUN_END,
-        EventType.NOTICE_SEND,
-        EventType.NOTICE_DELIVER,
-    }
-)
 
 
 class EventLogError(FSMError):

@@ -43,7 +43,7 @@ from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing import ScriptedLLM
 from tests.conftest import current_timing_factor
 from tests.test_fsm_llm import event_log_child as child
-from tests.test_fsm_llm.event_log_support import REPO, child_env
+from tests.test_fsm_llm.event_log_support import REPO, child_env, has_writer
 from tests.test_fsm_llm.test_executable_adapters import (
     _doc,
     _long_fsm,
@@ -118,7 +118,7 @@ class TestDetach:
         )  # nothing written: no stack/pop, no turn/end
         assert api._ended_conversations == {}  # nothing ended
         assert api.list_active_conversations() == []
-        assert not log.has_writer(cid)  # the writer is released
+        assert not has_writer(log, cid)  # the writer is released
         assert api.has_conversation_ended(cid) is False  # not ended, only not here
         with pytest.raises(ValueError, match="Unknown conversation"):
             api.get_data(cid)
@@ -190,7 +190,7 @@ class TestDetach:
         assert cid in api.list_active_conversations()
         list(stream)  # the turn ends
         api.detach(cid)
-        assert api.list_active_conversations() == [] and not log.has_writer(cid)
+        assert api.list_active_conversations() == [] and not has_writer(log, cid)
         api.close()
 
     def test_a_gate_held_by_another_thread_refuses_at_once(
@@ -286,7 +286,7 @@ class TestTheRunPair:
             _executable().run({"topic": "t"}, context=_context(log, llm))
         assert len(llm.calls("generate_response")) == 1  # the greeting, no step
         (handle,) = log.conversation_ids()
-        assert _run_events(log, handle) == [] and not log.has_writer(handle)
+        assert _run_events(log, handle) == [] and not has_writer(log, handle)
 
     async def test_a_task_cancel_of_a_held_run_ends_it_with_aborted_cancelled(
         self, tmp_path: Path
@@ -317,7 +317,7 @@ class TestTheRunPair:
         start, end = run_marks(log.read(handle))
         assert start is not None and end is not None
         assert (end["status"], end["reason"]) == ("aborted", "cancelled")
-        assert not log.has_writer(handle)
+        assert not has_writer(log, handle)
 
     def test_an_error_in_flight_writes_failed_and_propagates(
         self, tmp_path: Path
@@ -413,7 +413,7 @@ class TestResume:
         assert result.outputs == {"name": "Ann"} and result.answer == "Thanks Ann"
         with EventLog(tmp_path) as log:
             events = list(log.read(handle))
-            assert not log.has_writer(handle)
+            assert not has_writer(log, handle)
         users = [
             e for e in events if e["type"] == "turn/start" and e["has_user_message"]
         ]
