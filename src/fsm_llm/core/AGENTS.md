@@ -78,7 +78,7 @@ Key names:
 
 Wire strings:
 
-- The values of `codes.py` are wire strings (result records, the envelope, the event log). Never rename a value with its identifier, and format a member with `.value`. `status_of_tool_status("unknown")` raises on purpose: an unknown outcome is not a failure.
+- The values of `codes.py` are wire strings (result records, the envelope, the event log). Never rename a value with its identifier, and format a member with `.value`.
 - Also on the wire: the default result keys in `kind_call.py`, the names `synthesis.compile` and `synthesis_record_run` in `synthesize_form.py`, the header value `fsm-llm/executable`, the codes of `LIBRARY_CODES`, `EXPANSION_CODES` and `JsonPatchError.code`.
 
 Expressions, seams and libraries:

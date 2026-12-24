@@ -74,12 +74,6 @@ class TestRegistryShape:
         assert bare.conversation is None and sk.kind_of(bare) is sk.CONVERSATION
         assert sk.CONVERSATION.minted_keys(bare) == ()
 
-    def test_the_vocabulary_enum_equals_the_registry_names(self):
-        assert [m.value for m in sk.StateKindName] == [s.name for s in sk.KINDS]
-        assert sk.StateKindName.from_string("llm") is (sk.StateKindName.LLM)
-        with pytest.raises(ValueError):
-            sk.StateKindName.from_string("Completion ")
-
     def test_config_fields_equal_the_model_valued_optional_fields_of_state(self):
         """Guards: a new `State` kind field with no spec (and a spec naming no field)."""
         declared = {s.config_field for s in sk.KINDS}
@@ -92,11 +86,6 @@ class TestRegistryShape:
     def test_specs_are_frozen(self):
         with pytest.raises(Exception):
             sk.LLM.name = "other"  # type: ignore[misc]
-
-    def test_get_kind_finds_by_name_and_refuses_an_unknown_one(self):
-        assert sk.get_kind("call") is sk.CALL
-        with pytest.raises(KeyError, match="nope"):
-            sk.get_kind("nope")
 
 
 class TestKindOf:
@@ -1440,8 +1429,7 @@ class TestTheWaitKind:
     def test_a_wait_state_is_of_the_wait_kind(self):
         state = self._state()
         assert state.kind == "wait"
-        assert sk.kind_of(state) is sk.WAIT is sk.get_kind("wait")
-        assert sk.StateKindName.from_string("wait") is sk.StateKindName.WAIT
+        assert sk.kind_of(state) is sk.WAIT
 
     def test_its_result_key_is_handler_only_and_dropped_on_push(self):
         assert sk.WAIT.result_key(self._state()) == "wait_result"

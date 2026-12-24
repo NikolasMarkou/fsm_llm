@@ -17,8 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from enum import Enum
-from typing import Any, TypeVar
+from typing import Any
 
 from fsm_llm.core.kind_call import (
     DEFAULT_CALL_RESULT_KEY,
@@ -75,46 +74,18 @@ __all__ = [
     "KINDS",
     "PARALLEL",
     "WAIT",
-    "StateKindName",
     "KindSpec",
     "RawLintServices",
     "declared_tool_names",
     "classified",
     "definition_problem",
     "extracted",
-    "get_kind",
     "kind_of",
     "owned_result_keys",
     "raw_conversation",
     "raw_kinds",
     "state_problem",
 ]
-
-_E = TypeVar("_E", bound=Enum)
-
-
-class StateKindName(str, Enum):
-    """The names of the five built-in state kinds (the values of ``State.kind``).
-
-    Named for the state kinds, not ``codes.CompletionKind`` (the ``kind`` of a
-    model reply: calls, final, malformed). Use ``.value`` in messages.
-    """
-
-    CONVERSATION = "conversation"
-    LLM = "llm"
-    CALL = "call"
-    PARALLEL = "parallel"
-    WAIT = "wait"
-
-    @classmethod
-    def from_string(cls: type[_E], value: str) -> _E:
-        """The member for *value*; ``ValueError`` for an unknown string."""
-        for member in cls:
-            if member.value == value:
-                return member
-        raise ValueError(
-            f"unknown state kind {value!r}; expected one of {[m.value for m in cls]}"
-        )
 
 
 def extracted(state: Any) -> list[Any]:
@@ -374,7 +345,7 @@ class KindSpec:
 
 
 CONVERSATION = KindSpec(
-    name=StateKindName.CONVERSATION.value,
+    name="conversation",
     config_field="conversation",
     result_key=_result_key_of("conversation"),
     raw_result_key=_conversation_raw_result_key,
@@ -386,7 +357,7 @@ CONVERSATION = KindSpec(
 )
 
 LLM = KindSpec(
-    name=StateKindName.LLM.value,
+    name="llm",
     config_field="llm",
     result_key=_result_key_of("llm"),
     model_writable=True,
@@ -409,7 +380,7 @@ LLM = KindSpec(
 # The engine writes the result key (a record with a `status`); the target is resolved
 # through the `TargetResolver` an API is given.
 CALL = KindSpec(
-    name=StateKindName.CALL.value,
+    name="call",
     config_field="call",
     result_key=_result_key_of("call"),
     default_result_key=DEFAULT_CALL_RESULT_KEY,
@@ -439,7 +410,7 @@ CALL = KindSpec(
 # judged by the call rule. `requires_targets` stays False, and with no `role_fields` a
 # role on a parallel state is refused at load.
 PARALLEL = KindSpec(
-    name=StateKindName.PARALLEL.value,
+    name="parallel",
     config_field="parallel",
     result_key=_result_key_of("parallel"),
     default_result_key=DEFAULT_PARALLEL_RESULT_KEY,
@@ -456,7 +427,7 @@ PARALLEL = KindSpec(
 
 # `wait` takes no `role_fields` and no `requires_targets`.
 WAIT = KindSpec(
-    name=StateKindName.WAIT.value,
+    name="wait",
     config_field="wait",
     result_key=_result_key_of("wait"),
     default_result_key=DEFAULT_WAIT_RESULT_KEY,
@@ -472,14 +443,6 @@ WAIT = KindSpec(
 )
 
 KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, CALL, PARALLEL, WAIT)
-
-
-def get_kind(name: str) -> KindSpec:
-    """The spec named *name*; ``KeyError`` for an unknown kind."""
-    for spec in KINDS:
-        if spec.name == name:
-            return spec
-    raise KeyError(f"unknown state kind {name!r}")
 
 
 def kind_of(state: Any) -> KindSpec:

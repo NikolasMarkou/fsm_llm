@@ -24,7 +24,7 @@ from fsm_llm.core.definitions import (
     handler_only_names,
     result_key_names,
 )
-from fsm_llm.core.state_kinds import StateKindName, kind_of
+from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds import executor_for
 from fsm_llm.engine.kinds.call import CallExecutor, write_call_request
 from fsm_llm.engine.kinds.call_records import refuse
@@ -368,7 +368,7 @@ class TestRollback:
 class TestTheWiring:
     def test_the_call_kind_has_its_executor(self):
         state = FSMDefinition(**_parent()).states["work"]
-        assert kind_of(state).name == StateKindName.CALL.value == "call"
+        assert kind_of(state).name == "call"
         executor = executor_for(state)
         assert isinstance(executor, CallExecutor)
         assert executor.kind == "call" and executor.cleans_extracted is False

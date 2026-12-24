@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from enum import Enum
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -30,7 +29,7 @@ from pydantic import (
     model_validator,
 )
 
-from fsm_llm.core.codes import Lifecycle
+from fsm_llm.core.codes import Lifecycle, _Vocabulary
 from fsm_llm.text import capped_line
 
 from .errors import FSMError
@@ -138,22 +137,13 @@ class InstanceIdentityMismatchError(InstantiationError):
         self.actual = actual
 
 
-class Capability(str, Enum):
+class Capability(_Vocabulary):
     """What an executable claims to do (a claim, never authorization)."""
 
     TOOLS = "tools"
     HITL = "hitl"
     STRATEGY = "strategy"  # selectable by reasoning
     CONVERSATIONAL = "conversational"  # talks to a user
-
-    @classmethod
-    def from_string(cls, value: Capability | str) -> Capability:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        try:
-            return cls(value)
-        except ValueError:
-            valid = [m.value for m in cls]
-            raise ValueError(f"unknown capability {value!r}; valid: {valid}") from None
 
 
 class _Model(BaseModel):

@@ -27,7 +27,7 @@ from fsm_llm.core.definitions.executable import (
     InstantiationError,
 )
 from fsm_llm.core.results import RunResult
-from fsm_llm.core.state_kinds import KINDS, get_kind
+from fsm_llm.core.state_kinds import CALL, KINDS
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
@@ -206,7 +206,7 @@ def _llm() -> ScriptedLLM:
 class TestAnApiNeedsAResolverForACallState:
     def test_the_flag_is_data_on_the_call_spec_only(self):
         assert [s.name for s in KINDS if s.requires_targets] == ["call"]
-        assert get_kind("call").requires_targets is True
+        assert CALL.requires_targets is True
 
     def test_construction_without_a_resolver_names_state_kind_and_resolver(self):
         with pytest.raises(MissingExecutorError) as refused:

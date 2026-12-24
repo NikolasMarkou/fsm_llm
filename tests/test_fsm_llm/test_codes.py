@@ -15,7 +15,7 @@ from typing import ClassVar, get_args
 
 import pytest
 
-from fsm_llm.agents.constants import StopReason, ToolRunStatus
+from fsm_llm.agents.constants import StopReason
 from fsm_llm.core import codes
 from fsm_llm.core.codes import (
     CompletionKind,
@@ -27,7 +27,6 @@ from fsm_llm.core.codes import (
     Status,
     ToolErrorCode,
     status_of_stop_reason,
-    status_of_tool_status,
 )
 from fsm_llm.core.definitions import CompletionResponse, synthesize_form
 from fsm_llm.synthesis import constants as synth_constants
@@ -376,31 +375,6 @@ class TestStatusOfStopReason:
                     status_of_stop_reason(bad)
 
 
-class TestStatusOfToolStatus:
-    _EXPECTED: ClassVar[dict] = {
-        ToolRunStatus.SUCCESS: (Status.OK, None),
-        ToolRunStatus.FAILED: (Status.FAILED, None),
-        ToolRunStatus.SKIPPED: (Status.ABSTAINED, None),
-        ToolRunStatus.REJECTED: (Status.FAILED, Reason.APPROVAL_DENIED),
-        ToolRunStatus.AWAITING_APPROVAL: (Status.RUNNING, Reason.APPROVAL_REQUIRED),
-    }
-
-    def test_every_public_status_but_unknown_is_mapped(self):
-        public = set(_public_values(ToolRunStatus).values())
-        assert public - {ToolRunStatus.UNKNOWN} == set(self._EXPECTED)
-
-    @pytest.mark.parametrize("tool_status", sorted(_EXPECTED))
-    def test_mapping(self, tool_status):
-        assert status_of_tool_status(tool_status) == self._EXPECTED[tool_status]
-
-    def test_unknown_is_refused_not_reported_as_failed(self):
-        # `agents/plan_execute_steps.py` D-043: a timed-out call may still be running and
-        # may still take effect, so "failed" (safe to run again) would be a lie.
-        with pytest.raises(ValueError) as exc:
-            status_of_tool_status(ToolRunStatus.UNKNOWN)
-        assert "unknown outcome must not be reported as failed" in str(exc.value)
-
-
 class TestSource:
     """``codes.py`` stays stdlib-only and never formats a member into text."""
 
@@ -431,6 +405,5 @@ class TestSource:
                 "current_message_source",
                 "message_source",
                 "status_of_stop_reason",
-                "status_of_tool_status",
             ]
         )

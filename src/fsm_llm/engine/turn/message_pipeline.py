@@ -25,7 +25,7 @@ from fsm_llm.core.definitions import (
     State,
     StateNotFoundError,
 )
-from fsm_llm.core.state_kinds import StateKindName, kind_of
+from fsm_llm.core.state_kinds import CONVERSATION, LLM, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds.bindings import FrameBindings
@@ -142,8 +142,8 @@ class MessagePipeline(
             return state.role
         ambient = self.ambient_of(instance)
         if ambient is None or kind_of(state).name not in (
-            StateKindName.CONVERSATION.value,
-            StateKindName.LLM.value,
+            CONVERSATION.name,
+            LLM.name,
         ):
             return None
         return ambient.name
@@ -184,8 +184,8 @@ class MessagePipeline(
             return None
         # Only a `conversation` or `llm` state wears a role here; a `call` state's role is the ambient role of the frame it pushes, so never widen this test to `call`.
         if kind_of(state).name not in (
-            StateKindName.CONVERSATION.value,
-            StateKindName.LLM.value,
+            CONVERSATION.name,
+            LLM.name,
         ):
             # a `call` state's role is never the reply it speaks itself: that reply stays on the conversation's interface, with no role text
             return None
@@ -216,7 +216,7 @@ class MessagePipeline(
         # The role's interface serves the extraction and reply calls only; never route `Classifier` through `llm_for` or wrap `self.llm_interface` here.
         role = self.role_for(instance, state)
         model = None if role is None else role.model
-        if role is None and kind_of(state).name == StateKindName.LLM.value:
+        if role is None and kind_of(state).name == LLM.name:
             # an llm state wears no role; the ambient role of its frame gives the connection
             ambient = self.ambient_of(instance)
             model = None if ambient is None else ambient.model

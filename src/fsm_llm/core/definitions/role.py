@@ -21,7 +21,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from fsm_llm.constants import MAX_PERSONA_LENGTH
-from fsm_llm.core.state_kinds import get_kind, kind_of
+from fsm_llm.core.state_kinds import CALL, kind_of
 
 from .kinds import ContextScope, _positive_number
 from .limits import _ASCII_IDENTIFIER, EXECUTABLE_MAX_ITEMS
@@ -193,7 +193,7 @@ def worn_roles(state: Any) -> tuple[tuple[str, str], ...]:
 def _branch_role_problem(state: Any, roles: Any) -> str | None:
     """The first defect of a role a branch of *state* wears: its run takes the fields of a
     ``call`` state's role."""
-    takes = get_kind("call").role_fields
+    takes = CALL.role_fields
     for name, where in worn_roles(state):
         role = roles.get(name)
         if role is None:

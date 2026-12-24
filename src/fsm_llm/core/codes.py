@@ -8,17 +8,18 @@ rename a value with its identifier.
 Do not format a member with an f-string or ``str()``: that differs between Python
 versions for a ``str`` mixin enum. Use ``.value``.
 
-The two mappers take plain strings, so this module depends on neither agents nor
+The mapper takes plain strings, so this module depends on neither agents nor
 synthesis. Standard library only; imported by name.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from enum import Enum
-from typing import TypeVar
+from typing import Self, TypeVar
 
 __all__ = [
     "CompletionKind",
@@ -33,7 +34,6 @@ __all__ = [
     "current_message_source",
     "message_source",
     "status_of_stop_reason",
-    "status_of_tool_status",
 ]
 
 _E = TypeVar("_E", bound=Enum)
@@ -53,7 +53,16 @@ def _parse(cls: type[_E], value: object, name: str) -> _E:
         ) from None
 
 
-class Status(str, Enum):
+class _Vocabulary(str, Enum):
+    """The base of the closed vocabularies: ``from_string`` and no member."""
+
+    @classmethod
+    def from_string(cls, value: str) -> Self:
+        """The member for a member or an exact value; ``ValueError`` otherwise."""
+        return _parse(cls, value, re.sub(r"(?<!^)(?=[A-Z])", " ", cls.__name__).lower())
+
+
+class Status(_Vocabulary):
     """How a run, a step or a tool call ended.
 
     ``ABSTAINED`` is a deliberate non-action (a skipped tool call); it is not a
@@ -66,13 +75,8 @@ class Status(str, Enum):
     RUNNING = "running"
     ABSTAINED = "abstained"
 
-    @classmethod
-    def from_string(cls, value: Status | str) -> Status:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "status")
 
-
-class Reason(str, Enum):
+class Reason(_Vocabulary):
     """Why a status is not ``ok``: the fixed reason codes.
 
     Beyond the plain ones: ``NEEDS_USER_INPUT`` is what the dwell rule of the run loops writes.
@@ -123,11 +127,6 @@ class Reason(str, Enum):
     AWAITING_NOTICE = "awaiting_notice"
     AWAITING_APPROVAL = "awaiting_approval"
 
-    @classmethod
-    def from_string(cls, value: Reason | str) -> Reason:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "reason")
-
 
 # The reasons a run may stop on without ending: it waits for something from outside (a user
 # message, a notice, the answer of the host's approver). ``AdvanceResult.suspended`` accepts only
@@ -137,20 +136,15 @@ SUSPENSION_REASONS: frozenset[Reason] = frozenset(
 )
 
 
-class CompletionKind(str, Enum):
+class CompletionKind(_Vocabulary):
     """The ``kind`` of a ``CompletionResponse``."""
 
     CALLS = "calls"
     FINAL = "final"
     MALFORMED = "malformed"
 
-    @classmethod
-    def from_string(cls, value: CompletionKind | str) -> CompletionKind:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "completion kind")
 
-
-class Lifecycle(str, Enum):
+class Lifecycle(_Vocabulary):
     """The lifecycle claim of an executable or a library procedure.
 
     The first four members equal ``fsm_llm.synthesis.constants.LIFECYCLES`` in
@@ -165,13 +159,8 @@ class Lifecycle(str, Enum):
     DEPRECATED = "deprecated"
     BUILTIN = "builtin"
 
-    @classmethod
-    def from_string(cls, value: Lifecycle | str) -> Lifecycle:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "lifecycle")
 
-
-class MessageSource(str, Enum):
+class MessageSource(_Vocabulary):
     """Who sent a message or an input to a run (roadmap C4 and 1.17).
 
     ``run/start`` records it (``run``) and so does ``turn/start`` of a turn with a user
@@ -186,11 +175,6 @@ class MessageSource(str, Enum):
     RUN = "run"
     REMOTE_CLIENT = "remote_client"
     SIMULATOR = "simulator"
-
-    @classmethod
-    def from_string(cls, value: MessageSource | str) -> MessageSource:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "message source")
 
 
 # The message source is a `turn/start` record with one reader (`engine/events.open_turn`): never read it in policy or a prompt.
@@ -218,7 +202,7 @@ def current_message_source() -> MessageSource:
     return _MESSAGE_SOURCE.get()
 
 
-class ToolErrorCode(str, Enum):
+class ToolErrorCode(_Vocabulary):
     """Why a tool call did not return a value (roadmap row 1.16).
 
     Set where the cause is known, never by matching message text:
@@ -236,13 +220,8 @@ class ToolErrorCode(str, Enum):
     DENIED = "denied"
     SANDBOX_VIOLATION = "sandbox_violation"
 
-    @classmethod
-    def from_string(cls, value: ToolErrorCode | str) -> ToolErrorCode:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "tool error code")
 
-
-class Purpose(str, Enum):
+class Purpose(_Vocabulary):
     """Why a model call was made (roadmap row 1.15): the label of an LLM event.
 
     Written on ``llm/request``, ``llm/response`` and ``provider/error`` from a ContextVar
@@ -261,13 +240,8 @@ class Purpose(str, Enum):
     JUDGE = "judge"
     SUMMARIZE = "summarize"
 
-    @classmethod
-    def from_string(cls, value: Purpose | str) -> Purpose:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "purpose")
 
-
-class LlmFailureCode(str, Enum):
+class LlmFailureCode(_Vocabulary):
     """Why a model call failed (roadmap row 1.15): the ``failure_code`` of ``provider/error``.
 
     Set from the exception class, never from message text, except the one existing
@@ -287,11 +261,6 @@ class LlmFailureCode(str, Enum):
     CANCELLED = "cancelled"
     UNKNOWN = "unknown"
 
-    @classmethod
-    def from_string(cls, value: LlmFailureCode | str) -> LlmFailureCode:
-        """The member for a member or an exact value; ``ValueError`` otherwise."""
-        return _parse(cls, value, "llm failure code")
-
 
 _STOP_REASON_CODES: dict[str, tuple[Status, Reason | None]] = {
     "answered": (Status.OK, None),
@@ -304,14 +273,6 @@ _STOP_REASON_CODES: dict[str, tuple[Status, Reason | None]] = {
     "no_result": (Status.FAILED, None),
     "gate_failed": (Status.FAILED, None),
     "truncated": (Status.FAILED, None),
-}
-
-_TOOL_STATUS_CODES: dict[str, tuple[Status, Reason | None]] = {
-    "success": (Status.OK, None),
-    "failed": (Status.FAILED, None),
-    "skipped": (Status.ABSTAINED, None),
-    "rejected": (Status.FAILED, Reason.APPROVAL_DENIED),
-    "awaiting_approval": (Status.RUNNING, Reason.APPROVAL_REQUIRED),
 }
 
 
@@ -329,30 +290,4 @@ def status_of_stop_reason(stop_reason: str) -> tuple[Status, Reason | None]:
         raise ValueError(
             f"Invalid stop_reason: {stop_reason!r}. "
             f"Must be one of {list(_STOP_REASON_CODES)}"
-        ) from None
-
-
-def status_of_tool_status(tool_status: str) -> tuple[Status, Reason | None]:
-    """Map a ``ToolResult.status`` to a status and a reason.
-
-    ``rejected`` is ``failed`` with ``approval_denied``; ``awaiting_approval`` is ``running``
-    with ``approval_required``; ``skipped`` is ``abstained``.
-
-    ``unknown`` (a timed-out call) is deliberately NOT mapped: it raises
-    ``ValueError``. The call may still take effect, so it must not be reported as
-    failed (``failed`` reads as safe to run again). Any other unrecognised value
-    raises too.
-    """
-    if tool_status == "unknown":
-        raise ValueError(
-            "tool_status 'unknown' has no status: an unknown outcome must not "
-            "be reported as failed (the call may still be running or may "
-            "still take effect)"
-        )
-    try:
-        return _TOOL_STATUS_CODES[tool_status]
-    except (KeyError, TypeError):
-        raise ValueError(
-            f"Invalid tool_status: {tool_status!r}. "
-            f"Must be one of {[*_TOOL_STATUS_CODES, 'unknown']}"
         ) from None

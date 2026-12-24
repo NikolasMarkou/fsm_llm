@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -231,21 +231,6 @@ class ClassificationResult(BaseModel):
     @classmethod
     def coerce_entity_values(cls, v: Any) -> dict[str, str | None]:
         return _coerce_entity_values(v)
-
-    #: Fixed threshold for is_below_default_threshold (no schema available).
-    #: For schema-aware checks, use Classifier.is_low_confidence() instead.
-    DEFAULT_CONFIDENCE_THRESHOLD: ClassVar[float] = (
-        DEFAULT_TRANSITION_CLASSIFICATION_CONFIDENCE
-    )
-
-    @property
-    def is_below_default_threshold(self) -> bool:
-        """True when confidence is below the fixed DEFAULT_CONFIDENCE_THRESHOLD.
-
-        Ignores the schema's ``confidence_threshold``; use
-        ``Classifier.is_low_confidence(result)`` for the schema-aware check.
-        """
-        return self.confidence < self.DEFAULT_CONFIDENCE_THRESHOLD
 
 
 class MultiClassificationResult(BaseModel):
