@@ -1566,8 +1566,7 @@
   "running": {
    "view": "<div class=\"steps-run-head\">pipe <span class=\"badge badge-running\">RUNNING</span></div><table class=\"steps-run-table\"><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Reason</th><th>Answer</th></tr></thead><tbody><tr><td>1</td><td>&lt;img src=x onerror=alert(1)&gt;</td><td><span class=\"badge badge-ok\">OK</span></td><td>&lt;img src=x onerror=alert(1)&gt;</td><td><details data-step=\"0\"><summary>answer</summary><pre class=\"steps-answer\">&lt;b&gt;&lt;img src=x onerror=alert(1)&gt;&lt;/b&gt;</pre></details></td></tr><tr><td>2</td><td>b</td><td><span class=\"badge badge-running\">RUNNING</span></td><td></td><td></td></tr><tr><td>3</td><td>c</td><td><span class=\"badge badge-pending\">PENDING</span></td><td></td><td></td></tr></tbody></table>",
    "cancel_disabled": false,
-   "run_disabled": true,
-   "polls_so_far": 2
+   "run_disabled": true
   },
   "polling": true,
   "cancel_btn": true,

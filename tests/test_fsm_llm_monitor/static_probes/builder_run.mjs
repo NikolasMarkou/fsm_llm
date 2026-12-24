@@ -64,9 +64,10 @@ result.started = { posts: log.runs.length, body: log.runs[0], stored: store.get(
 await sleep(25);
 
 // A running run: the rows are escaped, the answer sits in a details, Cancel is live.
-result.running = { view: view(), cancel_disabled: el('steps-cancel-btn').disabled, run_disabled: el('steps-run-btn').disabled, polls_so_far: polls };
+result.running = { view: view(), cancel_disabled: el('steps-cancel-btn').disabled, run_disabled: el('steps-run-btn').disabled };
+const pollsSoFar = polls;  // how many fit in the wait is the machine's speed: never record the number
 await sleep(50);
-result.polling = polls > result.running.polls_so_far;           // it keeps polling while running
+result.polling = pollsSoFar > 0 && polls > pollsSoFar;           // it keeps polling while running
 
 // Cancel posts once and the button disables; the next poll shows the end and polling stops.
 act('cancel'); act('cancel');

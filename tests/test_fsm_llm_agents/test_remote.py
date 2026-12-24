@@ -145,10 +145,18 @@ class TestRemoteAgentToolAuth:
         """The client's header is accepted by a keyed AgentServer."""
         agent = _StubAgent()
         server = AgentServer(agent=agent, api_key=KEY)
+        app, client = TestClient(server.app), httpx.Client
+
+        # the real client over the app: a test client raises the errors of its own library
+        def answer(request: httpx.Request) -> httpx.Response:
+            headers = dict(request.headers)
+            got = app.post(request.url.path, content=request.content, headers=headers)
+            return httpx.Response(got.status_code, content=got.content)
+
         monkeypatch.setattr(
             remote.httpx,
             "Client",
-            lambda **kw: TestClient(server.app, base_url="http://agent.test"),
+            lambda **kw: client(transport=httpx.MockTransport(answer), **kw),
         )
         good = RemoteAgentTool(
             url="http://agent.test", name="r", description="d", api_key=KEY
