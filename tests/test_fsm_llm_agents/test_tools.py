@@ -366,37 +366,6 @@ class TestSemanticToolRegistryConcurrency:
             assert names == {f"tool_{i}" for i in range(self.TOOLS_PER_TRIAL)}
 
 
-class _EmbeddingProvider:
-    """A fake provider for both embedding bindings (core's and litellm's).
-
-    Answers one ``_stub_embedding`` vector per input text in a real
-    ``EmbeddingResponse``, or raises when ``fail``. ``requests`` holds the
-    keyword arguments of every request.
-    """
-
-    def __init__(self, *, fail: bool = False) -> None:
-        self.fail = fail
-        self.requests: list[dict[str, Any]] = []
-
-    @property
-    def inputs(self) -> list[list[str]]:
-        return [list(r["input"]) for r in self.requests]
-
-    def __call__(self, **params: Any) -> Any:
-        from litellm.types.utils import EmbeddingResponse
-
-        self.requests.append(params)
-        if self.fail:
-            raise ConnectionError("embedding provider down")
-        return EmbeddingResponse(
-            model=params["model"],
-            data=[
-                {"object": "embedding", "index": i, "embedding": _stub_embedding(t)}
-                for i, t in enumerate(params["input"])
-            ],
-        )
-
-
 class TestNormalizeToolInput:
     """RA-01 / D-017: the typed ``any`` grammar can only carry an object as a JSON string."""
 
