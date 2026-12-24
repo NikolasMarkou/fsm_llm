@@ -73,7 +73,8 @@ _RESERVED_FIELDS = frozenset(ENVELOPE_KEYS) | {LEVEL_KEY}
 
 @contextmanager
 def warn_on_failure(kind: EventType | str) -> Iterator[None]:
-    """Run a write that comes AFTER the thing it records; an ``Exception`` is a WARNING.
+    """Run a write that comes AFTER the thing it records; an ``Exception`` is a WARNING, and
+    a conversation released meanwhile (``append(held=True)``) drops the write.
 
     The outcome already happened and must not be hidden by the log. The warning names the
     exception type only, never its message. A ``BaseException`` that is not an ``Exception``
@@ -81,6 +82,8 @@ def warn_on_failure(kind: EventType | str) -> Iterator[None]:
     """
     try:
         yield
+    except LogReleasedError:
+        logger.debug("event log: a late event of a released conversation is dropped")
     except Exception as exc:
         name = EventType.from_string(kind).value
         logger.warning(f"event log: {name} not written ({type(exc).__name__})")

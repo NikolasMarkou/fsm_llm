@@ -147,6 +147,7 @@ class ToolEventsMixin:
             name=name,
             call_id=call_id,
             status=status,
+            held=True,  # a late outcome never reopens a released log
             **extra,
         )
 

@@ -126,7 +126,8 @@ def emit(type: EventType | str, **fields: Any) -> int | None:
 def write_quietly(scope: TurnScope, kind: EventType, **fields: Any) -> None:
     """Append an after-the-call event; a failure is a WARNING (``warn_on_failure``)."""
     with warn_on_failure(kind):
-        scope.log.append(scope.root_id, kind, frame=scope.frame, **fields)
+        # held: the outcome of a call that outlived its conversation never reopens the log
+        scope.log.append(scope.root_id, kind, frame=scope.frame, held=True, **fields)
 
 
 def _dump(value: Any) -> Any:
@@ -488,10 +489,9 @@ class _ToolObserver:
     ) -> None:
         scope = self._scope
         extra: dict[str, Any] = {} if error_type is None else {"error_type": error_type}
-        scope.log.append(
-            scope.root_id,
+        write_quietly(
+            scope,
             EventType.APPROVAL_OUTCOME,
-            frame=scope.frame,
             request_seq=token,
             approved=approved,
             reason=reason,
