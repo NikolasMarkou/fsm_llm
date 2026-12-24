@@ -427,7 +427,7 @@ forbidden_modules =
     fsm_llm.meta.builders.executables
     fsm_llm.meta.builders.fsm
 
-# Step 90 (`MetaBuilderAgent` as mixins over a shell). The meta-builder agent drives the meta FSM on a
+# The meta-builder agent drives the meta FSM on a
 # core `API` and assembles each build reply on the artifact builders, so the package imports no
 # pattern class, no transport and no consumer of the agent (`cli`, `design`: the reverse would be a
 # cycle); it reads `agents.outcome` (the misplaced-keyword refusal), `builders`, `output`, `prompts`,
@@ -450,22 +450,16 @@ forbidden_modules =
     fsm_llm.meta.cli
     fsm_llm.meta.cli_support
 
-[importlinter:contract:meta-builder-mixins-do-not-import-the-shell]
-name = the mixins, specs, names and surface of fsm_llm.meta.builder do not import its shell (agent.py)
+[importlinter:contract:meta-builder-parts-do-not-import-the-agent]
+name = the reply modules of fsm_llm.meta.builder do not import the agent (agent.py)
 type = forbidden
 source_modules =
     fsm_llm.meta.builder.assembly
     fsm_llm.meta.builder.conditions
     fsm_llm.meta.builder.hints
     fsm_llm.meta.builder.judge
-    fsm_llm.meta.builder.names
-    fsm_llm.meta.builder.primitives
-    fsm_llm.meta.builder.results
     fsm_llm.meta.builder.roles
-    fsm_llm.meta.builder.runs
-    fsm_llm.meta.builder.session
     fsm_llm.meta.builder.specs
-    fsm_llm.meta.builder.surface
 forbidden_modules =
     fsm_llm.meta.builder.agent
 

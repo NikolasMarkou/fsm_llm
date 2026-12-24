@@ -396,7 +396,7 @@ class TestRepairLoop:
     ):
         clock = _Clock()
         monkeypatch.setattr("fsm_llm.engine.api.run.time", clock)
-        monkeypatch.setattr("fsm_llm.meta.builder.primitives._clock", clock)
+        monkeypatch.setattr("fsm_llm.meta.builder.agent._clock", clock)
         llm = _SlowLLM(clock, 6.0, builds=[_bad(1), _bad(2), _bad(3)])
         result = _agent(llm, max_repair_rounds=5, max_repair_seconds=10.0).run("a bot")
         # the round at 6 s starts, the one at 12 s does not: a judged build is never cut

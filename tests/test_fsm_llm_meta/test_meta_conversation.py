@@ -24,6 +24,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
 from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder.hints import is_build_trigger
 from fsm_llm.meta.builders.executables import (
     AGENT_CLOSING,
 )
@@ -758,8 +759,7 @@ class TestKeywordHints:
             ("ok", True),
         ]:
             with subtests.test(message=message, build=build):
-                normalized = " ".join(message.replace("’", "'").split()).lower()
-                assert MetaBuilderAgent._is_build_trigger(normalized) is build
+                assert is_build_trigger(message) is build
 
 
 class TestNegationGovernsOnlyItsBuildPhrase:
@@ -780,8 +780,7 @@ class TestNegationGovernsOnlyItsBuildPhrase:
             "please don't just rebuild it",
         ]:
             with subtests.test(message=message):
-                normalized = " ".join(message.split()).lower()
-                assert MetaBuilderAgent._is_build_trigger(normalized) is False
+                assert is_build_trigger(message) is False
 
 
 # ---------------------------------------------------------------------------
