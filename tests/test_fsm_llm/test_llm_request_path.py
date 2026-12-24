@@ -346,3 +346,40 @@ def _fsm(ask: dict[str, Any]) -> dict[str, Any]:
             },
         },
     }
+
+
+_FIELD = {
+    "field_extractions": [
+        {
+            "field_name": "city",
+            "field_type": "str",
+            "extraction_instructions": "The city the user names.",
+        }
+    ]
+}
+_BULK = {"extraction_instructions": "Extract the city the user names as 'city'."}
+
+
+@pytest.mark.parametrize("ask", [_FIELD, _BULK], ids=["field", "bulk"])
+@pytest.mark.parametrize(
+    ("message", "sent"),
+    [
+        ("", constants.EMPTY_USER_MESSAGE_TURN),
+        ("   ", constants.EMPTY_USER_MESSAGE_TURN),
+        (None, constants.NEUTRAL_USER_TURN),
+        ("Paris, please", "Paris, please"),
+    ],
+)
+def test_an_empty_message_and_no_message_are_different_turns(ask, message, sent):
+    with _Provider(['{"value": null, "extracted_data": {}, "message": "Hi"}']) as p:
+        api = API(_fsm(ask), llm_interface=LiteLLMInterface(model="gpt-4o"))
+        cid, _ = api.start_conversation()
+        p.calls.clear()
+        if message is None:
+            api.advance(cid)
+        else:
+            api.converse(message, cid)
+    turns = [
+        m["content"] for c in p.calls for m in c["messages"] if m["role"] == "user"
+    ]
+    assert len(turns) >= 2 and set(turns) == {sent}  # the extraction and the reply

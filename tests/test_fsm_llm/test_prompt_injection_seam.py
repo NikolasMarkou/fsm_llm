@@ -23,6 +23,8 @@ Contract under test:
 from __future__ import annotations
 
 import html
+import itertools
+import re
 
 import pytest
 
@@ -490,3 +492,22 @@ class TestPaddedOpenerIsEscapedAgain:
 
 
 _NAME = r"([A-Za-z_!?][A-Za-z0-9._:-]*)"
+
+
+# A complete tag with no nested `<`, a closer, and an opener: what a prompt reader sees as markup.
+_LIVE_TAG = re.compile(r"<(?:\s*/)?\s*" + _NAME + r"[^<>]*>")
+_RAW_CLOSER = re.compile(r"<\s*/\s*" + _NAME)
+_RAW_OPENER = re.compile(r"<\s*" + _NAME)
+
+
+def test_no_short_text_leaves_a_live_tag_and_none_loses_a_character():
+    safe = BasePromptBuilder._SAFE_TAGS
+    symbols = ["<", ">", "/", " ", "\n", "a", "1", "b", "task", "!"]
+    for length in range(6):
+        for parts in itertools.product(symbols, repeat=length):
+            text = "".join(parts)
+            out = _sanitize(text)
+            assert html.unescape(out) == text.replace("\n", " "), repr(text)
+            live = [*_LIVE_TAG.finditer(out), *_RAW_CLOSER.finditer(out)]
+            live += [m for m in _RAW_OPENER.finditer(out) if ">" in out[m.end() :]]
+            assert all(m.group(1).lower() in safe for m in live), repr(text)

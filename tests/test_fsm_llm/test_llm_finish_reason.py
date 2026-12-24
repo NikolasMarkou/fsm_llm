@@ -115,6 +115,16 @@ class TestFinishReasonLandsOnCompletionResponse:
 
 
 class TestStructuredParseNamesTheCut:
+    def test_a_cut_reply_is_named_and_warned_about_once(self):
+        out, records = _logged(lambda: _field('[{"tool": "x"}, {"to', "length"))
+        assert out.is_valid is False
+        assert "cut off at max_tokens=1000" in (out.validation_error or "")
+        (warning,) = [r for r in records if "cut off" in r]
+        assert "gpt-4o" in warning and "max_tokens=1000" in warning
+        out, records = _logged(lambda: _field('[{"tool": "x"}, {"to', "stop"))
+        assert out.is_valid is False and "cut off" not in (out.validation_error or "")
+        assert not [r for r in records if "cut off" in r]
+
     def test_bulk_extraction_invalid_json_with_stop_keeps_the_old_message(self):
         with pytest.raises(LLMResponseError) as exc:
             _bulk('{"extracted_data": {"name": "Ad', "stop")
@@ -128,6 +138,12 @@ class TestStructuredParseNamesTheCut:
 
 
 class TestResponseGenerationNeverShipsAHalfEnvelope:
+    def test_a_cut_envelope_is_replaced_and_not_retried(self):
+        message, calls = _generate('{ "message": "CONSOLIDATED RISK. Reco', "length")
+        assert "cut off" in message and "CONSOLIDATED" not in message
+        assert message != _APOLOGY
+        assert calls == 1  # the one retry is for the generic apology only
+
     def test_brace_prose_that_was_not_cut_is_shipped(self):
         message, _ = _generate("{name}, welcome! Glad to help.", "stop")
         assert message == "{name}, welcome! Glad to help."

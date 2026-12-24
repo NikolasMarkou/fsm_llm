@@ -1732,6 +1732,33 @@ def _config(rules) -> FieldExtractionConfig:
     )
 
 
+@pytest.mark.parametrize(
+    "rules",
+    [
+        {"min_length": "abc"},
+        {"min_length": 2.5},
+        {"min_length": True},
+        {"allowed_values": 5},
+        {"allowed_values": "abc"},
+        {"pattern": "["},
+        {"pattern": 5},
+        # inverted bounds reject every value
+        {"min_length": 5, "max_length": 3},
+        {"max_length": -1},
+        {"min_value": 5, "max_value": 1},
+    ],
+    ids=str,
+)
+def test_a_validation_rule_of_a_wrong_shape_is_refused_at_load(rules):
+    with pytest.raises(ValueError, match=next(iter(rules))):
+        _config(rules)
+
+
+def test_validation_rules_with_equal_bounds_load():
+    rules = {"min_length": 3, "max_length": 3, "min_value": 2, "max_value": 2.0}
+    assert _config(rules).validation_rules == rules
+
+
 def _xstate_fsm(handler_only: list[str] | None = None) -> dict:
     """port of repros/xstate.py: `intake` never mentions `is_admin`, the
     transition in `gate` reads it. ``handler_only`` is the D-033 opt-in list.

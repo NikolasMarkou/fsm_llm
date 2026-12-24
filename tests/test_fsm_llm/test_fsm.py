@@ -410,3 +410,32 @@ class TestStep14CacheLock:
         assert loader_held, "the evictor never forced a cache miss"
         assert all("cache" not in held for held in loader_held)
         assert tracker.under_cache_lock() == []
+
+
+class TestAFailedStartLeavesNothing:
+    @pytest.mark.parametrize("stage", ["arrival", "greeting"])
+    @pytest.mark.parametrize(
+        "error", [FSMError("refused"), KeyboardInterrupt(), RuntimeError("boom")]
+    )
+    def test_a_failed_start_registers_no_conversation(
+        self, stage, error, mock_llm_interface, monkeypatch
+    ):
+        manager = FSMManager(
+            fsm_loader=lambda _: _blocked_fsm(),
+            llm_interface=mock_llm_interface,
+        )
+
+        def fail(*args: Any, **kwargs: Any) -> None:
+            raise error
+
+        method = {
+            "arrival": "apply_arrival",
+            "greeting": "agenerate_initial_response",
+        }[stage]
+        monkeypatch.setattr(manager._pipeline, method, fail)
+        wrapped = isinstance(error, RuntimeError)
+        with pytest.raises(FSMError if wrapped else type(error)) as caught:
+            manager.start_conversation("any", max_steps=3)
+        assert (caught.value.__cause__ if wrapped else caught.value) is error
+        assert not manager.instances and not manager._conversation_locks
+        assert not manager._turn_budgets

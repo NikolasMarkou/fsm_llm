@@ -259,6 +259,19 @@ _REFUSED: list[tuple[str, Any, str]] = [
 
 
 class TestTheFileRefuses:
+    @pytest.mark.parametrize(
+        ("document", "needle"),
+        [pytest.param(document, part, id=name) for name, document, part in _REFUSED],
+    )
+    def test_each_refusal_names_the_part_and_never_a_value(
+        self, tmp_path: Path, document: Any, needle: str
+    ) -> None:
+        text = _refusal(tmp_path, document)
+        assert text.startswith("role file: ") and text.count("role file:") == 1
+        assert needle in text
+        assert SECRET not in text and "hunter2" not in text and "pw@" not in text
+        assert str(tmp_path) not in text
+
     def test_too_many_names_are_refused(self, tmp_path: Path) -> None:
         names = {f"c{i}": _CONNECTION for i in range(257)}
         assert "256" in _refusal(tmp_path, {"connections": names})
@@ -456,3 +469,11 @@ class TestRoleNeedingACatalogIsAValueError:
 
 def _codes(report) -> list[str]:
     return [f.code for f in report.findings if f.code in CODES]
+
+
+class TestAllowListFacts:
+    def test_a_builder_may_name_a_connection_a_host_without_one_refuses(self) -> None:
+        body = _one_role(model="fast")
+        assert _codes(check_fsm(body, catalog=RoleFacts.allow_list())) == []
+        host = read_facts({"connections": [], "tools": {}, "approvals": {}})
+        assert _codes(check_fsm(body, catalog=host)) == ["role-connection-unknown"]

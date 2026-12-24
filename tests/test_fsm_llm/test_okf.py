@@ -1809,16 +1809,27 @@ class TestIdCollisions:
         if len(list(root.iterdir())) < 2:  # pragma: no cover - folding file system
             pytest.skip("file system folds these names")
 
-    def _both_load_with_one_warning(self, root: Path, ids: list[str]) -> OKFIssue:
-        bundle = load_bundle(root)
+    @pytest.mark.parametrize(
+        "ids",
+        [
+            ("cafe\u0301", "caf\u00e9"),
+            ("Stra\u00dfe", "strasse"),
+            ("abc", "a\u200dbc"),
+            ("coop", "co\u00adop"),
+        ],
+        ids=["composed", "sharp-s", "joiner", "soft-hyphen"],
+    )
+    def test_ids_that_look_alike_both_load_with_one_warning(
+        self, tmp_path: Path, ids: tuple[str, str]
+    ) -> None:
+        self._write_pair(tmp_path / "b", *ids)
+
+        bundle = load_bundle(tmp_path / "b")
 
         assert sorted(c.id for c in bundle) == sorted(ids)
         (warning,) = bundle.issues
         assert (warning.code, warning.severity) == ("id-collision", "warning")
-        first = min(ids)  # the file visited first (sorted by name)
-        assert repr(first) in warning.message
-        assert warning.path in {f"{i}.md" for i in ids}
-        return warning
+        assert repr(min(ids)) in warning.message  # the file visited first
 
     def test_three_lookalikes_give_two_warnings_all_naming_the_first(
         self, tmp_path: Path

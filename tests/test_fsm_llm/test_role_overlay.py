@@ -154,24 +154,25 @@ def _walk(api: API) -> str:
     return cid
 
 
-def _parent() -> dict[str, Any]:
-    return {
-        "name": "Parent",
-        "description": "A root whose role r1 is served by conn1",
-        "initial_state": "chat",
-        "roles": {"r1": {"model": "conn1"}},
-        "states": {
-            "chat": _state(
-                "chat",
-                role="r1",
-                response_instructions="Root reply",
-                transitions=[
-                    {"target_state": "end", "description": "x", "conditions": _NEVER}
-                ],
-            ),
-            "end": _state("end", response_instructions="Bye"),
-        },
-    }
+class TestRoleModelRouting:
+    def test_each_pass_goes_to_the_connection_of_the_role_of_its_state(self) -> None:
+        api, base, conn_a, conn_b = _overlay()
+        _walk(api)
+        # ``first``: the greeting and the field extraction of ``name``
+        assert conn_a.seen == [("generate_response", "ra"), ("extract_field", "ra")]
+        assert conn_b.methods() == [
+            "extract_bulk_data",
+            "extract_field",
+            "generate_response",
+        ]
+        assert {role for _, role in conn_b.seen} == {"rb"}
+        # the tie-break and the classifier keep the conversation's own interface, no scope;
+        # ``left`` wears a role with no model: the base interface under the role's scope
+        assert {(m, r) for m, r in base.seen} == {
+            ("complete", None),
+            ("generate_response", "rc"),
+        }
+        assert current_role() is None
 
 
 class TestTheMemoGateReadsTheInterfaceOfTheCall:

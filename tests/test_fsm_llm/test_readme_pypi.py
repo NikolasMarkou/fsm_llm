@@ -151,3 +151,15 @@ class TestDefectsAreCaught:
 # project. A reader installs with `pip install llm-fsm`, never from a clone (a clone is for
 # contributors and is described in CONTRIBUTING.md only). The rules are pure functions of a text,
 # so a permanent mutant (an edited copy of the real README) proves each rule fires.
+
+
+def test_the_examples_that_need_no_model_run(readme, tmp_path, monkeypatch, capsys):
+    blocks = _blocks(readme)
+    full = [b for lang, b in blocks if lang == "json" and '"initial_state"' in b]
+    (tmp_path / "greeter.json").write_text(full[0], encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    offline = [b for lang, b in blocks if lang == "python" and "ScriptedLLM" in b]
+    assert offline
+    for body in offline:  # each block stands alone
+        exec(compile(body, "README.md", "exec"), {"__name__": "__readme__"})
+    assert "Goodbye, Alice!" in capsys.readouterr().out

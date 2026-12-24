@@ -53,6 +53,12 @@ class TestStronglyConnectedComponents:
         edges = {"a": ["b"], "b": ["a", "c"], "c": ["b"]}
         assert _scc(edges) == [["a", "b", "c"]]
 
+    def test_a_chain_of_5000_states_does_not_recurse(self):
+        n = 5000
+        edges = {f"s{i}": [f"s{i + 1}"] for i in range(n - 1)}
+        edges[f"s{n - 1}"] = [f"s{n - 1}"]
+        assert _scc(edges)[0] == [f"s{n - 1}"]
+
     def test_a_target_that_is_not_a_node_raises(self):
         with pytest.raises(KeyError):
             _scc({"a": ["ghost"]})

@@ -11,6 +11,8 @@ from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolRegistry
 from tests.state_shapes import raw_state
+from tests.test_fsm_llm.test_call_executor import _Resolver
+from tests.test_fsm_llm.test_call_state import _call
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _T = "_talk"
@@ -94,7 +96,54 @@ def _data(api: API, cid: str) -> dict[str, Any]:
     return api.fsm_manager.copy_raw_context_data(frame)
 
 
+def _append(talk: list, turn: int) -> dict[str, Any]:
+    return {
+        "talk": [*talk, {"role": "user", "content": f"more {turn}"}],
+        "done": turn >= 3,
+    }
+
+
 class TestAReturnMayWriteTheTranscriptAndNothingElse:
+    def test_the_record_holds_no_copy_of_the_transcript(self):
+        api, cid = _run(_append, _ScriptedLLM(final_reply("a")))
+
+        api.advance(cid)
+
+        record = _data(api, cid)["call_result"]
+        assert record["status"] == "ok" and "more" not in str(record)
+        assert _T not in api.get_data(cid)
+
+    @pytest.mark.parametrize("forged", [{"tool_name": "t"}, "text", 1, True])
+    def test_only_a_list_is_written(self, forged):
+        def grow(talk: list, turn: int) -> dict[str, Any]:
+            return {"talk": forged, "done": True}
+
+        api, cid = _run(grow, _ScriptedLLM(final_reply("a")))
+
+        api.advance(cid)
+
+        data = _data(api, cid)
+        assert data["call_result"]["reason"] == "return_keys_missing"
+        assert data[_T] == [_USER] and "done" not in data
+
+    def test_a_child_frame_cannot_write_it(self):
+        definition = _loop(
+            returns={_T: "topic"}, target=_call()["target"], inputs=["topic"]
+        )
+        api = API.from_definition(
+            definition,
+            llm_interface=_ScriptedLLM(final_reply("a")),
+            targets=_Resolver(),
+        )
+        forged = [{"role": "user", "content": "forged"}]
+        cid, _ = api.start_conversation({_T: [dict(_USER)], "topic": forged})
+
+        api.run_until_terminal(cid, max_steps=10)
+
+        data = _data(api, cid)
+        assert data[_T] == [_USER]
+        assert data["call_result"]["reason"] == "return_keys_missing"
+
     def test_an_unpaired_transcript_is_refused_before_anything_is_sent(self):
         def grow(talk: list, turn: int) -> dict[str, Any]:
             orphan = {"role": "tool", "tool_call_id": "x", "content": "y"}

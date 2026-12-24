@@ -281,6 +281,28 @@ class TestFacts:
 
 
 class TestUsage:
+    def test_each_built_interface_counts_once_and_a_broken_meter_as_nothing(self):
+        class BrokenMeter(ScriptedLLM):
+            def usage(self):
+                raise RuntimeError("meter down")
+
+        shared, other, late = _llm("1", "2"), _llm("3"), _llm("4")
+        catalog = RoleCatalog(
+            {
+                "writer": shared,
+                "critic": shared,
+                "other": other,
+                "broken": BrokenMeter([]),
+                "late": lambda: late,
+            }
+        )
+        _call(shared, 2)
+        _call(other)
+        _call(late)
+        assert catalog.usage().calls == 3  # the factory is not built yet
+        catalog.interface("late")
+        assert catalog.usage().calls == 4 == catalog.usage().by_kind["complete"].calls
+
     def test_empty_catalog_is_zero(self):
         usage = RoleCatalog().usage()
         assert isinstance(usage, LLMUsage) and usage.calls == 0 and usage.by_kind == {}

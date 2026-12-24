@@ -161,6 +161,14 @@ _NAMED = {
 }
 
 
+@pytest.mark.parametrize(("start", "name"), _NAMED.values(), ids=list(_NAMED))
+def test_v7_refuses_the_name_where_it_stands(start, name):
+    errors = _v7_errors(start)
+    assert any(
+        e.startswith("[model]") and f"state 'a': key {name!r}" in e for e in errors
+    ), errors
+
+
 class TestWhatStaysAllowed:
     def test_g5_still_refuses_the_visit_counter(self):
         assert "reserved-key" in _g5_codes(_gate({"<": [{"var": "visits.a"}, 3]}))

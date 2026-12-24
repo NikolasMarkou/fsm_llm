@@ -8,6 +8,8 @@ refinement prompt content, and field-level confidence threshold behavior.
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from fsm_llm.aio import run_sync
 from fsm_llm.context.layout import (
     DataExtractionPromptBuilder,
@@ -426,3 +428,50 @@ def _field_requests(fsm, initial_context):
     llm.call_history.clear()
     api.converse("hi", cid)
     return [req for name, req in llm.call_history if name == "extract_field"]
+
+
+@pytest.mark.parametrize(
+    ("read_keys", "field_keys", "seen"),
+    [
+        (["city"], ["salary", "city"], {"city": "Paris"}),
+        (["city", "salary"], ["city"], {"city": "Paris"}),
+        (None, ["salary"], {"salary": 123456}),
+    ],
+)
+def test_a_key_outside_read_keys_never_reaches_a_field_request(
+    read_keys, field_keys, seen
+):
+    state = {
+        "id": "a",
+        "description": "A",
+        "conversation": {
+            "purpose": "p",
+            "response_instructions": "say a",
+            "required_context_keys": ["note"],
+            "field_extractions": [
+                {
+                    "field_name": "note",
+                    "field_type": "str",
+                    "extraction_instructions": "get the note",
+                    "context_keys": field_keys,
+                }
+            ],
+        },
+        "transitions": [{"target_state": "b", "description": "go", "priority": 100}],
+    }
+    if read_keys is not None:
+        state["context_scope"] = {"read_keys": read_keys}
+    end = {"purpose": "end", "response_instructions": "bye"}
+    fsm = {
+        "name": "ScopedField",
+        "description": "d",
+        "initial_state": "a",
+        "states": {
+            "a": state,
+            "b": {"id": "b", "description": "B", "conversation": end},
+        },
+    }
+    (request,) = _field_requests(fsm, {"salary": 123456, "city": "Paris"})
+    assert request.context == seen
+    assert ("123456" in request.system_prompt) is ("salary" in seen)
+    assert ("Paris" in request.system_prompt) is ("city" in seen)

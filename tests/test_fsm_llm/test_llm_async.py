@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import inspect
+import warnings
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +18,7 @@ from litellm.types.utils import (
     ModelResponse,
 )
 
+from fsm_llm.aio import async_name
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     ClassificationSchema,
@@ -201,86 +202,32 @@ class TestACancelledRequest:
         assert (usage.calls, usage.errors) == (1, 1)
 
 
-# --- one parity table over the methods: the same scripted reply through the sync name and
-# the async name (a row per method grows with each converted family) -------------------
-
-# method -> (a request, the text of a reply that method can read)
-_METHODS: dict[str, tuple[Callable[[], Any], str]] = {
-    "generate_response": (
-        lambda: ResponseGenerationRequest(system_prompt="Greet.", user_message="hi"),
-        "Hello",
+# method -> a request
+_METHODS: dict[str, Callable[[], Any]] = {
+    "generate_response": lambda: ResponseGenerationRequest(
+        system_prompt="Greet.", user_message="hi"
     ),
-    "extract_field": (
-        lambda: FieldExtractionRequest(
-            system_prompt="Extract.",
-            user_message="I am Bob",
-            field_name="name",
-            field_type="str",
-        ),
-        '{"name": "Bob", "confidence": 0.9}',
+    "extract_field": lambda: FieldExtractionRequest(
+        system_prompt="Extract.",
+        user_message="I am Bob",
+        field_name="name",
+        field_type="str",
     ),
-    "extract_bulk_data": (
-        lambda: BulkExtractionRequest(
-            system_prompt="Extract.", user_message="I am Bob"
-        ),
-        '{"extracted_data": {"name": "Bob"}, "confidence": 0.9}',
+    "extract_bulk_data": lambda: BulkExtractionRequest(
+        system_prompt="Extract.", user_message="I am Bob"
     ),
-    "complete": (
-        lambda: CompletionRequest(messages=[{"role": "user", "content": "hi"}]),
-        "Hello",
-    ),
-}
-# scenario -> (the call raises, calls, errors, observer events, cut-off warnings)
-_SCENARIOS: dict[str, tuple[bool, int, int, tuple[str, ...], int]] = {
-    "success": (False, 1, 0, ("begin", "end"), 0),
-    "cut": (False, 1, 0, ("begin", "end"), 1),
-    "malformed": (True, 1, 0, ("begin", "end"), 0),
-    "outage": (True, 1, 1, ("begin", "fail"), 0),
+    "complete": lambda: CompletionRequest(messages=[{"role": "user", "content": "hi"}]),
 }
 
 
-def _reply_for(method: str, scenario: str) -> Any:
-    """The provider reply of a scenario (``None``: the provider raises) for one method."""
-    text = _METHODS[method][1]
-    return {
-        "success": lambda: _reply(text),
-        "cut": lambda: _reply(text, "length"),
-        "malformed": lambda: ModelResponse(choices=[]),
-        "outage": lambda: None,
-    }[scenario]()
-
-
-async def _invoke(llm: LiteLLMInterface, name: str, request: Any) -> Any:
-    value = getattr(llm, name)(request)
-    return await value if inspect.isawaitable(value) else value
-
-
-async def _drive(method: str, transport: str, scenario: str) -> tuple[Any, ...]:
-    reply = _reply_for(method, scenario)
-    llm = _llm()
-
-    def script(**_: Any) -> Any:
-        if reply is None:
-            raise RuntimeError("provider down")
-        return reply
-
-    name = method if transport == "sync" else f"a{method}"
-    with _providers(script) as (sync, async_), _observed(_Recorder()) as rec:
-        with _warnings() as warned:
-            result = await _outcome(_invoke(llm, name, _METHODS[method][0]()))
-        landed = (sync.call_count, async_.call_count)
-    assert landed == ((1, 0) if transport == "sync" else (0, 1))
-    return result, rec.shape(), llm.usage(), warned
-
-
-class TestEveryMethodGivesTheSameOnBothNames:
+class TestACancelOfEveryMethod:
     async def test_a_cancel_reaches_the_observer_and_the_meter_of_every_method(
         self,
     ) -> None:
-        for method, (request, _) in _METHODS.items():
+        for method, request in _METHODS.items():
             llm, started = _llm(), asyncio.Event()
             with _providers(_boom, _hanging(started)), _observed(_Recorder()) as rec:
-                task = asyncio.ensure_future(_invoke(llm, f"a{method}", request()))
+                task = asyncio.ensure_future(getattr(llm, f"a{method}")(request()))
                 await asyncio.wait_for(started.wait(), 5)
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
@@ -307,6 +254,23 @@ _TWINS = (
 
 async def _a(self: Any, *args: Any, **kwargs: Any) -> None:
     return None
+
+
+class TestTheSubclassGuard:
+    @pytest.mark.parametrize("name", _TWINS)
+    def test_only_a_sync_override_without_its_twin_warns(self, name: str) -> None:
+        def define(**members: Any) -> list[warnings.WarningMessage]:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                type("Sub", (LiteLLMInterface,), members)
+            return caught
+
+        (warned,) = define(**{name: lambda self, *a, **k: None})
+        assert warned.category is RuntimeWarning
+        assert f"overrides {name} but not {async_name(name)}" in str(warned.message)
+        assert warned.filename == __file__
+        assert not define(**{name: lambda self, *a, **k: None, async_name(name): _a})
+        assert not define(**{async_name(name): _a})
 
 
 # --- one body per method, one send family: read from the source, so a copy cannot hide ---
@@ -340,6 +304,17 @@ def _calls(node: ast.AST) -> list[str]:
 
 
 class TestOneBodyPerMethod:
+    @pytest.mark.parametrize("name", list(_WRAPPERS))
+    def test_a_sync_method_is_only_a_wrapper_over_its_async_twin(
+        self, name: str
+    ) -> None:
+        defs = _defs(_WRAPPERS[name])
+        twin = async_name(name)
+        assert isinstance(defs[twin], ast.AsyncFunctionDef)
+        body = [n for n in defs[name].body if not isinstance(n, ast.Expr)]
+        assert len(body) == 1 and isinstance(body[0], ast.Return)
+        assert sorted(_calls(body[0])) == sorted([twin, "run_sync"])
+
     def test_the_parse_and_retry_bodies_exist_once(self) -> None:
         source = (_PROVIDERS_DIR / "litellm.py").read_text(encoding="utf-8")
         defs = _defs("litellm.py")

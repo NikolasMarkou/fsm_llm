@@ -115,12 +115,12 @@ class TestTheRoleTextIsSanitizedAsThePersonaIs:
         assert "<system>" not in prompt and "<\ntask>" not in prompt
 
 
-def _role_fsm(*, terminal: bool = False, **role: Any) -> dict[str, Any]:
+def _role_fsm(**role: Any) -> dict[str, Any]:
     """``talk`` (role ``r``) -> ``end`` (role ``r``, a terminal state that replies)."""
-    definition = {
+    return {
         "name": "RoleChat",
         "description": "A role on a state",
-        "initial_state": "end" if terminal else "talk",
+        "initial_state": "talk",
         "persona": "The base persona",
         "roles": {"r": role},
         "states": {
@@ -165,13 +165,31 @@ def _role_fsm(*, terminal: bool = False, **role: Any) -> dict[str, Any]:
             "end": _state("end", role="r", response_instructions="Bye"),
         },
     }
-    if terminal:
-        del definition["states"]["talk"]
-    return definition
 
 
 def _api(definition: dict[str, Any], llm: Any, **kwargs: Any) -> API:
     return API.from_definition(definition, llm_interface=llm, **kwargs)
+
+
+class TestTheRoleOfARun:
+    def test_every_reply_carries_the_role_and_no_pass_one_request_does(self) -> None:
+        llm = _double()
+        api = _api(_role_fsm(persona=_PERSONA, instructions=_INSTRUCTIONS), llm)
+        cid, _ = api.start_conversation()
+        api.converse("I am Ada", cid)
+        assert api.get_current_state(cid) == "end"
+        methods = [m for m, _ in llm.call_history]
+        assert (
+            methods.count("generate_response") == 2
+        )  # the greeting and a terminal reply
+        # the walk made every Pass 1 call kind: field, bulk and the classification
+        assert {"extract_field", "extract_bulk_data", "complete"} <= set(methods)
+        for method, request in llm.call_history:
+            body = _dump(request)
+            carries = method == "generate_response"
+            assert (_PERSONA in body) is carries, method
+            assert (_INSTRUCTIONS in body) is carries, method
+            assert ("<role" in body) is carries, method
 
 
 class TestAPushedChildUsesItsOwnRoleText:

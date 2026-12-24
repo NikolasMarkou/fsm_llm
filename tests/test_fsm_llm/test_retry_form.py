@@ -5,6 +5,7 @@ optional backoff ``wait``.
 from __future__ import annotations
 
 import copy
+import sys
 from typing import Any
 
 import pytest
@@ -335,3 +336,29 @@ class TestRetryResultEdgeRule:
         )
         with pytest.raises(ValidationError, match="must read"):
             FSMDefinition(**raw)
+
+
+class TestRetryRuns:
+    @pytest.mark.parametrize(
+        ("fails", "attempts", "end", "calls"),
+        [(1, 3, "done", 2), (99, 2, "gave_up", 2)],
+    )
+    @pytest.mark.parametrize("backoff", [None, 30])
+    def test_a_call_is_retried_until_it_succeeds_or_the_attempts_are_spent(
+        self, clock: _Clock, monkeypatch, fails, attempts, end, calls, backoff
+    ):
+        monkeypatch.setattr(sys.modules[__name__], "FAIL_TIMES", fails)
+        attempt = {"call": _call(), "max_attempts": attempts}
+        if backoff:
+            attempt["backoff_seconds"] = backoff
+        api, conv_id = _run(_fsm(attempt))
+        last = api.run_until_terminal(conv_id, max_steps=40)[-1]
+        if backoff:
+            assert last.suspended is _AWAITING and len(CALLS) == 1
+            for _ in range(attempts):
+                if last.ended:
+                    break
+                clock.advance(backoff + 1)
+                last = api.run_until_terminal(conv_id, max_steps=40)[-1]
+        assert last.ended and last.state_after == end
+        assert len(CALLS) == calls

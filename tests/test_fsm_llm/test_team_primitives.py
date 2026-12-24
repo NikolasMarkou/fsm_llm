@@ -12,6 +12,7 @@ import pytest
 from fsm_llm import RoleCatalog
 from fsm_llm.constants import RUN_UNTRUSTED_LABEL
 from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.engine.api.team_memory import load_team_memory
@@ -398,6 +399,13 @@ class TestStatusAndCancel:
 
 
 class TestTheDefinition:
+    @pytest.mark.parametrize("name", ["current_agent", "handoff_count"])
+    def test_a_member_cannot_take_a_name_the_roster_buffer_holds(
+        self, name: str
+    ) -> None:
+        with pytest.raises(ValueError, match="shares its buffer"):
+            FSMDefinition(**lead(member=name)["body"]["fsm"])
+
     def test_recall_into_a_role_with_a_side_effecting_tool_is_a_taint_note(
         self, crewed: Any
     ) -> None:
