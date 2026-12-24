@@ -1,4 +1,4 @@
-// FSM-LLM Monitor: JSON syntax colouring (plan 51fde95b D-040).
+// FSM-LLM Monitor: JSON syntax colouring.
 // The text stays the source of truth: the coloured nodes hold exactly the input, byte for byte, so selecting
 // and copying gives plain JSON. Nodes are built with textContent only, never innerHTML, so a string holding
 // `<script>` stays text. No imports.

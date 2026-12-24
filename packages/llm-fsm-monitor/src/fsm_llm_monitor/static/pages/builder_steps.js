@@ -1,4 +1,4 @@
-// FSM-LLM Monitor - Builder, Steps mode (plan 6790f902): a form of step cards that the server compiles into one
+// FSM-LLM Monitor - Builder, Steps mode: a form of step cards that the server compiles into one
 // library FSM of `call` states. No model is needed to build or save. Every control is a `data-action="steps"` with a
 // `data-steps` name (app.js routes it to onAction), every value reaches the page through esc() or `.value`, and the
 // replies of Save, Open and the catalog carry a token, so an old reply paints nothing.

@@ -10,7 +10,7 @@
 // failure alike. Opening a group moves the browse and the detail tokens, opening a document the detail token,
 // a search the browse token only (an open document stays), a validate the check token (moved by every paint, edit
 // and save).
-// No Overwrite control anywhere (D-004): a save carries the digest the document opened with, a 409 keeps the text.
+// No Overwrite control anywhere: a save carries the digest the document opened with, a 409 keeps the text.
 
 import { fetchJson, postJson } from '../services/api.js';
 import { $, esc, openDialog, closeDialog } from '../utils/dom.js';
@@ -65,7 +65,7 @@ export async function loadKnowledge(tab = activeTab()) {
     if (mine === s.list) box.innerHTML = html;
 }
 
-/** The line-end style of a document read from the server; a mixed one is view only here (D-023). */
+/** The line-end style of a document read from the server; a mixed one is view only here. */
 function _prepare(doc) {
     doc.eol = _eol(doc.text);
     if (doc.editable && doc.eol === 'mixed') Object.assign(doc, { editable: false, reason: MIXED_REASON });

@@ -1,4 +1,4 @@
-// FSM-LLM Monitor - Builder, Steps mode, Run panel (plan 6790f902): start a saved pipeline in the background, poll its
+// FSM-LLM Monitor - Builder, Steps mode, Run panel: start a saved pipeline in the background, poll its
 // status with a token (an older run's reply paints nothing), Cancel, and reattach after a reload or a page change (the
 // last run id per pipeline lives in sessionStorage). The form's name and unsaved state come from builder_steps.js
 // through setHost, since a run reads the SAVED pipeline.

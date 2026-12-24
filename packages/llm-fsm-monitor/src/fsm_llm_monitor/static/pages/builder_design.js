@@ -1,4 +1,4 @@
-// FSM-LLM Monitor: the Builder design workspace (plan 030aea07 steps 15 and 16, D-016).
+// FSM-LLM Monitor: the Builder design workspace.
 //
 // A reply that carries a `design` object (findings/design-contract.md) turns the Builder into a two-pane
 // workspace: the chat stays on the left, and the right pane has the tabs Draft, Diagram, Diff, Checks, Try
@@ -214,7 +214,7 @@ export function afterPaint() {
     _show('builder-design-cards', true);
 }
 
-/** `{name}` the save panel starts with: the name an artifact was opened under, else the artifact's own. Never an overwrite flag (D-051). */
+/** `{name}` the save panel starts with: the name an artifact was opened under, else the artifact's own. Never an overwrite flag. */
 export function savePrefill(artifact) {
     const base = { name: typeof artifact?.name === 'string' ? artifact.name.slice(0, 64) : '' };
     const loaded = _design.loaded_name;
@@ -580,7 +580,7 @@ function _sessionField(d) {
 function _renderVersions() {
     const d = _design;
     const versions = _list(d.versions).map(v => _obj(v));
-    const canEdit = !_busy;   // history moves call no model: they stay on a draft the builder cannot write (D-013)
+    const canEdit = !_busy;   // history moves call no model: they stay on a draft the builder cannot write
     const bar = `<div class="dver-bar"><button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="undo" data-fk="v-undo"${canEdit && d.can_undo ? '' : ' disabled'}>${ICON.undo}<span>Undo</span></button>
         <button class="btn btn-sm" type="button" data-action="design" data-design="cmd" data-cmd="redo" data-fk="v-redo"${canEdit && d.can_redo ? '' : ' disabled'}>${ICON.redo}<span>Redo</span></button>
         <span class="dver-save dsess"><input type="text" class="dsess-name" data-sess="name" data-fk="sess-name" value="${esc(_sessionField(d))}" maxlength="64" placeholder="Session name" aria-label="Name to keep this design session under" autocomplete="off">
@@ -757,7 +757,7 @@ export function parseCommand(text) {
         case 'help': return { help: true };
         case 'show': case 'check': case 'undo': case 'redo': return { command: name, args: {} };
         case 'save': case 'save!': {
-            // the CLI's /save [NAME] and /save! [NAME]: the same command as Save to library (D-051); /save-session keeps the session itself
+            // the CLI's /save [NAME] and /save! [NAME]: the same command as Save to library; /save-session keeps the session itself
             const args = rest ? { name: rest.slice(0, 200) } : {};
             if (name === 'save!') args.allow_invalid = true;
             return { command: 'save', args };
@@ -869,7 +869,7 @@ export async function adoptEdit(doc) {
     return data;
 }
 
-// --- Save to the library through the session (D-051) --------------------------------------------------------------
+// --- Save to the library through the session --------------------------------------------------------------
 
 const ANYWAY_NOTE = 'A draft that does not even load cannot be saved whatever this button says: the library still refuses it.';
 

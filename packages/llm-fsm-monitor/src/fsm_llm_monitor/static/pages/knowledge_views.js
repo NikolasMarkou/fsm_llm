@@ -49,7 +49,7 @@ export function issuesHtml(issues, truncated) {
     return `${label('Issues')}<div class="dfindings">${cards}</div>${truncated ? note('More issues were found than are shown here.') : ''}`;
 }
 
-// Diff row kinds of the validate route (D-018) to the Builder's .ddiff-* classes; ctx, more and any other kind are
+// Diff row kinds of the validate route to the Builder's .ddiff-* classes; ctx, more and any other kind are
 // a plain row. Looked up as own keys only, so a kind such as 'constructor' cannot reach Object.prototype.
 const DIFF_KINDS = { add: ['ddiff-added', '+'], del: ['ddiff-removed', '-'], hunk: ['ddiff-changed', '@'] };
 

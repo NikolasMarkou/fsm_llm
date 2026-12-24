@@ -397,7 +397,7 @@ async def api_builder_delete(session_id: str, force: bool = False) -> dict[str, 
     A forced delete drops the session at once but cannot stop the worker thread:
     the model call runs on and the id stays busy until it ends (a release
     never puts the session back). Meanwhile it still counts against the session
-    cap and against ``MAX_ABANDONED_BUILDERS`` (``start`` answers 429, D-054).
+    cap and against ``MAX_ABANDONED_BUILDERS`` (``start`` answers 429).
     """
     try:
         removed = await builder_sessions._builder_store.delete(session_id, force=force)

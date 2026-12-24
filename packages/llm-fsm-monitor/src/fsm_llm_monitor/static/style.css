@@ -2850,7 +2850,7 @@ tr.clickable-row:focus-visible,
     outline-offset: 2px;
 }
 
-/* === BUILDER DESIGN WORKSPACE (plan 030aea07 steps 15 and 16, D-016) ===
+/* === BUILDER DESIGN WORKSPACE ===
    Tokens only: every colour below is a variable of :root (or a translucent form of one of its -rgb triplets), so a
    token set for another theme restyles the whole workspace. Classes are prefixed d* / ws-* / design-*. */
 
@@ -3220,7 +3220,7 @@ pre { white-space: pre-wrap; }
 }
 .json-copy-btn[hidden] { display: none; }
 
-/* === KNOWLEDGE PAGE (plan f6945fe6 step 7, D-008) ===
+/* === KNOWLEDGE PAGE ===
    OKF bundles and Agent Skills folders (pages/knowledge.js, pages/knowledge_views.js). Tokens only, stacks under
    900 px, no motion under prefers-reduced-motion. Classes are prefixed knowledge-; the issue cards are .dfinding. */
 
@@ -3290,7 +3290,7 @@ pre { white-space: pre-wrap; }
     #page-knowledge.page { animation: none; }
 }
 
-/* === ROLES (plan 32019baf step 27) === */
+/* === ROLES === */
 .role-pill { fill: var(--surface); stroke: var(--info); stroke-width: 1; }
 .role-pill-text { fill: var(--info); font-size: 9px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .role-badge {
@@ -3307,7 +3307,7 @@ pre { white-space: pre-wrap; }
 .settings-conn#set-roles { flex-wrap: wrap; }
 .role-usage { color: var(--text-dim); }
 
-/* === BUILDER STEPS (plan 6790f902) === */
+/* === BUILDER STEPS === */
 .builder-modebar { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); }
 #page-builder.builder-mode-steps > :not(.page-header):not(.builder-modebar):not(#builder-steps) { display: none !important; }
 .steps-card {

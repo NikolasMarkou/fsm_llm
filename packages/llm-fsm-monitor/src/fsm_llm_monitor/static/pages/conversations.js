@@ -96,7 +96,7 @@ export async function showConversationDetail(convId) {
         }
 
         // The owner is the explicit id of the entry, else the snapshot's; with neither the view is read-only
-        // (D-010): never a guessed FSM, a message or End could reach another one.
+        // Never a guessed FSM, a message or End could reach another one.
         if (data.instance_id) state.selectedConvInstanceId = data.instance_id;
         state.selectedConvReadOnly = !state.selectedConvInstanceId;
 

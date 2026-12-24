@@ -93,7 +93,7 @@ async def api_okf_concept(
     bundle: str,
     id: Annotated[str, Query(max_length=MAX_KNOWLEDGE_QUERY_CHARS)],
 ) -> dict[str, Any]:
-    """One concept file (its id may hold ``/``, so it is a query value, D-015):
+    """One concept file (its id may hold ``/``, so it is a query value):
     ``knowledge.okf_concept``."""
     root = _okf_root()
     return await _read("read an OKF concept", knowledge.okf_concept, root, bundle, id)
@@ -123,7 +123,7 @@ async def api_skill_file(
     path: Annotated[str, Query(max_length=MAX_KNOWLEDGE_QUERY_CHARS)],
 ) -> dict[str, Any]:
     """One file of a skill, ``SKILL.md`` or a resource path relative to the folder (a
-    query value, D-015): ``knowledge.skill_file``."""
+    query value): ``knowledge.skill_file``."""
     root = _skills_root()
     return await _read("read a skill file", knowledge.skill_file, root, folder, path)
 
