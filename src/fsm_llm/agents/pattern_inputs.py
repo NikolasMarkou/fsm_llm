@@ -116,7 +116,6 @@ _TOOL_TEXTS: dict[str, Callable[..., str]] = {
     "no_tool_rule": no_tool_rule,
     # the whole registry, also of a semantic one
     "tool_catalogue": lambda tools, task_description: tools.to_prompt_description(),
-    "task_description": lambda tools, task_description: task_description,
 }
 _KEYS_TEXT = "context_names"
 #: The variables of a pattern file that an ``Agent`` fills for any pattern. The others are built by

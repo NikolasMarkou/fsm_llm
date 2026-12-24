@@ -441,23 +441,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             seed=initial_context,
             deadline=time.monotonic() + self.config.timeout_seconds,
         )
-        return await self._arun_once(task, initial_context, scope)
-
-    async def _arun_once(
-        self, task: str, initial_context: dict[str, Any] | None, scope: RunScope
-    ) -> RunResult:
-        """One attempt on *task*, on the copy that holds the *scope*.
-
-        A run-ending error a worker left in the holder outranks the failure it caused.
-        """
-        attempt = self._for_attempt(scope)
-        try:
-            result = await attempt._arun_attempt(task, initial_context)
-        except Exception:
-            if (stop := attempt._held_stop(None)) is not None:
-                return stop
-            raise
-        return attempt._held_stop(result) or result
+        return await self._for_attempt(scope)._arun_attempt(task, initial_context)
 
     def _prepare_run(
         self, task: str, initial_context: dict[str, Any] | None
@@ -568,7 +552,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     async def _arun_attempt(
         self, task: str, initial_context: dict[str, Any] | None
     ) -> RunResult:
-        """One run of the pattern on *task*, on the copy that holds its scope."""
+        """One run of the pattern on *task*, on the copy that holds its scope.
+
+        A run-ending error a worker left in the holder outranks the failure it caused.
+        A run that was stopped names its iterations and tools like one that ended.
+        """
         plan = self._prepare_run(task, initial_context)
         instance = FsmInstance(
             GraphExecutable(
@@ -581,16 +569,23 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             definition_digest(plan.definition),
         )
         holder: dict[str, API] = {}
+        seen: dict[str, Any] = {"id": "", "steps": 0}
 
         def setup(api: API) -> Callable[[str, int], None]:
             holder["api"] = api
-            return self._setup_run(api, plan.agent_type)
+            upkeep = self._setup_run(api, plan.agent_type)
+
+            def before_step(conversation_id: str, step: int) -> None:
+                seen.update(id=conversation_id, steps=step)
+                upkeep(conversation_id, step)
+
+            return before_step
 
         def finish(result: RunResult, data: Mapping[str, Any]) -> RunResult:
             return self._verdict(holder["api"], result, data, plan.agent_type)
 
         try:
-            return await instance.arun(
+            result = await instance.arun(
                 {"task": task},
                 context=self._run_context(plan.ceiling, plan.graph_kwargs),
                 seed=plan.seed,
@@ -598,13 +593,21 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
                 finish=finish,
                 seconds_exempt_states=plan.seconds_exempt,
             )
-        except AgentError:
-            raise
         except Exception as error:
-            raise AgentError(
-                f"{plan.agent_type.title()} execution failed: {error}",
-                details={"task": task},
-            ) from error
+            if (stop := self._held_stop(None)) is None:
+                if isinstance(error, AgentError):
+                    raise
+                raise AgentError(
+                    f"{plan.agent_type.title()} execution failed: {error}",
+                    details={"task": task},
+                ) from error
+            result = stop
+        result = self._held_stop(result) or result
+        if "iterations_used" in result.detail:
+            return result
+        data = holder["api"].get_data(seen["id"]) if seen["id"] else {}
+        facts = {"stop_reason": None, **self._run_facts(dict(data), seen["steps"])}
+        return result.model_copy(update={"detail": {**facts, **result.detail}})
 
     def as_executable(self, id: str) -> Any:
         """This agent as a ``call`` target under *id*, for the registry of an ``API``.

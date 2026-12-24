@@ -17,7 +17,7 @@
    {
     "call": "extract_field",
     "label": "field:tool_calls",
-    "sha256": "bcbd59453c430390e048d8262e462742dee5cfe8bef05d104c219c9b84faa5f1"
+    "sha256": "d39cce9a4b51a60573ac12b249ffa1b73696174dcc9215c261bd6c908e7d5ea4"
    },
    {
     "call": "extract_field",
@@ -27,7 +27,7 @@
    {
     "call": "extract_field",
     "label": "field:tool_calls",
-    "sha256": "64a2bc7a8359f3faefb04ed3075d4dc9a9ffb13684dfad27c9013e396b4e99f8"
+    "sha256": "735f603cb8dd46662c83da8051660ba0fba81890dd6bdf4c0658eb48a2a59817"
    },
    {
     "call": "extract_field",

@@ -2203,7 +2203,6 @@
       },
       "placeholders": [
         "context_names",
-        "task_description",
         "tool_catalogue"
       ],
       "real": {

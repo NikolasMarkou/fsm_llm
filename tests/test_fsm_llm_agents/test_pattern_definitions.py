@@ -21,8 +21,6 @@ _NEEDED: dict[str, dict[str, Any]] = {
 }
 #: `swarm` takes members of a registry (``test_swarm_template.py`` runs it)
 _PATTERNS = [name for name in PATTERN_ORDER if name != "swarm"]
-#: the one pattern whose tool instructions quote the task
-_QUOTES_THE_TASK = {"parallel_react"}
 
 
 @tool
@@ -42,7 +40,6 @@ def _agent(name: str) -> Agent:
 @pytest.mark.parametrize("name", _PATTERNS)
 def test_the_task_never_enters_the_definition_and_a_state_ends_it(name: str) -> None:
     definition = _agent(name)._prepare_run(_TASK, {"hint": _TASK}).definition
-    quoted = "zyzzyva" in definition.model_dump_json()
-    assert quoted is (name in _QUOTES_THE_TASK)
+    assert "zyzzyva" not in definition.model_dump_json()
     assert definition.initial_state in definition.states
     assert [s for s in definition.states.values() if not s.transitions]

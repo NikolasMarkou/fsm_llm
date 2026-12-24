@@ -21,7 +21,6 @@
   ],
   "lifecycle": "builtin",
   "variables": [
-    "task_description",
     "tool_catalogue",
     "context_names"
   ],
@@ -176,7 +175,7 @@
               {
                 "field_name": "tool_calls",
                 "field_type": "list",
-                "extraction_instructions": "Extract the 'tool_calls' field (list) from the task and the {{context_names}} values in the 'Already extracted:' context. You are solving this task: {{task_description}}\n\n{{tool_catalogue}}\n\nDecide which tools to call NEXT. You may call SEVERAL independent tools at once to work in parallel. 'tool_calls' is a JSON list of tool calls, each an object with 'tool_name' (one of the available tools) and 'tool_input' (an object of arguments). Use an empty list if no tool is needed. Only batch tools whose inputs do not depend on each other's results.",
+                "extraction_instructions": "Extract the 'tool_calls' field (list) from the task and the {{context_names}} values in the 'Already extracted:' context. You are solving this task: the 'task' value in the context\n\n{{tool_catalogue}}\n\nDecide which tools to call NEXT. You may call SEVERAL independent tools at once to work in parallel. 'tool_calls' is a JSON list of tool calls, each an object with 'tool_name' (one of the available tools) and 'tool_input' (an object of arguments). Use an empty list if no tool is needed. Only batch tools whose inputs do not depend on each other's results.",
                 "context_keys": {
                   "$": {
                     "var": "options.context_keys"

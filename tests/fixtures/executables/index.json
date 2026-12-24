@@ -80,19 +80,19 @@
     "sha256": "d80cdba238a787bdb345622c6d86866a50c6d8161ec9f6a1fe6fd99152358af6"
   },
   "agents/parallel_react": {
-    "digest64": "919ee4d8c9a897ab3d1602cd6e45bb70a1cac93f8d6ffafe7fa7ea2d63056e01",
-    "fsm_id": "fsm_ParallelReactAgent_919ee4d8",
-    "sha256": "aa8bb3e74596b1a7002c247d2244e1f6a3446707396c4f2b026eba4faaf5e0b9"
+    "digest64": "83587a1c8d75acf485635b683c49a08f8caea0530a2c31682aa1492b28342351",
+    "fsm_id": "fsm_ParallelReactAgent_83587a1c",
+    "sha256": "1a8c9de40f10f0fd73f2c82c362eb860b66ef4695b6462cec939908c42218044"
   },
   "agents/parallel_react_non_model_schema": {
-    "digest64": "57530ecd3c2a303bcce4029f78d565ee97cea362d7631f0e7753a013e075946c",
-    "fsm_id": "fsm_ParallelReactAgent_57530ecd",
-    "sha256": "75473d3f5c7be236ac8f9d79f1ea92c6981840a982161914424e20f16ff15780"
+    "digest64": "cce8da81245ae80a12e9d81d95cd808a2e3cae351307ac14319d8da6d2853ba6",
+    "fsm_id": "fsm_ParallelReactAgent_cce8da81",
+    "sha256": "5d4551c3bc2a9ca9f23513bc9aa8ad29eb3bd644301c80fc265784bb37228fc7"
   },
   "agents/parallel_react_schema_keys": {
-    "digest64": "971db2c1399162dd583c048a0fdf92b7627bef722010e87b42c8580534175dd1",
-    "fsm_id": "fsm_ParallelReactAgent_971db2c1",
-    "sha256": "d26f6a613af2e27af8c0983a48f304643988f283bb2ec178881773dfbe7b8509"
+    "digest64": "e3947fcd7b6d5b264578b9fb014677d8efa7cad51a3c657b1015fd2f74f500f7",
+    "fsm_id": "fsm_ParallelReactAgent_e3947fcd",
+    "sha256": "0e710e439c55bcd9c89717e90208b1e95f9b65f111375424e471dffd9f405be5"
   },
   "agents/plan_execute": {
     "digest64": "84d47c28496edffac308cb4bbbf8ce7eb8e96f9913c487c74a72fd304bb347ed",

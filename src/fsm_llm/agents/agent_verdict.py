@@ -73,7 +73,7 @@ class AgentVerdict:
         answer = self._extract_answer(
             final_context, replies, list(self.envelope.body.agent_block.answer_keys)
         )
-        trace = self._build_trace(final_context, steps)
+        facts = self._run_facts(final_context, steps)
         stop_reason = stop_reason_of(status, final_context, cut)
         if status is not Status.OK:
             logger.warning(
@@ -90,12 +90,19 @@ class AgentVerdict:
                 "detail": {
                     **result.detail,
                     "stop_reason": stop_reason.value,
-                    "iterations_used": trace.total_iterations,
-                    "tools_used": trace.tools_used,
-                    "trace": trace.dump(),
+                    **facts,
                 },
             }
         )
+
+    def _run_facts(self, context: dict[str, Any], steps: int) -> dict[str, Any]:
+        """What a run did, for its ``detail``: the iterations, the tools and the trace."""
+        trace = self._build_trace(context, steps)
+        return {
+            "iterations_used": trace.total_iterations,
+            "tools_used": trace.tools_used,
+            "trace": trace.dump(),
+        }
 
     def _public_outputs(self, context: Mapping[str, Any]) -> dict[str, Any]:
         """The public context of a run (``RunResult.outputs``), as a new dict.

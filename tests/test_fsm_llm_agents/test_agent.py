@@ -364,6 +364,8 @@ class TestPlanChainOrchestratorRuns:
         assert result.status is Status.ABORTED
         assert result.reason is Reason.BUDGET_SPENT
         assert result.detail["budget"] == "seconds"
+        assert "iterations_used" in result.detail
+        assert result.detail["tools_used"] == ["delegate"]
 
     def test_a_worker_cancel_is_the_value_cancelled(self) -> None:
         from tests.pattern_runs import _TASK

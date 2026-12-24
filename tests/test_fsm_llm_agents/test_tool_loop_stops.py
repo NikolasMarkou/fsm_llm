@@ -17,6 +17,8 @@ from fsm_llm.testing import ScriptedLLM, final_reply, tool_call_reply
 from fsm_llm.tools import ToolRegistry
 
 _CALLS = [("t", {"to": str(i)}) for i in range(8)]
+#: What the ``detail`` of every agent run names, a stopped one too: hosts read them unguarded.
+_FACTS = {"stop_reason", "iterations_used", "tools_used", "trace"}
 
 
 class _Plans(ScriptedLLM):
@@ -60,6 +62,7 @@ def test_a_cancel_inside_a_tool_starts_no_further_tool(pattern: str) -> None:
     result = _run(pattern, body, context=RunContext(cancel=token))
     assert ran == ["0", "1"]
     assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+    assert _FACTS <= set(result.detail)
 
 
 @pytest.mark.parametrize("pattern", ["rewoo", "native_fc"])
@@ -84,6 +87,7 @@ def test_a_spent_clock_starts_no_further_tool(pattern: str, limit: Any) -> None:
     result = _run(pattern, body, **given)
     assert ran == ["0"]
     assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+    assert _FACTS <= set(result.detail)
 
 
 def test_a_plan_of_rewoo_is_capped() -> None:
@@ -96,3 +100,21 @@ def test_a_plan_of_rewoo_is_capped() -> None:
     many = [("t", {"to": str(i)}) for i in range(Defaults.MAX_PLAN_STEPS + 5)]
     _run("rewoo", body, many)
     assert ran == [str(i) for i in range(Defaults.MAX_PLAN_STEPS)]
+
+
+def test_a_stopped_run_names_the_tools_it_ran() -> None:
+    def body(to: str) -> str:
+        time.sleep(0.4)
+        return "s"
+
+    result = _run("native_fc", body, _CALLS[:1], timeout_seconds=0.3)
+    assert result.status is Status.ABORTED and result.detail["stop_reason"] is None
+    assert result.detail["tools_used"] == ["t"]
+
+
+def test_a_run_refused_before_its_first_step_did_nothing() -> None:
+    budget = RunBudget(max_seconds=1e-9)
+    time.sleep(0.02)
+    result = _run("native_fc", lambda to: to, context=RunContext(budget=budget))
+    assert result.status is Status.ABORTED
+    assert (result.detail["iterations_used"], result.detail["tools_used"]) == (0, [])

@@ -50,6 +50,8 @@ Known limit: the test suite uses scripted models. It says nothing about model qu
 
 ### Changed
 
+- `parallel_react` reads the task as data, like every other pattern: its tool instructions no longer quote it. The text variable `task_description` of a pattern file is gone, so a copied file that names it must drop it.
+- An agent run stopped by a budget, a timeout or a cancel names `iterations_used`, `tools_used` and `trace` in its `detail`, and a `stop_reason` of `None`. Old form: the keys were missing, so reading them raised `KeyError`.
 - **BREAKING:** Four packages leave the kernel, each a distribution pinned to the same version. `fsm_llm.monitor` is `fsm_llm_monitor`, `fsm_llm.meta.design` is `fsm_llm_design`, `fsm_llm.okf` is `fsm_llm_okf` and `fsm_llm.skills` is `fsm_llm_skills`. `fsm_llm.agents.okf` is `fsm_llm_okf.agent_tools`, `fsm_llm.agents.agent_skills` is `fsm_llm_skills.agent_tools`, and `fsm-llm-meta --chat` and `--edit NAME` are `fsm-llm-design` and `fsm-llm-design --edit NAME`.
 - **BREAKING:** `purpose`, `extraction_instructions`, `response_instructions`, `required_context_keys`, `field_extractions`, `classification_extractions`, `say` and the extraction settings move from the state into its `conversation` form. A flat field is refused by name.
 - **BREAKING:** A state takes at most one form. A state with none only binds and routes: it extracts nothing and says nothing. An `llm`, `call`, `parallel` or `wait` state no longer writes a reply of its own.
