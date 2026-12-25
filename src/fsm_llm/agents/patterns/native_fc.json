@@ -17,13 +17,153 @@
     ]
   },
   "capabilities": [
-    "tools"
+    "tools",
+    "hitl"
   ],
   "lifecycle": "builtin",
   "variables": [
     "system_message"
   ],
   "body": {
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "tool_schemas": {
+          "type": "array",
+          "items": {
+            "type": "json"
+          },
+          "description": "The tools declared to the provider (the registry's JSON schemas, filled by the agent)"
+        },
+        "forced_tools": {
+          "type": "array",
+          "items": {
+            "type": "json"
+          },
+          "description": "The schemas of the forced final tool (filled by the agent)"
+        },
+        "force_final_tool": {
+          "type": "string",
+          "description": "The tool the forced turn must call (filled by the agent)"
+        },
+        "without_force_final": {
+          "type": "boolean",
+          "description": "Drop the forced final tool turn (selects the variant of that name)"
+        },
+        "without_repair": {
+          "type": "boolean",
+          "description": "Drop the output schema repair turn (selects the variant of that name)"
+        },
+        "tool_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 256,
+          "description": "The tool names of the run, the closed list the calls of a turn are chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
+        }
+      }
+    },
+    "options": {
+      "tool_schemas": [
+        {
+          "type": "function",
+          "function": {
+            "name": "sample",
+            "description": "A sample tool",
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        }
+      ],
+      "forced_tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "sample",
+            "description": "A sample tool",
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        }
+      ],
+      "force_final_tool": "sample",
+      "without_force_final": false,
+      "without_repair": false,
+      "tool_targets": [
+        "sample"
+      ]
+    },
+    "variants": {
+      "approval": [
+        {
+          "op": "add",
+          "path": "/states/run_tools/set",
+          "value": {
+            "approval_required": true
+          }
+        },
+        {
+          "op": "add",
+          "path": "/states/run_forced/set",
+          "value": {
+            "approval_required": true
+          }
+        }
+      ],
+      "without_repair": [
+        {
+          "op": "remove",
+          "path": "/states/record_turn/transitions/1"
+        },
+        {
+          "op": "remove",
+          "path": "/states/record_turn/call/returns/_native_repair_messages"
+        },
+        {
+          "op": "remove",
+          "path": "/states/record_forced/transitions/0"
+        },
+        {
+          "op": "remove",
+          "path": "/states/repair"
+        },
+        {
+          "op": "remove",
+          "path": "/states/check_repair"
+        }
+      ],
+      "without_force_final": [
+        {
+          "op": "remove",
+          "path": "/states/record_turn/transitions/0"
+        },
+        {
+          "op": "remove",
+          "path": "/states/record_turn/call/returns/_native_force_messages"
+        },
+        {
+          "op": "remove",
+          "path": "/states/force_final"
+        },
+        {
+          "op": "remove",
+          "path": "/states/read_forced"
+        },
+        {
+          "op": "remove",
+          "path": "/states/run_forced"
+        },
+        {
+          "op": "remove",
+          "path": "/states/record_forced"
+        }
+      ]
+    },
     "fsm": {
       "template": {
         "id": "native_fc_graph"
@@ -920,129 +1060,6 @@
         "model_reply",
         "forced_reply",
         "repair_reply"
-      ]
-    },
-    "options_schema": {
-      "type": "object",
-      "properties": {
-        "tool_schemas": {
-          "type": "array",
-          "items": {
-            "type": "json"
-          },
-          "description": "The tools declared to the provider (the registry's JSON schemas, filled by the agent)"
-        },
-        "forced_tools": {
-          "type": "array",
-          "items": {
-            "type": "json"
-          },
-          "description": "The schemas of the forced final tool (filled by the agent)"
-        },
-        "force_final_tool": {
-          "type": "string",
-          "description": "The tool the forced turn must call (filled by the agent)"
-        },
-        "without_force_final": {
-          "type": "boolean",
-          "description": "Drop the forced final tool turn (selects the variant of that name)"
-        },
-        "without_repair": {
-          "type": "boolean",
-          "description": "Drop the output schema repair turn (selects the variant of that name)"
-        },
-        "tool_targets": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 256,
-          "description": "The tool names of the run, the closed list the calls of a turn are chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
-        }
-      }
-    },
-    "options": {
-      "tool_schemas": [
-        {
-          "type": "function",
-          "function": {
-            "name": "sample",
-            "description": "A sample tool",
-            "parameters": {
-              "type": "object",
-              "properties": {}
-            }
-          }
-        }
-      ],
-      "forced_tools": [
-        {
-          "type": "function",
-          "function": {
-            "name": "sample",
-            "description": "A sample tool",
-            "parameters": {
-              "type": "object",
-              "properties": {}
-            }
-          }
-        }
-      ],
-      "force_final_tool": "sample",
-      "without_force_final": false,
-      "without_repair": false,
-      "tool_targets": [
-        "sample"
-      ]
-    },
-    "variants": {
-      "without_repair": [
-        {
-          "op": "remove",
-          "path": "/states/record_turn/transitions/1"
-        },
-        {
-          "op": "remove",
-          "path": "/states/record_turn/call/returns/_native_repair_messages"
-        },
-        {
-          "op": "remove",
-          "path": "/states/record_forced/transitions/0"
-        },
-        {
-          "op": "remove",
-          "path": "/states/repair"
-        },
-        {
-          "op": "remove",
-          "path": "/states/check_repair"
-        }
-      ],
-      "without_force_final": [
-        {
-          "op": "remove",
-          "path": "/states/record_turn/transitions/0"
-        },
-        {
-          "op": "remove",
-          "path": "/states/record_turn/call/returns/_native_force_messages"
-        },
-        {
-          "op": "remove",
-          "path": "/states/force_final"
-        },
-        {
-          "op": "remove",
-          "path": "/states/read_forced"
-        },
-        {
-          "op": "remove",
-          "path": "/states/run_forced"
-        },
-        {
-          "op": "remove",
-          "path": "/states/record_forced"
-        }
       ]
     }
   }

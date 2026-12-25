@@ -123,11 +123,11 @@ class _CompileFrame:
     seconds_exempt: frozenset[str] = frozenset({"approve", "store"})
     instance_identity: str | None = field(init=False)
     #: every tool of a compile is its own step and runs no tool of the host
-    private_steps: Mapping[str, frozenset[str]] = field(init=False)
+    private_steps: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
         self.instance_identity = definition_digest(self.definition)
-        self.private_steps = {t.name: frozenset() for t in self.tools.list_tools()}
+        self.private_steps = frozenset(t.name for t in self.tools.list_tools())
 
     def before_step(self, view: Any, step: int) -> None:
         return None

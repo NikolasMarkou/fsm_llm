@@ -65,7 +65,7 @@ Kinds and settle:
 Trust boundaries:
 - `primitive_approval.review` is the only place that asks an approver and makes a grant. Only the value `True` is a yes. A grant is in memory, bound to the digest of tool, canonical inputs, conversation id and state id, redeemed once against the call derived again after the ask, and never stored in context, a record, a snapshot or an event. A set cancel token outranks a yes.
 - Fail closed: nobody to ask or an approver that raises is `approval_required`; anything but `True` is `approval_denied`; `needs_approval` counts an unreadable tool source as flagged. A role's approver is asked in addition to the host's, never instead.
-- `API(tools=)` is the one way a tool is a `call` target: an executable registry holds no tools. A `RunContext` carries no approver and no grant. A `parallel` state with an `aggregate` tool ends `approval_required` when that tool is flagged or the approver has a policy (an aggregate has no fixed call to ask about).
+- `API(tools=)` is the one way a tool is a `call` target: an executable registry holds no tools. The exception is a tool an executable owns (`GraphExecutable(tools=)`): it is bound to that executable's own run and to the frame a `call` pushes for it (`ResolvedTarget.private`, `FrameBindings.private`), beside the tools of the host, and the executable's approver is asked in addition to the API's. A restore takes both from the registry again; when the host serves another executable or none, the call ends `run_lost`. A `RunContext` carries no approver and no grant. A `parallel` state with an `aggregate` tool ends `approval_required` when that tool is flagged or the approver has a policy (an aggregate has no fixed call to ask about).
 - `settle` is the one caller of `StackMixin._apush` and `_pop`, the one push body and the one pop body: a child is handed the inputs its `call` names (`call_inputs`, then the `FRAME` filter) and the parent gets the keys it names (`pop_outcome.declared_returns`, every entry required). Never add a second body, a host entry or a merge option.
 - `filter_caller_inputs` is the one filter of what a callee is handed, and `side` has no default. The `FRAME` side drops internal-prefixed and secret-looking names (judged by name, never by value), the child's result keys, and its outputs and `handler_only_keys` unless it declares them as inputs.
 - One namespace: a name that is a tool and an executable raises `NameCollisionError` in `kinds/primitives.resolve_primitive`. Ask it before `resolve_target`, or the executable wins silently.
@@ -93,7 +93,7 @@ Executables and `Runner`:
 - `RunBudget` is one ledger shared by reference through `derive`. A `CancelToken` is read between steps: it interrupts no model call and no approval wait.
 
 Wire strings (do not rename):
-- Record fields `status`, `state`, `mode`, `reason`, `value`, `started`, `awaiting`, `handle`, `handles`, `graph_digest`, `sends`, `deadline`, `program`; modes `frame`, `primitive`, `spawn`, `parallel`, `wait`; the value `approval` of `awaiting`.
+- Record fields `status`, `state`, `mode`, `reason`, `value`, `started`, `awaiting`, `handle`, `handles`, `graph_digest`, `sends`, `deadline`, `program`, `private`; modes `frame`, `primitive`, `spawn`, `parallel`, `wait`; the value `approval` of `awaiting`.
 - The decision marks `needs_user_input`, `spawn_abandoned`, `spawn_dropped`; the stream `team-<root handle>` and its kind `team_memory`; the output key `value` of a tool executable; the keys of `events.state_blob`.
 
 ## Failure modes

@@ -409,7 +409,7 @@ FSM-LLM is at version 0.17.0 and still young. To set expectations:
 - **Depends on your model:** agents, reasoning, workflows that call a model, and the builder. They are tested against scripted models, and a small local model will not behave like a large hosted one.
 - **Experimental:** synthesis.
 - **For development:** the dashboard. It is not meant to be exposed to the internet.
-- **Partial:** MCP support is client only, and human approval inside agent loops works for `react` and the patterns built on it (`reflexion`, `reasoning_react`, `verified_react`, `auto_memory`). The other patterns refuse a tool that needs approval.
+- **Partial:** MCP support is client only, and human approval inside agent loops works for every pattern that takes your tools. The patterns that take none (`debate`, `orchestrator`, `adapt` and others) refuse an approver; give one to the agents an orchestrator's `worker_factory` makes.
 
 How models are evaluated, including the unflattering parts, is written up in [EVALUATE.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/EVALUATE.md). What changed between versions is in the [changelog](https://github.com/NikolasMarkou/fsm_llm/blob/main/CHANGELOG.md).
 

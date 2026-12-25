@@ -213,17 +213,6 @@ class TestReflexionAndRewooConstruction:
                 evaluation_fn=lambda ctx: None,
             )
 
-    def test_rewoo_has_no_approval_path(self) -> None:
-        with pytest.raises(AgentError, match="asks no approval"):
-            Agent(
-                "rewoo",
-                _registry([]),
-                hitl=HumanInTheLoop(approval_callback=lambda r: True),
-                llm_interface=ScriptedModel(),
-            )
-        with pytest.raises(AgentError, match=r"requires_approval|has no human"):
-            Agent("rewoo", _registry([], flagged=True), llm_interface=ScriptedModel())
-
     def test_a_huge_handler_timeout_is_no_limit(self) -> None:
         agent = Agent(
             "react",
@@ -327,18 +316,11 @@ class TestRewooRowsOnAgent:
 
 
 class TestPlanChainOrchestratorConstruction:
-    def test_plan_execute_takes_tools_or_none_and_never_hitl(self) -> None:
+    def test_plan_execute_takes_tools_or_none(self) -> None:
         assert Agent("plan_execute", llm_interface=ScriptedModel()).tools is None
         registry = _registry([])
         agent = Agent("plan_execute", registry, llm_interface=ScriptedModel())
         assert agent.tools is registry
-        with pytest.raises(TypeError, match="hitl"):
-            Agent(
-                "plan_execute",
-                registry,
-                hitl=HumanInTheLoop(),
-                llm_interface=ScriptedModel(),
-            )
 
     def test_a_chain_is_required_and_never_empty(self) -> None:
         with pytest.raises(TypeError, match="chain"):
@@ -408,16 +390,6 @@ class TestAdaptSelfConsistencyParallelReactConstruction:
                         num_samples=bad,
                         llm_interface=ScriptedModel(),
                     )
-
-    def test_parallel_react_has_no_approval_path(self) -> None:
-        # the class raised a TypeError for hitl=; Agent refuses a HITL beside a private primitive (D-022 (6))
-        with pytest.raises((AgentError, TypeError)):
-            Agent(
-                "parallel_react",
-                _registry([]),
-                hitl=HumanInTheLoop(),
-                llm_interface=ScriptedModel(),
-            )
 
 
 class TestAdaptSelfConsistencyRuns:

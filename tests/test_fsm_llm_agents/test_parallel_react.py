@@ -10,7 +10,6 @@ from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.parallel_react_steps import record_batch
 from fsm_llm.core.definitions import (
-    AgentError,
     FieldExtractionRequest,
     FieldExtractionResponse,
     ResponseGenerationRequest,
@@ -318,17 +317,6 @@ class TestSafetyOfTheTools:
         )
         with pytest.raises(Exception, match=r"requires_approval|approval"):
             Agent("parallel_react", registry, model="mock/model")
-
-    def test_hitl_is_refused(self):
-        from fsm_llm.agents import HumanInTheLoop
-
-        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
-            Agent(
-                "parallel_react",
-                _registry(),
-                model="mock/model",
-                hitl=HumanInTheLoop(approval_policy=lambda call, ctx: True),
-            )
 
 
 class TestTheCallersRegistryRunsTheTools:

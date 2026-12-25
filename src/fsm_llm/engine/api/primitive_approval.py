@@ -292,7 +292,7 @@ async def review(
     let a flagged one run by answering ``False``, no other falsy value); a callback with no policy gates the flagged tools; an approver
     with neither refuses a flagged tool. A call that needs no ask never suspends here.
     """
-    if ungrantable(api, top.conversation_id, target, flagged):
+    if ungrantable(api, top.conversation_id, flagged):
         return Review.refuse(Reason.APPROVAL_REQUIRED)
     approvers = approvers_of(api, top.conversation_id, target)
     approvers += tuple(

@@ -43,6 +43,7 @@ from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
 from .frame_stacks import frame_stacks
+from .role_frames import calling_state
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -123,7 +124,7 @@ def approvers_of(
     roles = _role_approvers(api, conversation_id)
     if private is not None:
         roles = (private.approver, *roles)
-    if target is not None and private_steps_of(opened).get(target) == frozenset():
+    if target in private_steps_of(opened):
         roles = ()  # the program's own step, which reaches no host tool: no role is asked
     found: list[Any] = []
     for one in (own, *roles):
@@ -132,22 +133,12 @@ def approvers_of(
     return tuple(found)
 
 
-# A role's approver is asked inside a program frame too; its yes never grants a flagged tool of a program with no approver, and a self-dispatching step is refused under a role policy.
-def ungrantable(
-    api: _ApiSurface, conversation_id: str, target: str, flagged: bool
-) -> bool:
-    """Whether no ask at all may let *target* run in a program frame: a flagged tool of a
-    program with no approver of its own (a role's approver is not lent to it), or a step that
-    runs host tools by itself under a role approver with a policy (the policy would never see
-    those calls)."""
+# A role's approver is asked inside a program frame too; its yes never grants a flagged tool of a program with no approver.
+def ungrantable(api: _ApiSurface, conversation_id: str, flagged: bool) -> bool:
+    """Whether no ask at all may let a tool run in a program frame: a *flagged* tool of a
+    program with no approver of its own (a role's approver is not lent to it)."""
     opened = api.fsm_manager._bindings.frames.get(conversation_id)
-    if opened is None:
-        return False
-    if flagged and opened.approver is None:
-        return True
-    return bool(private_steps_of(opened).get(target)) and any(
-        one.has_approval_policy for one in _role_approvers(api, conversation_id)
-    )
+    return flagged and opened is not None and opened.approver is None
 
 
 def approver_of(
@@ -312,13 +303,10 @@ def restore_private(api: _ApiSurface, root_id: str, child_id: str) -> None:
     executable the call was made with; otherwise nothing is bound and the frame is lost
     (``frame_status``): its states never run without the tools they were pushed with.
     """
-    stack = frame_stacks(api).snapshot(root_id)
-    ids = [frame.conversation_id for frame in stack]
-    if child_id not in ids or ids.index(child_id) == 0:
+    below = calling_state(api, root_id, child_id)
+    if below is None:
         return
-    parent = stack[ids.index(child_id) - 1]
-    peek = api.fsm_manager.peek_turn(parent.conversation_id)
-    state = None if peek is None else parent.fsm_definition.states.get(peek[0])
+    _child, parent, state = below
     if state is None or state.call is None:
         return
     data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}

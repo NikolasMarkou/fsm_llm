@@ -180,10 +180,6 @@ ROWS: dict[str, tuple[Any, Any, dict[str, Any], tuple[Any, ...]]] = {
 
 
 class TestPlanExecuteIsAPatternAgent:
-    def test_hitl_is_a_type_error_as_for_every_pattern_with_no_approval_path(self):
-        with pytest.raises(TypeError, match="Agent does not accept"):
-            Agent("plan_execute", runs._tools(), hitl=runs._hitl())
-
     def test_a_bad_max_replans_is_refused(self, subtests):
         for bad in [-1, True, 1.5, "2"]:
             with subtests.test(bad=bad):
@@ -193,9 +189,9 @@ class TestPlanExecuteIsAPatternAgent:
     def test_the_file_is_a_graph_with_no_handler_and_no_tool_claim(self):
         envelope = pf.load_envelope("plan_execute")
 
-        assert envelope.requires.tools == "none" and not envelope.capabilities
+        assert envelope.requires.tools == "none"
         assert envelope.body.options["max_replans"] == Defaults.MAX_REPLANS
-        assert list(envelope.body.variants) == ["without_tools"]
+        assert list(envelope.body.variants) == ["approval", "without_tools"]
         assert applied_primitives(envelope) == (
             DESCRIBE_TOOL,
             PICK_TOOL,

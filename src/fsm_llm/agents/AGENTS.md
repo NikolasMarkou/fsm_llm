@@ -38,9 +38,10 @@ Purpose: the agent library of FSM-LLM. An agent pattern is a JSON document (a gr
 Approval:
 - The engine asks the approver and holds the grant, inside the `call` form. An agent writes no approval key, holds no grant, builds no default approver and never auto-approves.
 - `HitlGateMixin._hitl_active` alone selects the `approval` variant: a policy, or a callback with no policy while some tool is flagged `requires_approval`. Never let an option select it, and never AND the predicate with "some tool is flagged" (a policy may gate any tool).
-- Patterns with no approval path (`rewoo`, `plan_execute`, `parallel_react`, `native_fc`) refuse a registry that holds a `requires_approval` tool, at construction and at every run start (a registry can gain one later). Keep both checks.
+- Every tool of an agent is applied by a `call` or a `parallel` state of its graph, so the engine asks for each call and a role and the log see it. No module here calls `ToolRegistry.execute` itself (`test_pattern_tool_refusal.py`): never bring a tool loop back into a primitive. `applies_tools(envelope)` (the options `tools` or `tool_targets`) is the one test of such a pattern. It takes `hitl=`, its file has the `approval` variant and claims `hitl`, and `test_pattern_approval.py` runs each one refused, approved and cancelled.
+- A flagged tool with nobody to ask is refused at construction and at every run start (a registry can gain one later). A pattern that applies no tool refuses `hitl=`. Keep both checks.
 - A flagged tool with nobody to decide on it raises `AgentError`, never a warning. A `HumanInTheLoop` given to a pattern that applies private primitives is refused.
-- A private primitive and a host evaluator or gate tool never go into a registry a model picks tools from. Only a private step that runs no host tool is exempt from the host approver (`with_private_steps_unasked`).
+- A private primitive and a host evaluator or gate tool never go into a registry a model picks tools from. Only the private steps are exempt from the host approver (`with_private_steps_unasked`), and none of them runs a tool of the agent.
 - A registry's `execute` must accept `gated=`. A `gated` call is never cached and never retried.
 - `MCPToolProvider` never replaces a name already in the registry: a server-chosen name must not replace a local tool and its approval gate.
 
@@ -50,13 +51,15 @@ Caller input and untrusted text:
 - A remote peer's reply is data: `RemoteAgentTool` keeps a peer's `stop_reason` as text and never parses it into `StopReason`. `AgentServer` compares its API key only through `security.api_key_matches`.
 - `PythonToolLoader` executes the files it loads. Load from trusted folders only.
 - The personas of `debate`, the instructions of `maker_checker` and the texts of a chain step go into prompts unsanitized: that text is the developer's, never live end-user input.
+- What the model wrote as arguments is fitted to the tool's parameters once, BEFORE the state that applies the tool (`tools.fitted_input`): a lone text goes to the only parameter, a number written as text becomes one, an undeclared name is dropped. The approver is asked about the fitted call.
+- A failed call is shown to the model by its reason (`recording.call_outcome`), never by the tool's own error text: the engine writes that text nowhere.
 - Tool input shown in a trace, an observation or a log is the `redact_secret_entries` copy; the tool gets the real value.
 
 Structure:
 - No module here imports `fsm_llm.reasoning`, `fsm_llm.meta` or `litellm` (`.importlinter`). `reasoning_react` reaches `reasoning.solve` by name through an `ExecutableRegistry`.
 - The loop, the step cap and the clock are the engine's `run_until_terminal`. Do not add a loop, a step counter or a synthetic user turn here.
 - A pattern is data and binds no handler. What a graph cannot express is a private primitive in `pattern_primitives._PRIMITIVES`.
-- A run registers nothing on its `API`. A key that lives for one step is dropped by the document (`clear` on the state that follows, as `parallel_react` drops `tool_status`) or never leaves the primitive that reads it (`check_step` of `plan_execute`). `auto_summarize_after` is a step of the run's upkeep between two steps (`pattern_graph.graph_upkeep`), so a frame carries it too.
+- A run registers nothing on its `API`. A key that lives for one step is dropped by the document (`clear` on the state that follows, as `parallel_react` drops `tool_status`) or never leaves the primitive that reads it (`check_step` of `plan_execute`). A record a private step must read after another call state is copied by `set` on its arrival (`act_result`), because its own record takes the key. `auto_summarize_after` is a step of the run's upkeep between two steps (`pattern_graph.graph_upkeep`), so a frame carries it too.
 - Per-run state lives in a `RunScope` on a shallow copy of the agent, never on the shared agent.
 - Read the Python-side facts of a pattern through `spec_of(envelope)`, never by `envelope.id`: a preset has an id of its own.
 - A frame (`as_executable`) is memory only. A new per-run duty of `Agent` is given to the frame or refused in `refuse_unframeable`.

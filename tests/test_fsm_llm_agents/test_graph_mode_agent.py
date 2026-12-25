@@ -163,10 +163,9 @@ class TestDetection:
             _agent().run("go")
         assert seen[0]._approver is None
 
-    def test_a_graph_with_private_primitives_refuses_a_hitl(self):
-        # its tools run inside the primitive, which asks no approval
-        with pytest.raises(AgentError, match="asks no approval"):
-            Agent(load_envelope("rewoo"), runs._tools(), hitl=HumanInTheLoop())
+    def test_a_graph_that_applies_no_tool_refuses_a_hitl(self):
+        with pytest.raises(TypeError, match="asks no approval"):
+            Agent(load_envelope("orchestrator"), hitl=HumanInTheLoop())
 
     def test_a_graph_pattern_takes_a_hitl(self):
         hitl, _ = _counting_hitl()

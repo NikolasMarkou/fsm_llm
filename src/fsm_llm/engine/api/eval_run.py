@@ -29,7 +29,6 @@ from fsm_llm.core.definitions.limits import (
     SYNTHESIZE_ORIGIN,
 )
 from fsm_llm.core.expressions import evaluate_logic
-from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import final_record, is_running_in_mode
 from fsm_llm.engine.kinds.frames import PushPlan
@@ -38,9 +37,8 @@ from fsm_llm.engine.kinds.targets import TARGET_MODE_FRAME, EvalScope, tighter
 from fsm_llm.engine.roles import AmbientRole
 from fsm_llm.logging import logger
 
-from .frame_stacks import frame_stacks
 from .pop_outcome import _outcome
-from .role_frames import ambient_for_call
+from .role_frames import ambient_for_call, calling_state
 from .settle_site import SettleSite
 
 if TYPE_CHECKING:
@@ -308,17 +306,13 @@ def restore_scope(api: _ApiSurface, root_id: str, child_id: str) -> None:
     Called for every rebuilt frame, bottom up. A frame the value does not prove is marked
     lost; a frame above an evaluating call state is never left unbound.
     """
-    stack = frame_stacks(api).snapshot(root_id)
-    ids = [frame.conversation_id for frame in stack]
-    if child_id not in ids or ids.index(child_id) == 0:
+    below = calling_state(api, root_id, child_id)
+    if below is None:
         return
-    index = ids.index(child_id)
-    child, parent = stack[index], stack[index - 1]
+    child, parent, state = below
     bindings = api.fsm_manager._bindings
     outer = bindings.eval_scopes.get(parent.conversation_id)
-    peek = api.fsm_manager.peek_turn(parent.conversation_id)
-    state = None if peek is None else parent.fsm_definition.states.get(peek[0])
-    config = state.call if state is not None and kind_of(state).name == "call" else None
+    config = None if state is None else state.call
     if state is None or config is None or config.eval is None:
         if outer is not None:
             bindings.bind(child_id, scope=outer.inherited())
@@ -349,6 +343,7 @@ def restore_scope(api: _ApiSurface, root_id: str, child_id: str) -> None:
     verdict = judge_eval_graph(value, allow=allow, inputs=config.input_names)
     if verdict.definition is None:
         return
-    if fsm_id_of(_spoken_as(verdict.definition, parent.fsm_definition)) != child.fsm_id:
+    spoken = fsm_id_of(_spoken_as(verdict.definition, parent.fsm_definition))
+    if spoken != child.fsm_id:
         return
     bindings.bind(child_id, scope=EvalScope(allow, depth, value.digest))

@@ -23,12 +23,14 @@ from fsm_llm.engine.roles import AmbientRole, ambient_role
 from .frame_stacks import frame_stacks
 
 if TYPE_CHECKING:
+    from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
 __all__ = [
     "ambient_below",
     "ambient_for_call",
     "ambient_for_role",
+    "calling_state",
     "restore_ambient",
 ]
 
@@ -75,6 +77,25 @@ def ambient_for_call(
     return ambient_for_role(api, parent_id, parent_definition, state.role)
 
 
+def calling_state(
+    api: _ApiSurface, root_id: str, child_id: str
+) -> tuple[FSMStackFrame, FSMStackFrame, State | None] | None:
+    """The rebuilt frame *child_id*, the frame below it and the ``call`` state that one rests in
+    (``None`` for a state of another kind); ``None`` for a root or a frame that is gone."""
+    stack = frame_stacks(api).snapshot(root_id)
+    ids = [frame.conversation_id for frame in stack]
+    if child_id not in ids or ids.index(child_id) == 0:
+        return None
+    index = ids.index(child_id)
+    child, parent = stack[index], stack[index - 1]
+    peek = api.fsm_manager.peek_turn(parent.conversation_id)
+    if peek is None:
+        return None
+    state = parent.fsm_definition.states.get(peek[0])
+    is_call = state is not None and kind_of(state).name == "call"
+    return child, parent, state if is_call else None
+
+
 def restore_ambient(api: _ApiSurface, root_id: str, child_id: str) -> None:
     """Re-derive the ambient role of the rebuilt frame *child_id*.
 
@@ -82,16 +103,11 @@ def restore_ambient(api: _ApiSurface, root_id: str, child_id: str) -> None:
     request (the same rule ``settle`` pushes by); any other frame takes ``ambient_below``.
     ``FSMError`` (the restore fails closed) when the role cannot be served.
     """
-    stack = frame_stacks(api).snapshot(root_id)
-    ids = [frame.conversation_id for frame in stack]
-    if child_id not in ids or ids.index(child_id) == 0:
+    below = calling_state(api, root_id, child_id)
+    if below is None:
         return
-    parent = stack[ids.index(child_id) - 1]
-    peek = api.fsm_manager.peek_turn(parent.conversation_id)
-    if peek is None:
-        return
-    state = parent.fsm_definition.states.get(peek[0])
-    config = state.call if state is not None and kind_of(state).name == "call" else None
+    _child, parent, state = below
+    config = None if state is None else state.call
     ambient = ambient_below(api, parent.conversation_id)
     if state is not None and config is not None:
         data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}

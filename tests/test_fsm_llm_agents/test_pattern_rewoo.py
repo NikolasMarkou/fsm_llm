@@ -45,11 +45,6 @@ def _agent(**kw: Any) -> Agent:
 
 
 class TestRewooIsAPatternAgent:
-    def test_hitl_is_a_type_error_as_for_every_pattern_with_no_approval_path(self):
-        # the file asks no approval: a ``HumanInTheLoop`` given to it could never be consulted (``AgentError``)
-        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
-            Agent("rewoo", runs._tools(), hitl=runs._hitl())
-
     def test_an_empty_registry_is_refused(self):
         with pytest.raises(AgentError, match="empty tool registry"):
             Agent("rewoo", ToolRegistry())
@@ -65,13 +60,13 @@ class TestRewooIsAPatternAgent:
         with pytest.raises(AgentError, match="pay"):
             agent.run("go")
 
-    def test_the_file_needs_tools_and_binds_no_gate(self):
+    def test_the_file_needs_tools(self):
         envelope = pf.load_envelope("rewoo")
 
         assert envelope.requires.tools == "some"
         assert list(envelope.requires.callables) == ["tools"]
         assert applied_primitives(envelope) == (PLAN_TOOL,)
-        assert envelope.body.variants == {}
+        assert list(envelope.body.variants) == ["approval"]
 
 
 class TestTheFsmAndTheSeedOfARun:

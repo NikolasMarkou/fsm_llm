@@ -2,8 +2,8 @@
 
 ``executable`` runs the load sequence; the pattern rules live here as pure functions
 that return problem lines. V2 checks the DEFAULT instance and the one with EVERY
-variant applied. V3 holds the ``hitl`` capability and a ``call`` state that sets
-``approval_required`` equal. V4 lets only a declared ``{{variable}}`` put text into
+variant applied. V3 holds the ``hitl`` capability and a ``call`` or ``parallel`` state
+that sets ``approval_required`` equal. V4 lets only a declared ``{{variable}}`` put text into
 a template. V7 refuses the variants, declared options and context seed of a
 model-written body.
 
@@ -118,13 +118,15 @@ def build_instances(
 
 
 def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
-    """True when a ``call`` state of *fsm* sets ``approval_required`` to the constant true
-    (the flag the engine reads from the definition, never from the context)."""
+    """True when a ``call`` or ``parallel`` state of *fsm* sets ``approval_required`` to the
+    constant true: the mark of a state whose tools a run with an approver asks about."""
     states = fsm.get("states") if isinstance(fsm, Mapping) else None
     if not isinstance(states, Mapping):
         return False
     for state in states.values():
-        if isinstance(state, Mapping) and state.get("call") is not None:
+        if isinstance(state, Mapping) and (
+            state.get("call") is not None or state.get("parallel") is not None
+        ):
             arrival = state.get("set")
             if (
                 isinstance(arrival, Mapping)
@@ -134,27 +136,38 @@ def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
     return False
 
 
+def _gate_variants(envelope: ExecutableEnvelope) -> Iterator[dict[str, Any]]:
+    """The instance of each variant that sets the mark, applied ALONE: the instance with every
+    variant may have lost the state again (a variant for a run with no tools removes it)."""
+    names = {name: "{{" + name + "}}" for name in envelope.variables}
+    for variant, patch in envelope.body.variants.items():
+        if "approval_required" in repr(patch):
+            try:
+                yield instantiate_body(envelope, variants=(variant,), variables=names)
+            except (ValueError, TypeError, RecursionError):
+                continue  # `build_instances` has said why
+
+
 def hitl_problems(
     envelope: ExecutableEnvelope, bodies: Sequence[Mapping[str, Any] | None]
 ) -> list[str]:
-    """V3: the ``hitl`` capability and a gate ``call`` state agree.
+    """V3: the ``hitl`` capability and a gated state agree.
 
     *bodies* are the template, the default instance and the every-variant instance
-    (``None`` entries are skipped): the state counts when ANY of them has it.
+    (``None`` entries are skipped): the state counts when ANY of them, or the instance of
+    one variant alone, has it.
     """
     # Judged on the bodies, never on a claim: do not trust `capabilities` and do not let an option decide whether the gate exists.
-    # The one gate of a pattern is the `approval_required` flag of a `call` state; the rule holds for every pattern body, not template bodies only.
+    # The one mark of a gate is the `approval_required` flag of a `call` or `parallel` state; the rule holds for every pattern body, not template bodies only.
     claimed = Capability.HITL in envelope.capabilities
-    gated = any(_has_gate_call(b) for b in bodies)
+    gated = any(_has_gate_call(b) for b in (*bodies, *_gate_variants(envelope)))
     if claimed and not gated:
         return [
-            "capabilities claims hitl but no instance of the pattern has a call state "
-            "that sets approval_required"
+            "capabilities claims hitl but no instance of the pattern has a call or "
+            "parallel state that sets approval_required"
         ]
     if gated and not claimed:
-        return [
-            "a call state sets approval_required but capabilities does not claim hitl"
-        ]
+        return ["a state sets approval_required but capabilities does not claim hitl"]
     return []
 
 

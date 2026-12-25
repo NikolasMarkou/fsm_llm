@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.agents.debate_position import POSITION_TOOL, applies_position_tool
 from fsm_llm.agents.pattern_primitives import (
-    DISPATCHING_STEPS,
     applied_primitives,
     last_reply,
     step_primitives,
@@ -74,18 +73,11 @@ def frame_program(agent: Agent) -> _AgentProgram:
     return _AgentProgram(agent)
 
 
-def _private_steps(agent: Agent) -> dict[str, frozenset[str]]:
-    """The private steps of a frame of *agent*, each with the host tools it runs."""
+def _private_steps(agent: Agent) -> frozenset[str]:
+    """The private steps of a frame of *agent*: none runs a host tool by itself."""
     envelope = agent.envelope
-    held = agent.tools.list_tools() if agent.tools is not None else []
-    host = frozenset(tool.name for tool in held)
-    steps = {
-        name: host if name in DISPATCHING_STEPS else frozenset()
-        for name in (*applied_primitives(envelope), *step_primitives(envelope))
-    }
-    if applies_position_tool(envelope):
-        steps[POSITION_TOOL] = frozenset()
-    return steps
+    own = (POSITION_TOOL,) if applies_position_tool(envelope) else ()
+    return frozenset((*applied_primitives(envelope), *step_primitives(envelope), *own))
 
 
 class _Prepared(NamedTuple):

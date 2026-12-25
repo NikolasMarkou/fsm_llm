@@ -28,7 +28,6 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolRegistry, tool
-from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
 from tests.pattern_fsms import build_native_fc_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
@@ -66,10 +65,6 @@ def _edges(fsm: dict[str, Any], state: str) -> list[str]:
 
 
 class TestNativeFcIsAPatternAgent:
-    def test_hitl_is_refused_with_the_base_type_error_not_the_pattern_one(self):
-        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
-            Agent("native_fc", golden._registry(), hitl=runs._hitl())
-
     def test_the_fsm_of_a_run_is_the_builder_over_what_is_read_now(self):
         agent = _agent(force_final_tool="write_note", output_schema=_Out)
         agent.system_policy = "RULES"
@@ -204,6 +199,7 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
         document = load_document("native_fc")
 
         assert list(document["body"]["variants"]) == [
+            "approval",
             "without_repair",
             "without_force_final",
         ]
@@ -421,9 +417,9 @@ class TestTheNativeExecutableIsTheFile:
         executable = self._exe()
 
         assert executable.template_identity
-        assert executable.optional_callables == ()
+        assert executable.optional_callables == ("hitl",)
         assert list(executable.requires.callables) == ["tools"]
-        assert [c.value for c in executable.capabilities] == ["tools"]
+        assert [c.value for c in executable.capabilities] == ["tools", "hitl"]
         assert executable.requires.tools == "some"
 
 

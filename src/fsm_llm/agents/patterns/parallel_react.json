@@ -17,7 +17,8 @@
     ]
   },
   "capabilities": [
-    "tools"
+    "tools",
+    "hitl"
   ],
   "lifecycle": "builtin",
   "variables": [
@@ -77,6 +78,15 @@
       "schema_field_names": []
     },
     "variants": {
+      "approval": [
+        {
+          "op": "add",
+          "path": "/states/act/set",
+          "value": {
+            "approval_required": true
+          }
+        }
+      ],
       "structured": [
         {
           "op": "replace",

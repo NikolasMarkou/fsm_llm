@@ -14,13 +14,78 @@
     "tools": "none",
     "callables": []
   },
-  "capabilities": [],
+  "capabilities": [
+    "hitl"
+  ],
   "lifecycle": "builtin",
   "variables": [
     "tool_section",
     "no_tool_rule"
   ],
   "body": {
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "max_replans": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Replan cycles before a failed step ends the plan (0: no replans)"
+        },
+        "tool_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 256,
+          "description": "The tool names of the run, the closed list a plan step is chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
+        }
+      }
+    },
+    "options": {
+      "max_replans": 2,
+      "tool_targets": [
+        "example_tool"
+      ]
+    },
+    "variants": {
+      "approval": [
+        {
+          "op": "add",
+          "path": "/states/run_tool/set",
+          "value": {
+            "approval_required": true
+          }
+        }
+      ],
+      "without_tools": [
+        {
+          "op": "remove",
+          "path": "/states/pick_tool"
+        },
+        {
+          "op": "remove",
+          "path": "/states/run_tool"
+        },
+        {
+          "op": "replace",
+          "path": "/states/execute_step/transitions/0/target_state",
+          "value": "check_result"
+        },
+        {
+          "op": "remove",
+          "path": "/states/execute_step/conversation/field_extractions/1"
+        },
+        {
+          "op": "remove",
+          "path": "/states/execute_step/conversation/field_extractions/0"
+        },
+        {
+          "op": "replace",
+          "path": "/states/execute_step/conversation/field_extractions/0/required",
+          "value": true
+        }
+      ]
+    },
     "fsm": {
       "template": {
         "id": "plan_execute_graph"
@@ -233,7 +298,7 @@
               },
               "tool_input": {
                 "obj": [
-                  "v",
+                  "secret",
                   {
                     "var": [
                       "tool_input",
@@ -389,7 +454,6 @@
                 "over": [
                   "task",
                   "tool_name",
-                  "tool_input",
                   "should_terminate",
                   "max_iterations_reached",
                   "forced_stop_reason",
@@ -399,8 +463,7 @@
                   "step_result",
                   "observations",
                   "iteration_count",
-                  "plan_pending",
-                  "act_result"
+                  "plan_pending"
                 ],
                 "as": "key",
                 "do": {
@@ -444,6 +507,28 @@
                   "v",
                   {
                     "var": "visits.replan"
+                  }
+                ]
+              },
+              "tool_input": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "tool_input",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "act_result": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "act_result",
+                      null
+                    ]
                   }
                 ]
               }
@@ -735,60 +820,6 @@
         "previous_plan_steps"
       ],
       "version": "6.0"
-    },
-    "options_schema": {
-      "type": "object",
-      "properties": {
-        "max_replans": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Replan cycles before a failed step ends the plan (0: no replans)"
-        },
-        "tool_targets": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 256,
-          "description": "The tool names of the run, the closed list a plan step is chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
-        }
-      }
-    },
-    "options": {
-      "max_replans": 2,
-      "tool_targets": [
-        "example_tool"
-      ]
-    },
-    "variants": {
-      "without_tools": [
-        {
-          "op": "remove",
-          "path": "/states/pick_tool"
-        },
-        {
-          "op": "remove",
-          "path": "/states/run_tool"
-        },
-        {
-          "op": "replace",
-          "path": "/states/execute_step/transitions/0/target_state",
-          "value": "check_result"
-        },
-        {
-          "op": "remove",
-          "path": "/states/execute_step/conversation/field_extractions/1"
-        },
-        {
-          "op": "remove",
-          "path": "/states/execute_step/conversation/field_extractions/0"
-        },
-        {
-          "op": "replace",
-          "path": "/states/execute_step/conversation/field_extractions/0/required",
-          "value": true
-        }
-      ]
     },
     "agent": {
       "context_seed": {

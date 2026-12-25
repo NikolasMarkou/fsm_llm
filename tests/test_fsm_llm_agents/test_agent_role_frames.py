@@ -132,7 +132,7 @@ def test_the_branches_of_a_parallel_state_that_are_own_steps_need_no_approval() 
 class _Program:
     def __init__(self, approver: Any) -> None:
         self.approver = approver
-        self.private_steps = {"own": frozenset(), "turn": frozenset({"search"})}
+        self.private_steps = frozenset({"own"})
 
 
 class _Manager:
@@ -156,12 +156,11 @@ class _Api:
 def test_a_roles_approver_is_not_lent_to_a_flagged_tool() -> None:
     host = _Host()
     api: Any = _Api(_Program(None), (host.approver,))
-    assert ungrantable(api, "f", "search", True)
-    assert not ungrantable(api, "f", "search", False)
+    assert ungrantable(api, "f", True)
+    assert not ungrantable(api, "f", False)
     assert approvers_of(api, "f", "search") == (host.approver,)
     own = _Host()
     api = _Api(_Program(own.approver), (host.approver,))
-    assert not ungrantable(api, "f", "search", True)
+    assert not ungrantable(api, "f", True)
     assert approvers_of(api, "f", "search") == (own.approver, host.approver)
     assert approvers_of(api, "f", "own") == (own.approver,)
-    assert ungrantable(api, "f", "turn", False)

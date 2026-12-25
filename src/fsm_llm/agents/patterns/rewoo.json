@@ -17,7 +17,8 @@
     ]
   },
   "capabilities": [
-    "tools"
+    "tools",
+    "hitl"
   ],
   "lifecycle": "builtin",
   "variables": [
@@ -25,6 +26,49 @@
     "context_names"
   ],
   "body": {
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "context_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Context keys every think field prompt lists (filled by the agent)"
+        },
+        "max_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "At 3 or less the run ends as a spent iteration budget"
+        },
+        "tool_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 256,
+          "description": "The tool names of the run, the closed list a plan step is chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
+        }
+      }
+    },
+    "options": {
+      "context_keys": [],
+      "max_iterations": 10,
+      "tool_targets": [
+        "example_tool"
+      ]
+    },
+    "variants": {
+      "approval": [
+        {
+          "op": "add",
+          "path": "/states/act/set",
+          "value": {
+            "approval_required": true
+          }
+        }
+      ]
+    },
     "fsm": {
       "template": {
         "id": "rewoo_graph"
@@ -478,38 +522,6 @@
         "plan_cut_off"
       ],
       "version": "6.0"
-    },
-    "options_schema": {
-      "type": "object",
-      "properties": {
-        "context_keys": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Context keys every think field prompt lists (filled by the agent)"
-        },
-        "max_iterations": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "At 3 or less the run ends as a spent iteration budget"
-        },
-        "tool_targets": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 256,
-          "description": "The tool names of the run, the closed list a plan step is chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
-        }
-      }
-    },
-    "options": {
-      "context_keys": [],
-      "max_iterations": 10,
-      "tool_targets": [
-        "example_tool"
-      ]
     },
     "agent": {
       "context_seed": {

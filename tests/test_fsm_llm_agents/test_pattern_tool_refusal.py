@@ -60,7 +60,7 @@ class TestAFileThatListsToolsByName:
         assert model.log == []
 
 
-class TestTheRewooGraphHasNoApprovalPath:
+class TestNobodyToAskIsARefusal:
     """A plain ``Agent`` over the file and a preset get the same refusals as ``create_agent('rewoo')``."""
 
     def _preset(self) -> dict[str, Any]:
@@ -86,7 +86,7 @@ class TestTheRewooGraphHasNoApprovalPath:
 
     @pytest.mark.parametrize("how", ["plain", "preset"])
     def test_a_flagged_tool_is_refused_at_construction(self, how: str):
-        with pytest.raises(AgentError, match=_WORDING):
+        with pytest.raises(AgentError, match="nobody can approve"):
             self._build(how, _danger_registry())
 
 
@@ -139,7 +139,7 @@ class TestAModelOriginPreset:
         envelope, report = self._load({"tools": ["danger"]})
 
         assert envelope is not None, report.errors
-        with pytest.raises(AgentError, match=_WORDING):
+        with pytest.raises(AgentError, match="nobody can approve"):
             Agent(
                 envelope,
                 _danger_registry(),

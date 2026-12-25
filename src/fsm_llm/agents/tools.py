@@ -9,13 +9,12 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from fsm_llm.agents.constants import ContextKeys, ErrorMessages
+from fsm_llm.agents.constants import ErrorMessages
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
-from fsm_llm.tools.models import ToolCall
 from fsm_llm.tools.schema import defaulted_parameters, required_names
 
 if TYPE_CHECKING:
@@ -140,27 +139,6 @@ def fitted_input(
     return {k: _as_declared(v, declared[k]) for k, v in values.items() if k in declared}
 
 
-def tool_call_from_context(
-    context: Mapping[str, Any], registry: Any = None
-) -> ToolCall:
-    """The tool call a context holds: ``tool_name``, ``tool_input`` and ``reasoning``.
-
-    With *registry* the input is recovered, so the call that is logged is the one the
-    tool runs.
-    """
-    tool_name = str(context.get(ContextKeys.TOOL_NAME) or "")
-    return ToolCall(
-        tool_name=tool_name,
-        parameters=recover_tool_input(
-            registry,
-            tool_name,
-            normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)),
-            context.get(ContextKeys.TASK, ""),
-        ),
-        reasoning=context.get(ContextKeys.REASONING, ""),
-    )
-
-
 def flagged_tool_names(tools: Any) -> list[str]:
     """Names of the tools in *tools* registered with ``requires_approval=True``.
 
@@ -171,14 +149,6 @@ def flagged_tool_names(tools: Any) -> list[str]:
     if list_tools is None:
         return []
     return [t.name for t in list_tools() if getattr(t, "requires_approval", False)]
-
-
-def refuse_flagged_tools(tools: Any, runner: str) -> None:
-    """Raise ``AgentError`` when *tools* holds a flagged tool: *runner* cannot ask."""
-    if flagged := flagged_tool_names(tools):
-        raise AgentError(
-            f"{runner} has no human-in-the-loop approval, but tools {flagged} have requires_approval=True"
-        )
 
 
 def refuse_execute_without_gated(tools: Any) -> None:

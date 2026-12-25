@@ -447,6 +447,7 @@
   },
   {
    "capabilities": [
+    "hitl",
     "tools"
    ],
    "contract": {
@@ -465,7 +466,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "c767e28da66a85098ff87c7c102146d70cbee9a5730981c9deb3e4fd7415938c"
+   "template_identity": "e9662eb4ea9292dda3fdc68c2bf810b50c67e0dc60797d5e86d84c57bff59333"
   },
   {
    "capabilities": [],
@@ -487,6 +488,7 @@
   },
   {
    "capabilities": [
+    "hitl",
     "tools"
    ],
    "contract": {
@@ -505,10 +507,12 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "5b5fade45a44df6ad2ef195f498195ce350182ac3f620a29b86c9e779ce71a17"
+   "template_identity": "eba9334b061cdb23e62af90625f6f60594cdb1684a42433e1a8f0fcac2497177"
   },
   {
-   "capabilities": [],
+   "capabilities": [
+    "hitl"
+   ],
    "contract": {
     "input_templates": {},
     "inputs": [
@@ -523,7 +527,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "1455ee3373f5cf1e4d62a8464298adf15b3f95147f52ffbb5d7ac7f0af874b28"
+   "template_identity": "e1d78afbce0608f729e3779fac8ea2215c56a84e9f74dc2383663afccddabd39"
   },
   {
    "capabilities": [],
@@ -618,6 +622,7 @@
   },
   {
    "capabilities": [
+    "hitl",
     "tools"
    ],
    "contract": {
@@ -636,7 +641,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "cdb7b9079d683787230a32ab827f2318ca2ae6b09b772c6880ecb0c2065762e6"
+   "template_identity": "7e8dcb4e0b14ca554665bef6a3d2ec8d4fa4b9f893a375608d135111a715c299"
   },
   {
    "capabilities": [],

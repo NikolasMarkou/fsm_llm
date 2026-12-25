@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.agents import Agent
-from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.tools import recover_tool_input, tool_call_from_context
+from fsm_llm.agents.tools import recover_tool_input
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
@@ -154,15 +153,3 @@ class TestRecoverToolInput:
     def test_no_registry_recovers_nothing_and_never_raises(self):
         assert recover_tool_input(None, "danger", {}, "t") == {}
         assert recover_tool_input(object(), "danger", {}, "t") == {}
-
-
-class TestToolCallFromContext:
-    def test_registry_recovers_and_no_registry_keeps_the_raw_input(self):
-        context = {
-            ContextKeys.TOOL_NAME: "danger",
-            ContextKeys.TOOL_INPUT: None,
-            ContextKeys.TASK: "t",
-        }
-        registry = _registry_of(_ONE_STRING)
-        assert tool_call_from_context(context, registry).parameters == {"x": "t"}
-        assert tool_call_from_context(context).parameters == {}

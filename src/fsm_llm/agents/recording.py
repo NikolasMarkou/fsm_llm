@@ -38,6 +38,7 @@ _WHY = {
     "it may still be running, so do not assume it did not run",
     Reason.APPROVAL_DENIED.value: "was refused by the human approver and was not "
     "performed",
+    Reason.APPROVAL_REQUIRED.value: "needs an approval nobody gave and was not performed",
     Reason.INPUTS_MISSING.value: "did not run: its arguments do not fit its parameters",
     Reason.UNKNOWN_TARGET.value: "does not exist",
 }

@@ -106,8 +106,8 @@ class OpenFrame(Protocol):
 
     Optional attributes: ``llm_interface`` (the interface the frame's states speak on;
     absent or ``None`` is the root ``API``'s) and ``private_steps`` (the names of ``tools``
-    that are the program's own steps, each mapped to the host tool names that step runs by
-    itself; a name the mapping lacks is a host tool).
+    that are the program's own steps; any other name is a host tool. A step never runs a host
+    tool by itself: a role and an approver could not see the call).
     """
 
     definition: FSMDefinition
@@ -142,17 +142,16 @@ class FrameProgram(Protocol):
     ) -> OpenFrame: ...
 
 
-def private_steps_of(frame: object) -> Mapping[str, frozenset[str]]:
+def private_steps_of(frame: object) -> frozenset[str]:
     """The program's own steps of *frame* (``OpenFrame.private_steps``); empty for no frame."""
     steps = getattr(frame, "private_steps", None)
-    return steps if isinstance(steps, Mapping) else {}
+    return steps if isinstance(steps, frozenset) else frozenset()
 
 
 def admitted(frame: object, allow: frozenset[str]) -> frozenset[str]:
-    """*allow* plus the program's own steps of *frame* that run no host tool outside *allow*:
-    a role or an evaluated graph bounds host tools, never a step that reaches none."""
-    steps = private_steps_of(frame)
-    return allow | {name for name, runs in steps.items() if runs <= allow}
+    """*allow* plus the program's own steps of *frame*: a role or an evaluated graph bounds
+    host tools, never a step of the program."""
+    return allow | private_steps_of(frame)
 
 
 @dataclass(frozen=True)

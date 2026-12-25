@@ -12,7 +12,7 @@ variant (memory, verify) are in ``step_primitives`` instead.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -60,7 +60,6 @@ from fsm_llm.agents.verify_steps import (
 )
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
-    AgentError,
 )
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.names import NameCollisionError
@@ -76,7 +75,6 @@ __all__ = [
     "CHECK_TOOL",
     "DELEGATE_TOOL",
     "DESCRIBE_TOOL",
-    "DISPATCHING_STEPS",
     "NATIVE_CALLS_TOOL",
     "NATIVE_FORCED_TOOL",
     "NATIVE_REPAIR_TOOL",
@@ -94,7 +92,6 @@ __all__ = [
     "primitive_callables",
     "primitive_registry",
     "primitive_writes",
-    "runs_tools",
     "step_primitives",
     "step_result_keys",
     "verify_primitives",
@@ -131,23 +128,10 @@ class _Primitive(NamedTuple):
     writes: tuple[str, ...]
     bind: Callable[[Any], _Body]
     description: str
-    #: it runs the agent's tools
-    runs_tools: bool = True
     #: the host objects (``callables=``) its body reads
     callables: tuple[str, ...] = ()
     #: a call of it that does not end ``ok`` ends the run with its error
     critical: bool = False
-    #: the file applies the agent's own tools too (a ``parallel`` state): they join its registry
-    beside_tools: bool = False
-    #: its body runs the agent's tools (or the host's workers) by itself: a role's ``tools`` and
-    #: ``approval`` cannot see inside it, so a frame bounds the whole step (``agents.frames``)
-    dispatches: bool = False
-
-
-def _tools_of(agent: Agent, name: str) -> ToolRegistry:
-    if agent.tools is None:
-        raise AgentError(f"{name} needs the run's tools and the agent has none")
-    return agent.tools
 
 
 def _bind_check(agent: Agent) -> _Body:
@@ -253,9 +237,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(ContextKeys.TASK,),
         bind=bind_recall,
         description="Put the memories relevant to the task before it.",
-        runs_tools=False,
         callables=(MEMORY_CALLABLE,),
-        beside_tools=True,
     ),
     REMEMBER_TOOL: _Primitive(
         reads=(
@@ -266,9 +248,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(),
         bind=bind_remember,
         description="Store the task and the answer of the run in memory.",
-        runs_tools=False,
         callables=(MEMORY_CALLABLE,),
-        beside_tools=True,
     ),
     # The step of the verify variant of `react` (`verify_steps`): like the memory steps it is in `step_primitives`, not in
     # `applied_primitives`, asks no approval and runs no tool. The host's verifier runs inside it, bounded by the
@@ -283,10 +263,8 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(ContextKeys.TASK, "verdict"),
         bind=bind_verify,
         description="Check the answer of the run with the verifier of the host.",
-        runs_tools=False,
-        beside_tools=True,
     ),
-    # The engine runs the tools of a batch (a `parallel` state) and this body only records the entries: never run tools here, read the model's raw `tool_calls` or set `runs_tools=False`.
+    # The engine runs the tools of a batch (a `parallel` state) and this body only records the entries: never run tools here or read the model's raw `tool_calls`.
     RECORD_TOOL: _Primitive(
         reads=(
             "batch",
@@ -302,7 +280,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         ),
         bind=lambda agent: record_batch,
         description="Write down what a batch of tools returned.",
-        beside_tools=True,
     ),
     NATIVE_CALLS_TOOL: _Primitive(
         reads=("reply",),
@@ -310,7 +287,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         bind=lambda agent: partial(read_calls, fit=_fitting(agent)),
         description="Read the tool calls of a reply.",
         critical=True,
-        beside_tools=True,
     ),
     NATIVE_TURN_TOOL: _Primitive(
         reads=(
@@ -338,7 +314,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Write down the calls of the model's turn, or end the loop.",
         callables=("parse_structured",),
         critical=True,
-        beside_tools=True,
     ),
     NATIVE_FORCED_TOOL: _Primitive(
         reads=(
@@ -352,7 +327,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         bind=lambda agent: record_forced,
         description="Write down the calls of the forced turn.",
         critical=True,
-        beside_tools=True,
     ),
     NATIVE_REPAIR_TOOL: _Primitive(
         reads=(
@@ -364,7 +338,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(_NATIVE.ANSWER, _NATIVE.REPAIR_PENDING, _NATIVE.STOP, _NATIVE.CUT),
         bind=lambda agent: partial(check_repair, parse_structured=_parser(agent)),
         description="Check the repaired answer.",
-        runs_tools=False,
         callables=("parse_structured",),
         critical=True,
     ),
@@ -387,7 +360,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         ),
         bind=lambda agent: partial(next_step, fit=_fitting(agent)),
         description="Write down the last step of the plan and prepare the next.",
-        beside_tools=True,
     ),
     DESCRIBE_TOOL: _Primitive(
         reads=(
@@ -398,7 +370,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(PLAN_RUN,),
         bind=lambda agent: describe_step,
         description="Describe the current step of the plan.",
-        beside_tools=True,
     ),
     PICK_TOOL: _Primitive(
         reads=(
@@ -413,7 +384,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
             pick_tool, tools=ToolRegistry() if agent.tools is None else agent.tools
         ),
         description="Ready the tool call of the current step.",
-        beside_tools=True,
     ),
     CHECK_TOOL: _Primitive(
         reads=(
@@ -437,7 +407,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(PLAN_RUN,),
         bind=_bind_check,
         description="Check and record the current step of the plan.",
-        beside_tools=True,
     ),
     # A whole delegation round is ONE tool call with the worker loop in Python: never a state per worker, never marked as running the agent's tools, no error holder on the agent.
     DELEGATE_TOOL: _Primitive(
@@ -454,9 +423,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         ),
         bind=_bind_delegate,
         description="Run the subtasks through the workers.",
-        runs_tools=False,
         callables=("worker_factory",),
-        dispatches=True,
     ),
     # The whole decomposition is ONE tool call with the recursion in Python: never a graph recursion, never marked as running the agent's tools, seed and clock from the attempt's scope.
     ADAPT_TOOL: _Primitive(
@@ -464,7 +431,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(ContextKeys.SUBTASK_RESULTS,),
         bind=_bind_adapt,
         description="Run the subtasks of a decomposition, each one level down.",
-        runs_tools=False,
     ),
     # A sample is the greeting of ONE one-state FSM run by a `parallel` branch, and the vote is a second primitive: never make the sample a graph or give its API the graph's tools.
     SAMPLE_TOOL: _Primitive(
@@ -472,7 +438,6 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=("sample",),
         bind=_bind_sample,
         description="Take one sample of the task at a temperature.",
-        runs_tools=False,
     ),
     VOTE_TOOL: _Primitive(
         reads=(ContextKeys.SAMPLE_ENTRIES,),
@@ -485,13 +450,9 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         ),
         bind=_bind_vote,
         description="Vote on the samples that came.",
-        runs_tools=False,
         callables=("aggregation_fn",),
     ),
 }
-
-#: The private primitives that dispatch (``_Primitive.dispatches``).
-DISPATCHING_STEPS = frozenset(n for n, p in _PRIMITIVES.items() if p.dispatches)
 
 
 # Never replace this with an `agent.step_budget` of the file: a plan step is eight graph steps and a replan four, and no per-iteration formula bounds both the run and its tool calls.
@@ -581,10 +542,8 @@ def with_private_steps_unasked(envelope: ExecutableEnvelope, approver: Any) -> A
     the wrapper a human would be asked to approve a recall or a verification. The
     wrapper answers ``False`` to ``requires_approval`` for those names only.
     """
-    # The approver is the approval boundary of the run: only a private step that runs none of the host's tools is exempt, never one with `runs_tools` or a name a model selects.
-    names = frozenset(
-        n for n in step_primitives(envelope) if not _PRIMITIVES[n].runs_tools
-    )
+    # The approver is the approval boundary of the run: only a private step is exempt, and none runs a tool of the agent. Never exempt a name a model selects.
+    names = frozenset((*applied_primitives(envelope), *step_primitives(envelope)))
     if approver is None or not names:
         return approver
     return _AsksNothingOfThePrivateSteps(approver, names)
@@ -610,11 +569,6 @@ def applies_tools(envelope: ExecutableEnvelope) -> bool:
     return bool(
         {"tools", "tool_targets"} & set(envelope.body.options_schema.properties)
     )
-
-
-def runs_tools(names: Sequence[str]) -> bool:
-    """True when one of the private primitives *names* runs the agent's tools."""
-    return any(_PRIMITIVES[name].runs_tools for name in names)
 
 
 def primitive_callables(envelope: ExecutableEnvelope) -> frozenset[str]:
@@ -653,7 +607,7 @@ def primitive_registry(
     # the agent's own tools stay on the agent's registry (a live view: a cache or a retry keeps its
     # behaviour, a tool's flag is read where it runs); the primitives are registered beside them
     registry: ToolRegistry = ToolRegistry()
-    if tools is not None and any(_PRIMITIVES[n].beside_tools for n in names):
+    if tools is not None and applies_tools(agent.envelope):
         # the view answers its own names (the private ones) first, so a tool of the host named like
         # a private one must be refused here: it would be hidden behind the private tool, never
         # reached

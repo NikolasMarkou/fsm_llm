@@ -364,11 +364,6 @@ class TestConstructorKwargRejection:
             approval_policy=lambda call, ctx: True, approval_callback=lambda r: False
         )
 
-    def test_native_fc_hitl_raises(self):
-        # the file asks no approval, so a ``HumanInTheLoop`` given to it could never be consulted (``AgentError``)
-        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
-            Agent("native_fc", _Harness().registry, hitl=self._hitl())
-
     def test_debate_with_tools_raises(self):
         with pytest.raises(TypeError, match="tools"):
             Agent("debate", _Harness().registry)

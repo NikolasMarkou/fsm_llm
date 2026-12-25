@@ -53,6 +53,11 @@ Known limit: the test suite uses scripted models and says nothing about model qu
 ### Changed
 
 - `parallel_react` reads the task as data, like every other pattern: its tool instructions no longer quote it. The text variable `task_description` of a pattern file is gone, so a copied file that names it must drop it.
+- **BREAKING:** The graphs of `rewoo`, `plan_execute` and `native_fc` apply every tool themselves, so each call has its own record, approval and log line. Old form: a private step ran them in Python. The state names changed (`next_step` and `act`; `pick_tool` and `run_tool`; `read_reply`, `run_tools`, `record_turn` and their `_forced` twins), and a run takes more engine steps, which count against a shared step budget: four per tool for `rewoo`, four more per tool step for `plan_execute`, two more per turn for `native_fc`.
+- **BREAKING:** In these three patterns the model is told why a tool failed (`Tool 'x' failed (unexpected_error)`), not the text of the tool's exception, as in `react` and `parallel_react`. Return what the model should read.
+- **BREAKING:** In these three patterns the arguments are fitted to what the tool declares: a number written as text is converted, an undeclared argument is dropped, and a call that still does not fit is not run. `handler_timeout` bounds the pattern's own steps and no tool: give a tool its own `timeout_seconds`. A `native_fc` turn runs at most 64 calls.
+- `rewoo`, `plan_execute`, `native_fc` and `parallel_react` take `hitl=` and tools that need approval, and ask for each call. Old form: they refused both.
+- A `parallel` state starts no further branch once the clock of the run is spent: that branch ends `failed/budget_spent`.
 - An agent run stopped by a budget, a timeout or a cancel names `iterations_used`, `tools_used` and `trace` in its `detail`, and a `stop_reason` of `None`. Old form: the keys were missing, so reading them raised `KeyError`.
 - **BREAKING:** Four packages leave the kernel, each a distribution pinned to the same version. `fsm_llm.monitor` is `fsm_llm_monitor`, `fsm_llm.meta.design` is `fsm_llm_design`, `fsm_llm.okf` is `fsm_llm_okf` and `fsm_llm.skills` is `fsm_llm_skills`. `fsm_llm.agents.okf` is `fsm_llm_okf.agent_tools`, `fsm_llm.agents.agent_skills` is `fsm_llm_skills.agent_tools`, and `fsm-llm-meta --chat` and `--edit NAME` are `fsm-llm-design` and `fsm-llm-design --edit NAME`.
 - **BREAKING:** `purpose`, `extraction_instructions`, `response_instructions`, `required_context_keys`, `field_extractions`, `classification_extractions`, `say` and the extraction settings move from the state into its `conversation` form. A flat field is refused by name.
@@ -110,7 +115,8 @@ Known limit: the test suite uses scripted models and says nothing about model qu
 
 ### Fixed
 
-- `rewoo` and `native_fc` start no further tool of a step once the run is cancelled or its time is spent.
+- `rewoo` and `native_fc` start no further tool once the run is cancelled or its time is spent.
+- `rewoo` gave a tool the evidence of an earlier step as text even where it declares a number.
 - `plan_execute` no longer ends `stalled` after three steps in a row that the model answered without a tool.
 - The late outcome of a tool, an approval or a model call no longer reopens the event log of a conversation that ended or was detached.
 - A `Runner` run cancelled in its first leg ends its spawned children, and a start that fails or is cancelled early gives its `max_live` slot back.

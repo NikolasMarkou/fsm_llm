@@ -67,7 +67,6 @@ from fsm_llm.agents.pattern_primitives import (
     applies_tools,
     last_reply,
     plan_step_ceiling,
-    runs_tools,
     step_primitives,
 )
 from fsm_llm.agents.pattern_specs import spec_of
@@ -142,7 +141,8 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         max_iterations, timeout_seconds, instructions, output_schema, ...: The settings
             of ``AgentSettings``. A given option of the file wins over a setting, and a
             setting over the file's default.
-        handler_timeout: Seconds a host callable the pattern runs as a tool may take.
+        handler_timeout: Seconds a private step of the pattern may take, and a host callable it
+            runs (an evaluator, a gate). A tool of *tools* is bound by its own timeout.
         roles: The ``RoleCatalog`` of the run's ``API``.
         options, **pattern_kwargs: The options of the file (``max_reflections=3``) and
             the pattern's own keywords (``chain``, ``worker_factory``, ``memory``, ...).
@@ -219,7 +219,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
                         else ""
                     )
                 )
-            if hitl is not None:
+            if hitl is not None and not applies_tools(envelope):
                 raise TypeError(
                     f"Agent does not accept hitl= for the pattern {envelope.id!r}, which asks "
                     f"no approval; these do: {approving_patterns()}"
@@ -236,7 +236,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             raise AgentError(
                 f"pattern {envelope.id!r} requires the tools {absent}, which the registry lacks"
             )
-        if hitl is not None and applied_primitives(envelope):
+        if (
+            hitl is not None
+            and not applies_tools(envelope)
+            and applied_primitives(envelope)
+        ):
             raise AgentError(
                 f"pattern {envelope.id!r} asks no approval: a HumanInTheLoop given to "
                 "it could never be consulted"
@@ -363,18 +367,14 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
 
     def _refuse_run_start(self) -> None:
         """The refusals checked at construction and at every run start."""
-        # A file runs tools when `requires.tools` is not "none" or its private primitive runs them, never by the claim "some" alone; a runner with no approval path refuses a flagged tool.
-        # a graph with a private primitive gets that registry alone: no tool of the agent can be named, so
-        # a flagged one is refused only for a file that CLAIMS tools or a primitive that runs them
+        # A file whose states apply the agent's tools asks for them. Any other file has no state that
+        # could: a flagged tool is refused when it claims tools or applies host tools by name.
         primitives = applied_primitives(self.envelope)
-        if runs_tools(primitives) or (
-            primitives and self.envelope.requires.tools != "none"
-        ):
-            self._refuse_flagged_tools()
-        elif not primitives and self.envelope.requires.tools == "none":
-            self._refuse_flagged_tools()  # it applies host tools by name and takes no hitl=
-        elif not primitives:
+        claims = self.envelope.requires.tools != "none"
+        if applies_tools(self.envelope) or (claims and not primitives):
             self._refuse_unapprovable_flagged_tools()
+        elif claims or not primitives:
+            self._refuse_flagged_tools()
         refuse_unsupported(self)
 
     def run(
