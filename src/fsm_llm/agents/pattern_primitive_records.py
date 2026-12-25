@@ -6,12 +6,20 @@ from collections.abc import Sequence
 from typing import Any
 
 from fsm_llm.agents.pattern_chain import raw_context
-from fsm_llm.agents.pattern_primitives import _PRIMITIVES, RECORD_TOOL
+from fsm_llm.agents.pattern_primitives import (
+    _PRIMITIVES,
+    NATIVE_FORCED_TOOL,
+    NATIVE_TURN_TOOL,
+    RECORD_TOOL,
+)
 from fsm_llm.agents.run_guards import RunScope
 from fsm_llm.core.definitions import DEFAULT_CALL_RESULT_KEY, AgentError
 from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
 
 __all__ = ["drop_record_value", "failed_critical_call"]
+
+#: The steps that write down what a ``parallel`` state of tools returned.
+_RECORDS_A_BATCH = {RECORD_TOOL, NATIVE_TURN_TOOL, NATIVE_FORCED_TOOL}
 
 
 def _record(
@@ -56,8 +64,8 @@ def drop_record_value(
 ) -> None:
     """Remove ``value`` from the record (under *key*) of a finished private call.
 
-    What the primitive returned is already in the context keys of ``returns``. For
-    ``RECORD_TOOL`` the ``parallel_result`` record of the batch loses its ``value`` too.
+    What the primitive returned is already in the context keys of ``returns``. For a
+    step that writes down a batch the ``parallel_result`` record loses its ``value`` too.
     """
     record = _record(api, conversation_id, names, key)
     if record is None:
@@ -65,7 +73,7 @@ def drop_record_value(
     update: dict[str, Any] = {}
     if "value" in record:
         update[key] = {k: v for k, v in record.items() if k != "value"}
-    if RECORD_TOOL in names:
+    if _RECORDS_A_BATCH & set(names):
         batch = raw_context(api, conversation_id).get(DEFAULT_PARALLEL_RESULT_KEY)
         if isinstance(batch, dict) and "value" in batch:
             update[DEFAULT_PARALLEL_RESULT_KEY] = {

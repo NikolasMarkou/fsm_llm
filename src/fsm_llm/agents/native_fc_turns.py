@@ -1,9 +1,9 @@
-"""The turns of a native function-calling run: the bodies of its three primitives.
+"""The turns of a native function-calling run: the bodies of its private primitives.
 
-Each of the three llm states of ``patterns/native_fc.json`` is followed by a ``call``
-state that applies one function here. A body returns every key it writes, never
-``None``, and makes no model call. There is no approval path: a registry holding a
-``requires_approval`` tool is an ``AgentError`` before a call runs.
+Each llm state of ``patterns/native_fc.json`` is followed by ``call`` states that apply
+one function here. A body returns every key it writes, never ``None``, and makes no model
+call. It runs no tool either: a ``parallel`` state of the graph applies the calls of a
+turn, one after another, between ``read_calls`` and the body that writes them down.
 """
 
 from __future__ import annotations
@@ -17,19 +17,25 @@ from fsm_llm.agents.constants import (
     NativeLoopEnd,
     StopReason,
 )
-from fsm_llm.agents.recording import call_label, next_step_number, trace_entry
-from fsm_llm.agents.tools import refuse_flagged_tools
-from fsm_llm.core.codes import Status
+from fsm_llm.agents.recording import (
+    call_label,
+    call_observation,
+    next_step_number,
+    trace_entry,
+)
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
+from fsm_llm.core.definitions.limits import PARALLEL_MAX_BRANCHES
 from fsm_llm.core.definitions.results import llm_reply
 from fsm_llm.llm import tool_exchange
 from fsm_llm.logging import logger
-from fsm_llm.tools import ToolCall, ToolRegistry, ToolResult, redact_secret_entries
+from fsm_llm.tools import redact_secret_entries
 
-__all__ = ["check_repair", "run_forced", "run_turn"]
+__all__ = ["check_repair", "read_calls", "record_forced", "record_turn"]
 
 _K = NativeFCContextKeys
 _Parse = Callable[[str], Any]
+_Fit = Callable[[str, Any], dict[str, Any]]
 
 #: The user turn appended for the post-loop constrained-decoding repair.
 #:
@@ -51,14 +57,6 @@ _FORCE_WRITE_PROMPT = (
 )
 
 
-def _shown_call(call: ToolCall) -> ToolCall:
-    """The trace copy of an executed call, secret-looking arguments redacted."""
-    # The trace, `agent_trace` and logs hold this redacted copy while the tool gets the real arguments; never trace `call` itself, and `redact_secret_entries` is the one matcher.
-    return call.model_copy(
-        update={"parameters": redact_secret_entries(call.parameters)}
-    )
-
-
 def _ok_reply(record: Any) -> dict[str, Any]:
     """The ``{text, calls}`` of an llm record, or ``{}`` for a failed or missing one."""
     reply = llm_reply(record)
@@ -68,10 +66,11 @@ def _ok_reply(record: Any) -> dict[str, Any]:
 def _turn_calls(calls: Any) -> list[dict[str, Any]] | None:
     """The *calls* of an llm record, or ``None`` when any is unrunnable.
 
-    A runnable call is a dict with a non-empty ``name`` and dict ``arguments``.
+    A runnable call is a dict with a non-empty ``name`` and dict ``arguments``; a turn
+    holds at most ``PARALLEL_MAX_BRANCHES`` of them.
     """
     # A call with an empty tool name is malformed: the whole turn runs nothing and the loop ends `malformed`; never run it as an unknown tool and continue.
-    if not isinstance(calls, list) or not calls:
+    if not isinstance(calls, list) or not 0 < len(calls) <= PARALLEL_MAX_BRANCHES:
         return None
     for call in calls:
         if not (
@@ -84,16 +83,49 @@ def _turn_calls(calls: Any) -> list[dict[str, Any]] | None:
     return calls
 
 
-def _trace_step(trace: list[Any], call: ToolCall, result: ToolResult) -> dict[str, Any]:
-    """The ``agent_trace`` entry of one executed call, parameters redacted."""
-    step = trace_entry(
-        next_step_number(trace),
-        action=call_label(call.tool_name, call.parameters),
-        observation=result.observation,
-    )
-    step["tool_input"] = _shown_call(call).parameters
-    step[ContextKeys.TOOL_STATUS] = result.status
-    return step
+def read_calls(context: dict[str, Any], *, fit: _Fit) -> dict[str, Any]:
+    """The tool calls of the reply, ready for the state that applies them.
+
+    ``[]`` for a reply that asks for none and for a turn with a call that cannot run. *fit*
+    makes the argument object the tool declares from the one the model wrote.
+    """
+    calls = _turn_calls(_ok_reply(context.get("reply")).get("calls")) or []
+    return {
+        _K.CALLS: [
+            {"name": c["name"], "arguments": fit(c["name"], c["arguments"])}
+            for c in calls
+        ]
+    }
+
+
+#: Why an entry of the ``parallel`` state holds no outcome: its tool was never started.
+_NOT_STARTED = {Reason.CANCELLED.value, Reason.BUDGET_SPENT.value}
+
+
+def _write_down(context: Mapping[str, Any], trace: list[Any]) -> list[str]:
+    """The observations of the calls the graph just ran, each added to *trace*.
+
+    The calls a stopped run never started are left out: they are the last ones.
+    """
+    calls = context.get(_K.CALLS) or []
+    results = context.get(_K.RESULTS) or [None] * len(calls)
+    observations: list[str] = []
+    for call, entry in zip(calls, results, strict=False):
+        if isinstance(entry, dict) and entry.get("reason") in _NOT_STARTED:
+            logger.warning("The run was stopped: its remaining tool calls did not run")
+            break
+        name = call["name"]
+        # The trace, `agent_trace` and logs hold this redacted copy while the tool got the real arguments; `redact_secret_entries` is the one matcher.
+        shown = redact_secret_entries(call["arguments"])
+        observation, status = call_observation(name, entry)
+        step = trace_entry(
+            next_step_number(trace),
+            action=call_label(name, shown),
+            observation=observation,
+        )
+        trace.append({**step, "tool_input": shown, ContextKeys.TOOL_STATUS: status})
+        observations.append(observation)
+    return observations
 
 
 def _traced_tool_names(trace: Any) -> set[str]:
@@ -107,32 +139,6 @@ def _traced_tool_names(trace: Any) -> set[str]:
     }
 
 
-def _execute(tools: ToolRegistry, entry: dict[str, Any], trace: list[Any]) -> str:
-    """Run one call through ``tools.execute``; trace it; return its observation text."""
-    # no approval path here: a flagged tool, also one registered since the run began
-    refuse_flagged_tools(tools, "native function calling")
-    call = ToolCall(tool_name=entry["name"], parameters=entry["arguments"])
-    result = tools.execute(call)
-    trace.append(_trace_step(trace, call, result))
-    return result.observation
-
-
-def _execute_all(
-    tools: ToolRegistry,
-    calls: list[dict[str, Any]],
-    trace: list[Any],
-    stopped: Callable[[], bool],
-) -> list[str]:
-    """``_execute`` of *calls* in order; the ones left when *stopped* turns true do not run."""
-    observations: list[str] = []
-    for entry in calls:
-        if stopped():
-            logger.warning("The run was stopped: its remaining tool calls do not run")
-            break
-        observations.append(_execute(tools, entry, trace))
-    return observations
-
-
 def _stop_reason(how: str, answer: str) -> str:
     """The ``forced_stop_reason`` of a loop that ended *how*, ``""`` for success."""
     # Success is a tool-call-free final turn with a non-blank answer; never count "a tool ran" as success, and a repair never relabels an exhausted or malformed loop.
@@ -143,19 +149,17 @@ def _stop_reason(how: str, answer: str) -> str:
     return ""
 
 
-def run_turn(
+def record_turn(
     context: dict[str, Any],
     *,
-    tools: ToolRegistry,
     max_tool_turns: int,
     force_final_tool: str | None,
     parse_structured: _Parse | None,
-    stopped: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
-    """The reply of ``call_model``: run its calls (none once *stopped*) or end the loop.
+    """The reply of ``call_model``: write down the calls that ran, or end the loop.
 
     The loop ends ``final`` on a final reply, ``exhausted`` at *max_tool_turns* and
-    ``malformed`` (nothing run) on anything else. At the end it flags the forced turn
+    ``malformed`` (nothing ran) on anything else. At the end it flags the forced turn
     and the repair turn and builds their transcripts and the stop reason.
     """
     # A malformed tool turn ends the loop, not the run: the trace and answer so far survive and the post-loop turns still run; never route it back to `call_model`, never raise.
@@ -163,11 +167,10 @@ def run_turn(
     transcript = list(context.get(_K.TRANSCRIPT) or [])
     trace = list(context.get(_K.TRACE) or [])
     asked = bool(reply.get("calls"))
-    calls = _turn_calls(reply["calls"]) if asked else None
     how, answer = "", ""
     if reply and not asked:
         how, answer = NativeLoopEnd.FINAL, reply.get("text") or ""
-    elif calls is None:
+    elif not context.get(_K.CALLS):
         logger.warning(
             "Native function-calling tool turn was malformed or has a call that "
             "cannot run; running none of its calls and ending the loop with the "
@@ -175,12 +178,14 @@ def run_turn(
         )
         how = NativeLoopEnd.MALFORMED
     else:
-        observations = _execute_all(tools, calls, trace, stopped)
+        observations = _write_down(context, trace)
         # a stopped run answers only the calls it ran: the exchange stays paired
         if observations:
             transcript.extend(
                 tool_exchange(
-                    reply.get("text"), calls[: len(observations)], observations
+                    reply.get("text"),
+                    reply["calls"][: len(observations)],
+                    observations,
                 )
             )
         if context["turns"] >= max_tool_turns:
@@ -218,26 +223,19 @@ def _was_cut(context: Mapping[str, Any], reply_key: str) -> bool:
     return reply_key in (context.get(CONTEXT_KEY_CUT_OFF) or {}).get("fields", ())
 
 
-def run_forced(
-    context: dict[str, Any],
-    *,
-    tools: ToolRegistry,
-    stopped: Callable[[], bool] = lambda: False,
-) -> dict[str, Any]:
-    """The forced reply: run its calls, traced and not fed back.
+def record_forced(context: dict[str, Any]) -> dict[str, Any]:
+    """The forced reply: write down the calls that ran, traced and not fed back.
 
-    A malformed reply runs nothing and keeps the rest.
+    A malformed reply ran nothing and keeps the rest.
     """
-    # The forced write is the model's call, made at most once after the loop and run through `tools.execute`; never synthesise it or loop, and a malformed forced turn never touches the answer.
+    # The forced write is the model's call, made at most once after the loop; never synthesise it or loop, and a malformed forced turn never touches the answer.
     reply = _ok_reply(context.get(_K.FORCED_REPLY))
-    asked = bool(reply.get("calls"))
-    calls = _turn_calls(reply["calls"]) if asked else None
     trace = list(context.get(_K.TRACE) or [])
-    if calls is None and (asked or not reply):
+    if not reply or (reply.get("calls") and not context.get(_K.CALLS)):
         logger.warning(
             "Forced-write turn was malformed; keeping the trace and answer gathered so far."
         )
-    _execute_all(tools, calls or [], trace, stopped)
+    _write_down(context, trace)
     return {
         _K.TRACE: trace,
         _K.FORCE_PENDING: False,

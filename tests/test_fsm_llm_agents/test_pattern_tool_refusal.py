@@ -94,9 +94,8 @@ class TestTheUngatedRunnersAreKnown:
     """A tool run with no grant is code the agent refuses a flagged tool before."""
 
     def test_no_other_agents_module_reaches_a_registry_execute_without_a_grant(self):
-        """``.execute`` with no ``gated=``: the primitive bodies, each of which refuses a flagged tool
-        itself or through its agent (ParallelReact's tools run in the engine's ``parallel`` state, no
-        module of it calls ``execute``)."""
+        """No module calls ``.execute`` with no ``gated=``: every tool of an agent is applied by a
+        ``call`` or a ``parallel`` state of its graph, where the engine asks for the approval."""
         callers = set()
         for path in sorted(_AGENTS_DIR.rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -114,9 +113,7 @@ class TestTheUngatedRunnersAreKnown:
                 for node in ast.walk(tree)
             ):
                 callers.add(path.stem)
-        assert callers == {
-            "native_fc_turns",
-        }
+        assert callers == set()
 
 
 class TestAModelOriginPreset:

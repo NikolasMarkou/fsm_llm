@@ -1811,6 +1811,26 @@
             false
           ],
           [
+            "read_forced",
+            false,
+            false
+          ],
+          [
+            "read_reply",
+            false,
+            false
+          ],
+          [
+            "record_forced",
+            false,
+            false
+          ],
+          [
+            "record_turn",
+            false,
+            false
+          ],
+          [
             "repair",
             false,
             false
@@ -1829,7 +1849,7 @@
         "edges": [
           [
             "call_model",
-            "run_tools",
+            "read_reply",
             100
           ],
           [
@@ -1854,8 +1874,68 @@
           ],
           [
             "force_final",
-            "run_forced",
+            "read_forced",
             100
+          ],
+          [
+            "read_forced",
+            "conclude",
+            20
+          ],
+          [
+            "read_forced",
+            "record_forced",
+            30
+          ],
+          [
+            "read_forced",
+            "run_forced",
+            10
+          ],
+          [
+            "read_reply",
+            "conclude",
+            20
+          ],
+          [
+            "read_reply",
+            "record_turn",
+            30
+          ],
+          [
+            "read_reply",
+            "run_tools",
+            10
+          ],
+          [
+            "record_forced",
+            "conclude",
+            900
+          ],
+          [
+            "record_forced",
+            "repair",
+            30
+          ],
+          [
+            "record_turn",
+            "call_model",
+            900
+          ],
+          [
+            "record_turn",
+            "conclude",
+            40
+          ],
+          [
+            "record_turn",
+            "force_final",
+            20
+          ],
+          [
+            "record_turn",
+            "repair",
+            30
           ],
           [
             "repair",
@@ -1864,33 +1944,13 @@
           ],
           [
             "run_forced",
-            "conclude",
-            900
-          ],
-          [
-            "run_forced",
-            "repair",
-            30
+            "record_forced",
+            100
           ],
           [
             "run_tools",
-            "call_model",
-            900
-          ],
-          [
-            "run_tools",
-            "conclude",
-            40
-          ],
-          [
-            "run_tools",
-            "force_final",
-            20
-          ],
-          [
-            "run_tools",
-            "repair",
-            30
+            "record_turn",
+            100
           ]
         ]
       },
@@ -1898,7 +1958,7 @@
         "system_message"
       ],
       "real": {
-        "states": 6,
+        "states": 8,
         "graph": {
           "nodes": [
             [
@@ -1927,6 +1987,16 @@
               true
             ],
             [
+              "read_reply",
+              false,
+              false
+            ],
+            [
+              "record_turn",
+              false,
+              false
+            ],
+            [
               "run_tools",
               false,
               false
@@ -1935,7 +2005,7 @@
           "edges": [
             [
               "call_model",
-              "run_tools",
+              "read_reply",
               100
             ],
             [
@@ -1954,14 +2024,34 @@
               20
             ],
             [
+              "read_reply",
+              "conclude",
+              20
+            ],
+            [
+              "read_reply",
+              "record_turn",
+              30
+            ],
+            [
+              "read_reply",
               "run_tools",
+              10
+            ],
+            [
+              "record_turn",
               "call_model",
               900
             ],
             [
-              "run_tools",
+              "record_turn",
               "conclude",
               40
+            ],
+            [
+              "run_tools",
+              "record_turn",
+              100
             ]
           ]
         }

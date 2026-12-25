@@ -155,12 +155,14 @@
  },
  "native_fc": {
   "default": {
-   "error undeclared-input": "check_repair:_cut_off run_forced:_cut_off run_tools:_cut_off run_tools:_native_messages run_tools:native_trace",
-   "warning validator-warning": "check_repair run_forced"
+   "error undeclared-input": "check_repair:_cut_off conclude:native_stop conclude:native_trace record_forced:_cut_off record_forced:native_results record_turn:_cut_off record_turn:_native_messages record_turn:native_results record_turn:native_trace",
+   "error undeclared-read": "conclude:native_cut conclude:native_stop",
+   "warning validator-warning": "check_repair read_forced record_forced record_turn"
   },
   "document": {
-   "warning body": "check_repair run_forced",
-   "warning contract/undeclared-input": "check_repair:_cut_off run_forced:_cut_off run_tools:_cut_off run_tools:_native_messages run_tools:native_trace"
+   "warning body": "check_repair read_forced record_forced record_turn",
+   "warning contract/undeclared-input": "check_repair:_cut_off conclude:native_stop conclude:native_trace record_forced:_cut_off record_forced:native_results record_turn:_cut_off record_turn:_native_messages record_turn:native_results record_turn:native_trace",
+   "warning contract/undeclared-read": "conclude:native_cut conclude:native_stop"
   }
  },
  "orchestrator": {

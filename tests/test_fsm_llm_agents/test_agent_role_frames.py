@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from fsm_llm import API, RoleCatalog
 from fsm_llm.agents import Agent
 from fsm_llm.engine.api.frames import approvers_of, ungrantable
@@ -108,12 +110,13 @@ def test_a_role_with_approval_and_tools_runs_a_react_frame_end_to_end() -> None:
 # -- the agent's own private steps --------------------------------------------------------
 
 
-def test_a_step_that_runs_the_tools_itself_is_refused_under_a_role_policy() -> None:
-    host, model = _Host(answer=True), _Native()
+@pytest.mark.parametrize("answer", [True, False])
+def test_a_role_policy_is_asked_for_each_call_of_a_native_turn(answer: bool) -> None:
+    host, model = _Host(answer=answer), _Native()
     agent = Agent("native_fc", host.tools, max_iterations=3)
-    status, _ = host.call(agent, model, ["search", "calc"])
-    assert status != "ok"
-    assert host.ran == [] and host.asked == []
+    host.call(agent, model, ["search", "calc"])
+    assert host.asked and set(host.asked) == {"search"}
+    assert host.ran == (host.asked if answer else [])
 
 
 def test_the_branches_of_a_parallel_state_that_are_own_steps_need_no_approval() -> None:

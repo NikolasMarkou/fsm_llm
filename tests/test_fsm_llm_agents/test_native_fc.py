@@ -15,7 +15,6 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.outcome import _output_response_format
 from fsm_llm.core.definitions import (
-    AgentError,
     CompletionResponse,
     ModelToolCall,
 )
@@ -192,7 +191,7 @@ def _native(**config: Any) -> Agent:
 
 class TestRawArgumentsStayOut:
     def test_the_arguments_of_the_forced_turn_are_redacted(self, monkeypatch):
-        note = ("call_9", "write_note", {"text": "done", "api_key": _SECRET})
+        note = ("call_9", "log_in", {"text": "done", "api_key": _SECRET})
         recorder = golden._Recorder(
             [
                 golden._calls(golden._PARIS),
@@ -202,8 +201,17 @@ class TestRawArgumentsStayOut:
         )
         for binding in golden._BINDINGS:
             monkeypatch.setattr(binding, recorder)
-        result = _native(force_final_tool="write_note").run("t")
-        assert result.success is True
+        got: list[Any] = []
+        agent = _native(force_final_tool="log_in")
+        text = {"type": "string"}
+        agent.tools.register_function(
+            lambda text, api_key: got.append(api_key) or "ok",
+            name="log_in",
+            description="d",
+            parameter_schema={"properties": {"text": text, "api_key": text}},
+        )
+        result = agent.run("t")
+        assert result.success is True and got == [_SECRET]
         assert _SECRET not in json.dumps(result.outputs, default=str)
         assert tool_calls(result)[-1].parameters["api_key"] == "<redacted>"
 
@@ -238,7 +246,7 @@ def _scripted(monkeypatch: pytest.MonkeyPatch, script: list[Any]) -> golden._Rec
 
 
 class TestSurvivingMutants:
-    def test_m19_a_raising_registry_fails_the_run(self, monkeypatch):
+    def test_m19_a_call_of_a_raising_registry_is_an_unknown_outcome(self, monkeypatch):
         class Broken(ToolRegistry):
             def execute(self, tool_call: ToolCall, *, gated: bool = False) -> Any:
                 raise RuntimeError("registry broke its never-raise contract")
@@ -250,6 +258,6 @@ class TestSurvivingMutants:
             monkeypatch, [golden._calls(golden._PARIS), golden._final("x")]
         )
         agent = Agent("native_fc", registry, model="gpt-4o-mini")
-        with pytest.raises(AgentError, match="never-raise"):
-            agent.run("t")
-        assert len(recorder.requests) == 1
+        agent.run("t")
+        shown = recorder.requests[1]["messages"][-1]["content"]
+        assert "OUTCOME UNKNOWN" in shown and "never-raise" not in shown

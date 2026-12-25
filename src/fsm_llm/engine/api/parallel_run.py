@@ -48,7 +48,13 @@ from fsm_llm.runtime import to_jsonable
 from .events import event_scope
 from .frames import approver_of
 from .parallel_spawn import is_run_fan_out, settle_runs
-from .primitive_approval import BranchDerivation, cancelled, holds_run, review
+from .primitive_approval import (
+    BranchDerivation,
+    cancelled,
+    holds_run,
+    review,
+    run_ledger,
+)
 from .primitive_run import (
     APPROVAL_AWAITED,
     AWAITING,
@@ -73,9 +79,9 @@ def _clock_spent(api: _ApiSurface, root_id: str, frame_id: str) -> bool:
     deadline = api._run_deadlines.get(root_id)
     if deadline is not None and time.monotonic() >= deadline:
         return True
-    context = api._context
+    shared = run_ledger(api)
     return api.fsm_manager.turn_budget_spent(frame_id) == "seconds" or (
-        context is not None and context.budget_spent() == "seconds"
+        shared is not None and shared.spent() == "seconds"
     )
 
 

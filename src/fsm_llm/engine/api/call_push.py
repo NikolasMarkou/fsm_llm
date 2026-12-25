@@ -58,6 +58,7 @@ from .frames import (
 )
 from .notices import settle_wait
 from .parallel_run import settle_parallel
+from .primitive_approval import run_ledger
 from .primitive_run import settle_primitive
 from .role_frames import ambient_for_call
 from .settle_site import FrameMoved, SettleSite
@@ -83,8 +84,7 @@ def _charge_child_run(api: _ApiSurface, frame_id: str, state_id: str) -> bool:
     """Count the child run of the call request of *state_id* in the frame *frame_id* on the run
     ledger of the API's context; False when ``max_runs`` is spent. A request that is already
     counted (``CallMarks.charged``) is not counted again."""
-    context = getattr(api, "_context", None)
-    ledger = getattr(context, "run_ledger", None) or getattr(context, "budget", None)
+    ledger = run_ledger(api)
     if ledger is None:
         return True
     request = (frame_id, state_id)

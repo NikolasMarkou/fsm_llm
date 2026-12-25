@@ -120,10 +120,10 @@ class TestTheGoldenFile:
             assert golden["g1"][pattern]["placeholders"], pattern
         assert golden["meta"]["placeholder"] == "<{}>"
 
-    def test_native_fc_draws_ten_states_and_a_default_run_has_six(self, golden):
+    def test_native_fc_draws_the_whole_file_and_a_default_run_has_eight(self, golden):
         cell = golden["g1"]["native_fc"]
-        assert len(cell["graph"]["nodes"]) == 10
-        assert cell["real"]["states"] == 6
+        assert len(cell["graph"]["nodes"]) == 14
+        assert cell["real"]["states"] == 8
 
     def test_the_preview_equals_the_real_fsm_but_for_native_fc(self, golden):
         compared = 0

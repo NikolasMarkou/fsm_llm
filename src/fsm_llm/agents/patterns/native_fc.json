@@ -48,14 +48,157 @@
           },
           "transitions": [
             {
+              "target_state": "read_reply",
+              "description": "Read the model's reply"
+            }
+          ]
+        },
+        "read_reply": {
+          "id": "read_reply",
+          "description": "Read the tool calls of the model's reply",
+          "call": {
+            "target": "native_fc_calls",
+            "inputs": {
+              "reply": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "model_reply",
+                      null
+                    ]
+                  }
+                ]
+              }
+            },
+            "returns": {
+              "native_calls": "value.native_calls"
+            },
+            "on_failure": "conclude"
+          },
+          "transitions": [
+            {
               "target_state": "run_tools",
-              "description": "Apply the model's reply"
+              "description": "There are tools to run",
+              "priority": 10,
+              "conditions": [
+                {
+                  "description": "The call ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                },
+                {
+                  "description": "The reply asks for tools",
+                  "logic": {
+                    "!!": [
+                      {
+                        "var": "native_calls"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "conclude",
+              "description": "The step failed",
+              "priority": 20,
+              "conditions": [
+                {
+                  "description": "The step failed",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "record_turn",
+              "description": "The reply asks for none, or for one that cannot run",
+              "priority": 30,
+              "conditions": [
+                {
+                  "description": "The call ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         },
         "run_tools": {
           "id": "run_tools",
-          "description": "Run the model's tool calls or end the loop",
+          "description": "Run the tools the model asked for, one after another",
+          "clear": [
+            "native_results"
+          ],
+          "parallel": {
+            "map": {
+              "over": "native_calls",
+              "choose": {
+                "key": "name",
+                "targets": {
+                  "$": {
+                    "var": "options.tool_targets"
+                  }
+                }
+              },
+              "inputs": "item.arguments"
+            },
+            "max_concurrency": 1,
+            "returns": {
+              "native_results": "value"
+            },
+            "on_failure": "record_turn"
+          },
+          "transitions": [
+            {
+              "target_state": "record_turn",
+              "description": "The tools ran, or some call did not run: write down what there is",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call ended",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "parallel_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "record_turn": {
+          "id": "record_turn",
+          "description": "Write down the tool results or end the loop",
           "call": {
             "target": "native_fc_turn",
             "inputs": {
@@ -64,6 +207,28 @@
                   "secret",
                   {
                     "var": "model_reply"
+                  }
+                ]
+              },
+              "native_calls": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "native_calls",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "native_results": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "native_results",
+                      null
+                    ]
                   }
                 ]
               },
@@ -93,7 +258,7 @@
                 "obj": [
                   "v",
                   {
-                    "var": "visits.run_tools"
+                    "var": "visits.record_turn"
                   }
                 ]
               },
@@ -277,14 +442,157 @@
           },
           "transitions": [
             {
+              "target_state": "read_forced",
+              "description": "Read the forced reply"
+            }
+          ]
+        },
+        "read_forced": {
+          "id": "read_forced",
+          "description": "Read the tool calls of the forced reply",
+          "call": {
+            "target": "native_fc_calls",
+            "inputs": {
+              "reply": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "forced_reply",
+                      null
+                    ]
+                  }
+                ]
+              }
+            },
+            "returns": {
+              "native_calls": "value.native_calls"
+            },
+            "on_failure": "conclude"
+          },
+          "transitions": [
+            {
               "target_state": "run_forced",
-              "description": "Apply the forced turn"
+              "description": "There are tools to run",
+              "priority": 10,
+              "conditions": [
+                {
+                  "description": "The call ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                },
+                {
+                  "description": "The reply asks for tools",
+                  "logic": {
+                    "!!": [
+                      {
+                        "var": "native_calls"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "conclude",
+              "description": "The step failed",
+              "priority": 20,
+              "conditions": [
+                {
+                  "description": "The step failed",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "record_forced",
+              "description": "The reply asks for none, or for one that cannot run",
+              "priority": 30,
+              "conditions": [
+                {
+                  "description": "The call ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         },
         "run_forced": {
           "id": "run_forced",
-          "description": "Run the forced turn's calls",
+          "description": "Run the tools the forced turn asked for, one after another",
+          "clear": [
+            "native_results"
+          ],
+          "parallel": {
+            "map": {
+              "over": "native_calls",
+              "choose": {
+                "key": "name",
+                "targets": {
+                  "$": {
+                    "var": "options.tool_targets"
+                  }
+                }
+              },
+              "inputs": "item.arguments"
+            },
+            "max_concurrency": 1,
+            "returns": {
+              "native_results": "value"
+            },
+            "on_failure": "record_forced"
+          },
+          "transitions": [
+            {
+              "target_state": "record_forced",
+              "description": "The tools ran, or some call did not run: write down what there is",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call ended",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "parallel_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "record_forced": {
+          "id": "record_forced",
+          "description": "Write down the forced turn",
           "call": {
             "target": "native_fc_forced",
             "inputs": {
@@ -293,6 +601,28 @@
                   "secret",
                   {
                     "var": "forced_reply"
+                  }
+                ]
+              },
+              "native_calls": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "native_calls",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "native_results": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "native_results",
+                      null
+                    ]
                   }
                 ]
               },
@@ -478,7 +808,7 @@
               "var": "native_trace"
             },
             "iteration_count": {
-              "var": "visits.run_tools"
+              "var": "visits.record_turn"
             },
             "forced_stop_reason": {
               "if": [
@@ -620,6 +950,14 @@
         "without_repair": {
           "type": "boolean",
           "description": "Drop the output schema repair turn (selects the variant of that name)"
+        },
+        "tool_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 256,
+          "description": "The tool names of the run, the closed list the calls of a turn are chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
         }
       }
     },
@@ -652,21 +990,24 @@
       ],
       "force_final_tool": "sample",
       "without_force_final": false,
-      "without_repair": false
+      "without_repair": false,
+      "tool_targets": [
+        "sample"
+      ]
     },
     "variants": {
       "without_repair": [
         {
           "op": "remove",
-          "path": "/states/run_tools/transitions/1"
+          "path": "/states/record_turn/transitions/1"
         },
         {
           "op": "remove",
-          "path": "/states/run_tools/call/returns/_native_repair_messages"
+          "path": "/states/record_turn/call/returns/_native_repair_messages"
         },
         {
           "op": "remove",
-          "path": "/states/run_forced/transitions/0"
+          "path": "/states/record_forced/transitions/0"
         },
         {
           "op": "remove",
@@ -680,11 +1021,11 @@
       "without_force_final": [
         {
           "op": "remove",
-          "path": "/states/run_tools/transitions/0"
+          "path": "/states/record_turn/transitions/0"
         },
         {
           "op": "remove",
-          "path": "/states/run_tools/call/returns/_native_force_messages"
+          "path": "/states/record_turn/call/returns/_native_force_messages"
         },
         {
           "op": "remove",
@@ -692,7 +1033,15 @@
         },
         {
           "op": "remove",
+          "path": "/states/read_forced"
+        },
+        {
+          "op": "remove",
           "path": "/states/run_forced"
+        },
+        {
+          "op": "remove",
+          "path": "/states/record_forced"
         }
       ]
     }

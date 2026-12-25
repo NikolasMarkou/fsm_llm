@@ -122,6 +122,8 @@ def native_clean(final_context: dict[str, Any]) -> None:
     final_context.setdefault(ContextKeys.AGENT_TRACE, final_context.get(_N.TRACE, []))
     for key in (
         _N.FORCED_REPLY,
+        _N.CALLS,
+        _N.RESULTS,
         _N.TRACE,
         _N.STOP,
         _N.CUT,

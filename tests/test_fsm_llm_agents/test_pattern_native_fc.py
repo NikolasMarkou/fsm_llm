@@ -84,9 +84,13 @@ class TestNativeFcIsAPatternAgent:
         )
         assert _states(fsm) == [
             "call_model",
+            "read_reply",
             "run_tools",
+            "record_turn",
             "force_final",
+            "read_forced",
             "run_forced",
+            "record_forced",
             "repair",
             "check_repair",
             "conclude",
@@ -167,9 +171,13 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
 
         assert _states(fsm) == [
             "call_model",
+            "read_reply",
             "run_tools",
+            "record_turn",
             "force_final",
+            "read_forced",
             "run_forced",
+            "record_forced",
             "repair",
             "check_repair",
             "conclude",
@@ -177,15 +185,19 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
             "done_forced",
             "done_failed",
         ]
-        assert _edges(fsm, "call_model") == ["run_tools"]
-        assert _edges(fsm, "run_tools") == [
+        assert _edges(fsm, "call_model") == ["read_reply"]
+        assert _edges(fsm, "read_reply") == ["run_tools", "conclude", "record_turn"]
+        assert _edges(fsm, "run_tools") == ["record_turn"]
+        assert _edges(fsm, "record_turn") == [
             "force_final",
             "repair",
             "conclude",
             "call_model",
         ]
-        assert _edges(fsm, "force_final") == ["run_forced"]
-        assert _edges(fsm, "run_forced") == ["repair", "conclude"]
+        assert _edges(fsm, "force_final") == ["read_forced"]
+        assert _edges(fsm, "read_forced") == ["run_forced", "conclude", "record_forced"]
+        assert _edges(fsm, "run_forced") == ["record_forced"]
+        assert _edges(fsm, "record_forced") == ["repair", "conclude"]
         assert _edges(fsm, "conclude") == ["done_forced", "done_ok", "done_failed"]
 
     def test_the_variants_are_declared_highest_index_first(self):
@@ -244,23 +256,30 @@ def _call(name: str = "weather", **arguments: Any) -> Any:
 class TestAFailedStepIsTheCallersError:
     """A primitive that does not end ``ok`` ends the run with its own error, never an answer."""
 
-    def test_a_step_past_the_handler_timeout_is_an_agent_error(self):
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda params: time.sleep(0.5), name="slow", description="d"
-        )
-        llm = _ScriptedLLM(_call("slow", a=1), final_reply("never"))
-        agent = Agent(
-            "native_fc",
-            registry,
-            model="m",
-            llm_interface=llm,
-            handler_timeout=0.05,
-        )
+    def test_a_step_that_raises_is_an_agent_error(self, monkeypatch):
+        def broken(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("the parser broke")
 
-        with pytest.raises(AgentError, match="native_fc_turn"):
+        llm = _ScriptedLLM(final_reply("never"))
+        agent = _agent(llm, output_schema=_Out)
+        monkeypatch.setitem(agent._callables, "parse_structured", broken)
+
+        with pytest.raises(AgentError, match="the parser broke"):
             agent.run("go")
         assert len(llm.requests) == 1
+
+    def test_the_handler_timeout_bounds_no_tool_of_the_agent(self):
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda params: time.sleep(0.3) or "late", name="slow", description="d"
+        )
+        llm = _ScriptedLLM(_call("slow", a=1), final_reply("done"))
+        agent = Agent(
+            "native_fc", registry, model="m", llm_interface=llm, handler_timeout=0.1
+        )
+
+        assert agent.run("go").answer == "done"
+        assert llm.requests[1].messages[-1]["content"] == "late"
 
 
 class TestTheStepsAndTheContextOfARun:
@@ -289,8 +308,11 @@ class TestTheStepsAndTheContextOfARun:
             for path in (tmp_path / "logs").glob("*.jsonl")
             for line in path.read_text(encoding="utf-8").splitlines()
         ]
-        private = [x for x in lines if json.loads(x)["type"] == "tool/call"]
+        calls = [x for x in lines if json.loads(x)["type"] == "tool/call"]
+        private = [x for x in calls if "native_fc_" in x]
         assert any("native_fc_turn" in x for x in private)
+        # every call of the model is a call of its own in the log
+        assert sum('"login"' in x for x in calls) == 2
         assert not any(token in x for x in private)
         requests = [
             record["request"]

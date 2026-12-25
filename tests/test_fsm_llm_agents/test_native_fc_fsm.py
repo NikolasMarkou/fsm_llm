@@ -20,7 +20,8 @@ from fsm_llm.agents.constants import (
     StopReason,
 )
 from fsm_llm.agents.native_fc_turns import (
-    run_turn,
+    read_calls,
+    record_turn,
 )
 from fsm_llm.agents.outcome import run_owned_keys
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
@@ -160,10 +161,19 @@ class TestDefinition:
                     if "llm" in state or state["id"] == _S.CONCLUDE:
                         assert not last.get("conditions"), state["id"]
                         continue
-                    assert state["call"]["on_failure"] == _S.CONCLUDE
+                    # a tool that failed is written down; a step that failed ends the loop
+                    form = "parallel" if "parallel" in state else "call"
+                    after = {
+                        _S.RUN_TOOLS: _S.RECORD_TURN,
+                        _S.RUN_FORCED: _S.RECORD_FORCED,
+                    }
+                    ends = after.get(state["id"], _S.CONCLUDE)
+                    assert state[form]["on_failure"] == ends
                     (condition,) = last["conditions"]
                     reads = json.dumps(condition["logic"])
-                    assert reads.count('"var"') == 1 and '"call_result.status"' in reads
+                    assert (
+                        reads.count('"var"') == 1 and f'"{form}_result.status"' in reads
+                    )
 
 
 # --------------------------------------------------------------
@@ -181,7 +191,9 @@ class TestModelLoop:
         tool_message = llm.requests[1].messages[-1]
         assert tool_message["role"] == "tool"
         assert tool_message["content"].startswith("[TOOL FAILED] Error: ")
-        assert "disk full" in tool_message["content"]
+        # the reason, never the tool's own error text
+        assert "'broken' failed" in tool_message["content"]
+        assert "disk full" not in tool_message["content"]
 
     def test_trace_is_redacted_but_the_tool_gets_the_real_arguments(self) -> None:
         tools = _Tools()
@@ -206,7 +218,7 @@ class TestModelLoop:
 
 
 class TestRunTurn:
-    """``run_turn`` checks the whole turn before any call runs."""
+    """``read_calls`` checks the whole turn before the graph runs any call of it."""
 
     def _context(self, *calls: Any, turns: int = 1) -> dict[str, Any]:
         return {
@@ -219,12 +231,13 @@ class TestRunTurn:
             "turns": turns,
         }
 
-    def _turn(
-        self, tools: ToolRegistry, context: dict[str, Any], limit: int = 5
-    ) -> dict[str, Any]:
-        return run_turn(
-            context,
-            tools=tools,
+    def _turn(self, context: dict[str, Any], limit: int = 5) -> dict[str, Any]:
+        read = read_calls(
+            {"reply": context[_K.MODEL_REPLY]}, fit=lambda name, given: given
+        )
+        results = [{"status": "ok", "value": n} for n in range(len(read[_K.CALLS]))]
+        return record_turn(
+            {**context, **read, _K.RESULTS: results},
             max_tool_turns=limit,
             force_final_tool=None,
             parse_structured=None,
@@ -238,20 +251,45 @@ class TestRunTurn:
             "add",
         ]:
             with subtests.test(bad=bad):
-                tools = _Tools()
                 good = {"id": "c1", "name": "lookup", "arguments": {"word": "x"}}
                 context = self._context(good, bad)
-                delta = self._turn(tools.registry, context)
-                assert tools.log == []
+                delta = self._turn(context)
                 assert delta[_K.LOOP_END] == NativeLoopEnd.MALFORMED
                 assert delta[_K.TRANSCRIPT] == context[_K.TRANSCRIPT]
                 assert delta[_K.TRACE] == []
 
-    def test_the_turn_limit_ends_the_loop(self) -> None:
-        tools = _Tools()
+    def test_a_turn_of_more_calls_than_a_state_runs_is_malformed(self) -> None:
+        call = {"id": "c", "name": "add", "arguments": {"a": 1, "b": 1}}
+        assert len(self._turn(self._context(*[call] * 64))[_K.TRACE]) == 64
+        delta = self._turn(self._context(*[call] * 65))
+        assert delta[_K.LOOP_END] == NativeLoopEnd.MALFORMED and delta[_K.TRACE] == []
+
+    def test_a_call_that_never_started_is_not_answered(self) -> None:
         call = {"id": "c1", "name": "add", "arguments": {"a": 1, "b": 1}}
-        delta = self._turn(tools.registry, self._context(call, turns=4), limit=5)
+        context = self._context(call, {**call, "id": "c2"})
+        calls = [{"name": "add", "arguments": {}}] * 2
+        stopped = {"status": "failed", "reason": "budget_spent", "value": None}
+        delta = record_turn(
+            {
+                **context,
+                _K.CALLS: calls,
+                _K.RESULTS: [{"status": "ok", "value": "2"}, stopped],
+            },
+            max_tool_turns=5,
+            force_final_tool=None,
+            parse_structured=None,
+        )
+        assert [m["role"] for m in delta[_K.TRANSCRIPT]] == [
+            "user",
+            "assistant",
+            "tool",
+        ]
+        assert len(delta[_K.TRACE]) == 1
+
+    def test_the_turn_limit_ends_the_loop(self) -> None:
+        call = {"id": "c1", "name": "add", "arguments": {"a": 1, "b": 1}}
+        delta = self._turn(self._context(call, turns=4), limit=5)
         assert delta[_K.LOOP_END] == "" and delta[_K.STOP] == ""
-        delta = self._turn(tools.registry, self._context(call, turns=4), limit=4)
+        delta = self._turn(self._context(call, turns=4), limit=4)
         assert delta[_K.LOOP_END] == NativeLoopEnd.EXHAUSTED
         assert delta[_K.STOP] == StopReason.MAX_ITERATIONS.value

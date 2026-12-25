@@ -137,6 +137,13 @@ class _Refused(Exception):
         self.reason = reason
 
 
+def run_ledger(api: _ApiSurface) -> Any:
+    """The shared budget of the run of *api*, or ``None``: a leg of an executable carries it
+    as ``run_ledger``, a host's ``API(context=)`` as the ``budget`` of its context."""
+    context = getattr(api, "_context", None)
+    return getattr(context, "run_ledger", None) or getattr(context, "budget", None)
+
+
 def cancelled(api: _ApiSurface) -> bool:
     """Whether the run's cancel token (``API(context=)``) is set; no context has no token."""
     token = getattr(getattr(api, "_context", None), "cancel", None)

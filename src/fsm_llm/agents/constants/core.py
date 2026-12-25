@@ -189,11 +189,11 @@ class Defaults(_ToolDefaults):
     # check fires.
     FSM_BUDGET_MULTIPLIER = 3
     # Native function calling (the ``native_fc`` file): core steps per model
-    # loop turn (``call_model`` then ``run_tools``) and the steps allowed on
+    # loop turn (the model, its calls read, run and written down) and the steps allowed on
     # top of them (the forced-tool and repair turns, each with the state that
     # applies its reply, and the edge to the outcome). Step ceiling = per turn x max_iterations + post-loop.
-    NATIVE_FC_STEPS_PER_TURN = 2
-    NATIVE_FC_POST_LOOP_STEPS = 5
+    NATIVE_FC_STEPS_PER_TURN = 4
+    NATIVE_FC_POST_LOOP_STEPS = 12
 
     # Reflexion
     MAX_REFLECTIONS = 3

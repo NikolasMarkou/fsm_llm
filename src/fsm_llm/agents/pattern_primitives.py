@@ -27,7 +27,12 @@ from fsm_llm.agents.auto_memory_steps import (
     is_memory_file,
 )
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
-from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
+from fsm_llm.agents.native_fc_turns import (
+    check_repair,
+    read_calls,
+    record_forced,
+    record_turn,
+)
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
 from fsm_llm.agents.outcome import run_owned_keys
 from fsm_llm.agents.parallel_react_steps import BATCH_STEPS, record_batch
@@ -42,7 +47,7 @@ from fsm_llm.agents.plan_execute_steps import (
     pick_tool,
 )
 from fsm_llm.agents.rewoo_plan import next_step
-from fsm_llm.agents.run_guards import RunScope, run_stopped, scope_of
+from fsm_llm.agents.run_guards import RunScope, scope_of
 from fsm_llm.agents.self_consistency_steps import take_sample, tally
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import fitted_input, has_tools
@@ -72,6 +77,7 @@ __all__ = [
     "DELEGATE_TOOL",
     "DESCRIBE_TOOL",
     "DISPATCHING_STEPS",
+    "NATIVE_CALLS_TOOL",
     "NATIVE_FORCED_TOOL",
     "NATIVE_REPAIR_TOOL",
     "NATIVE_TURN_TOOL",
@@ -110,7 +116,9 @@ SAMPLE_TOOL = "self_consistency_sample"
 VOTE_TOOL = "self_consistency_vote"
 #: The primitive of ``patterns/parallel_react.json``: write down what a batch of tools returned.
 RECORD_TOOL = "parallel_react_record"
-#: The primitives of ``patterns/native_fc.json``: apply the reply of each of its three model turns.
+#: The primitives of ``patterns/native_fc.json``: read the calls of a reply, then write down each of
+#: its three model turns.
+NATIVE_CALLS_TOOL = "native_fc_calls"
 NATIVE_TURN_TOOL = "native_fc_turn"
 NATIVE_FORCED_TOOL = "native_fc_forced"
 NATIVE_REPAIR_TOOL = "native_fc_repair"
@@ -221,13 +229,16 @@ def _parser(agent: Agent) -> Callable[[str], Any] | None:
 
 def _bind_native_turn(agent: Agent) -> _Body:
     return partial(
-        run_turn,
-        tools=_tools_of(agent, NATIVE_TURN_TOOL),
+        record_turn,
         max_tool_turns=agent.config.max_iterations,
         force_final_tool=agent.config.force_final_tool,
         parse_structured=_parser(agent),
-        stopped=partial(run_stopped, agent),
     )
+
+
+def _fitting(agent: Agent) -> Callable[[str, Any], dict[str, Any]]:
+    """What makes the argument object of a call from the tool's name and the model's input."""
+    return partial(fitted_input, agent.tools)
 
 
 _NATIVE = NativeFCContextKeys
@@ -293,9 +304,19 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Write down what a batch of tools returned.",
         beside_tools=True,
     ),
+    NATIVE_CALLS_TOOL: _Primitive(
+        reads=("reply",),
+        writes=(_NATIVE.CALLS,),
+        bind=lambda agent: partial(read_calls, fit=_fitting(agent)),
+        description="Read the tool calls of a reply.",
+        critical=True,
+        beside_tools=True,
+    ),
     NATIVE_TURN_TOOL: _Primitive(
         reads=(
             _NATIVE.MODEL_REPLY,
+            _NATIVE.CALLS,
+            _NATIVE.RESULTS,
             _NATIVE.TRANSCRIPT,
             _NATIVE.TRACE,
             "turns",
@@ -314,22 +335,24 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
             _NATIVE.CUT,
         ),
         bind=_bind_native_turn,
-        description="Run the calls of the model's reply.",
+        description="Write down the calls of the model's turn, or end the loop.",
         callables=("parse_structured",),
         critical=True,
-        dispatches=True,
+        beside_tools=True,
     ),
     NATIVE_FORCED_TOOL: _Primitive(
-        reads=(_NATIVE.FORCED_REPLY, _NATIVE.TRACE, CONTEXT_KEY_CUT_OFF),
-        writes=(_NATIVE.TRACE, _NATIVE.FORCE_PENDING, _NATIVE.CUT),
-        bind=lambda agent: partial(
-            run_forced,
-            tools=_tools_of(agent, NATIVE_FORCED_TOOL),
-            stopped=partial(run_stopped, agent),
+        reads=(
+            _NATIVE.FORCED_REPLY,
+            _NATIVE.CALLS,
+            _NATIVE.RESULTS,
+            _NATIVE.TRACE,
+            CONTEXT_KEY_CUT_OFF,
         ),
-        description="Run the calls of the forced turn.",
+        writes=(_NATIVE.TRACE, _NATIVE.FORCE_PENDING, _NATIVE.CUT),
+        bind=lambda agent: record_forced,
+        description="Write down the calls of the forced turn.",
         critical=True,
-        dispatches=True,
+        beside_tools=True,
     ),
     NATIVE_REPAIR_TOOL: _Primitive(
         reads=(
@@ -362,7 +385,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
             ContextKeys.TOOL_INPUT,
             ContextKeys.PLAN_PENDING,
         ),
-        bind=lambda agent: partial(next_step, fit=partial(fitted_input, agent.tools)),
+        bind=lambda agent: partial(next_step, fit=_fitting(agent)),
         description="Write down the last step of the plan and prepare the next.",
         beside_tools=True,
     ),

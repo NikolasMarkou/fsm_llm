@@ -49,8 +49,9 @@ def call_outcome(tool_name: str, record: Any) -> tuple[str, str]:
     The text of a call that did not succeed says its reason, never the tool's own
     error: the engine writes that text nowhere.
     """
-    if not isinstance(record, dict):
-        return f"Error: Tool {tool_name!r} did not run", ToolRunStatus.FAILED
+    if not isinstance(record, dict):  # its state broke off: nobody knows how far it got
+        text = f"Error: Tool {tool_name!r} gave no result; its outcome is unknown"
+        return text, ToolRunStatus.UNKNOWN
     if record.get("status") == Status.OK.value:
         text = smart_truncate(str(record.get("value")), Defaults.MAX_OBSERVATION_LENGTH)
         return text, ToolRunStatus.SUCCESS

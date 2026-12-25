@@ -24,9 +24,13 @@ class SelfConsistencyStates:
 class NativeFCStates:
     """States in the native function-calling FSM (the ``native_fc`` file)."""
 
+    READ_REPLY = "read_reply"
     RUN_TOOLS = "run_tools"
+    RECORD_TURN = "record_turn"
     FORCE_FINAL = "force_final"
+    READ_FORCED = "read_forced"
     RUN_FORCED = "run_forced"
+    RECORD_FORCED = "record_forced"
     REPAIR = "repair"
     CHECK_REPAIR = "check_repair"
     CONCLUDE = "conclude"
@@ -39,9 +43,13 @@ class NativeFCStates:
     # so the clock is checked before each one.
     SECONDS_EXEMPT = frozenset(
         {
+            READ_REPLY,
             RUN_TOOLS,
+            RECORD_TURN,
             FORCE_FINAL,
+            READ_FORCED,
             RUN_FORCED,
+            RECORD_FORCED,
             REPAIR,
             CHECK_REPAIR,
             CONCLUDE,
@@ -73,6 +81,9 @@ class NativeFCContextKeys:
     MODEL_REPLY = "model_reply"
     FORCED_REPLY = "forced_reply"
     REPAIR_REPLY = "repair_reply"
+    # The calls of the reply just read, as the graph applies them, and what they returned.
+    CALLS = "native_calls"
+    RESULTS = "native_results"
     # The run's answer: the final turn's text, or a repair that parsed.
     ANSWER = "native_answer"
     # How the model loop ended (a ``NativeLoopEnd`` value); "" while it runs.

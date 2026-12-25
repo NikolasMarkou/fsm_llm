@@ -16,6 +16,14 @@ from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import fsm_for_run
 
 
+def _named(names: Sequence[str]) -> ToolRegistry:
+    """A registry that holds a tool of each name: the graph lists the names it may run."""
+    tools = ToolRegistry()
+    for name in names:
+        tools.register_function(lambda params: "x", name=name, description="d")
+    return tools
+
+
 def build_native_fc_fsm(
     tool_schemas: Sequence[dict[str, Any]],
     *,
@@ -27,7 +35,7 @@ def build_native_fc_fsm(
     forced and repair states exist only when due) and *instructions* as the system message."""
     return pattern_fsm(
         load_envelope("native_fc"),
-        tools=None,
+        tools=_named([schema["function"]["name"] for schema in tool_schemas]),
         options=native_fc_options(tool_schemas, force_final_tool, repair),
         variables={"system_message": instructions},
     )
