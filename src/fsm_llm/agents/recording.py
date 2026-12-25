@@ -6,8 +6,15 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from fsm_llm.agents.constants import OBSERVATION_ENTRY, ContextKeys, Defaults
+from fsm_llm.agents.constants import (
+    OBSERVATION_ENTRY,
+    ContextKeys,
+    Defaults,
+    ToolObservationPrefix,
+    ToolRunStatus,
+)
 from fsm_llm.agents.tools import normalize_tool_input
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.logging import logger
 from fsm_llm.tools import redact_secret_entries, smart_truncate
 
@@ -23,6 +30,45 @@ def trace_entry(
         "observation": observation,
         "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
+
+
+#: What is said of a tool call that did not succeed, by its reason; any other reason is named.
+_WHY = {
+    Reason.TOOL_TIMEOUT.value: "stopped waiting; its outcome is unknown",
+    Reason.APPROVAL_DENIED.value: "was refused by the human approver and was not "
+    "performed",
+    Reason.INPUTS_MISSING.value: "did not run: its arguments do not fit its parameters",
+    Reason.UNKNOWN_TARGET.value: "does not exist",
+}
+
+
+def call_outcome(tool_name: str, record: Any) -> tuple[str, str]:
+    """``(text, ToolRunStatus)`` of one tool call, from its record or its branch entry.
+
+    The text of a call that did not succeed says its reason, never the tool's own
+    error: the engine writes that text nowhere.
+    """
+    if not isinstance(record, dict):
+        return f"Error: Tool {tool_name!r} did not run", ToolRunStatus.FAILED
+    if record.get("status") == Status.OK.value:
+        text = smart_truncate(str(record.get("value")), Defaults.MAX_OBSERVATION_LENGTH)
+        return text, ToolRunStatus.SUCCESS
+    reason = record.get("reason")
+    timed_out = reason == Reason.TOOL_TIMEOUT.value
+    return (
+        f"Error: Tool {tool_name!r} {_WHY.get(str(reason), f'failed ({reason})')}",
+        ToolRunStatus.UNKNOWN if timed_out else ToolRunStatus.FAILED,
+    )
+
+
+def call_observation(tool_name: str, record: Any) -> tuple[str, str]:
+    """``call_outcome`` as the model is shown it: a call that did not succeed is prefixed."""
+    text, status = call_outcome(tool_name, record)
+    if status == ToolRunStatus.SUCCESS:
+        return text, status
+    unknown = status == ToolRunStatus.UNKNOWN
+    prefix = ToolObservationPrefix.OUTCOME_UNKNOWN if unknown else None
+    return f"{prefix or ToolObservationPrefix.FAILED} {text}", status
 
 
 def call_label(tool_name: Any, tool_input: Any) -> str:

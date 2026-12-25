@@ -40,11 +40,11 @@ from fsm_llm.agents.plan_execute_steps import (
     describe_step,
     make_result_checker,
 )
-from fsm_llm.agents.rewoo_plan import execute_plans
+from fsm_llm.agents.rewoo_plan import next_step
 from fsm_llm.agents.run_guards import RunScope, run_stopped, scope_of
 from fsm_llm.agents.self_consistency_steps import take_sample, tally
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
-from fsm_llm.agents.tools import has_tools
+from fsm_llm.agents.tools import fitted_input, has_tools
 from fsm_llm.agents.verify_steps import (
     VERIFICATION_KEY,
     VERIFY_RESULT_KEY,
@@ -79,6 +79,7 @@ __all__ = [
     "SAMPLE_TOOL",
     "VOTE_TOOL",
     "applied_primitives",
+    "applies_tools",
     "last_reply",
     "memory_primitives",
     "plan_step_ceiling",
@@ -92,8 +93,8 @@ __all__ = [
     "with_private_steps_unasked",
 ]
 
-#: The primitive ``patterns/rewoo.json`` applies: it runs the whole plan.
-PLAN_TOOL = "rewoo_execute"
+#: The primitive ``patterns/rewoo.json`` applies between two tool calls of a plan.
+PLAN_TOOL = "rewoo_next"
 #: The primitives of ``patterns/plan_execute.json``: describe the step, run and check it.
 DESCRIBE_TOOL = "plan_execute_describe"
 CHECK_TOOL = "plan_execute_check"
@@ -136,14 +137,6 @@ def _tools_of(agent: Agent, name: str) -> ToolRegistry:
     if agent.tools is None:
         raise AgentError(f"{name} needs the run's tools and the agent has none")
     return agent.tools
-
-
-def _bind_plan(agent: Agent) -> _Body:
-    return partial(
-        execute_plans,
-        tools=_tools_of(agent, PLAN_TOOL),
-        stopped=partial(run_stopped, agent),
-    )
 
 
 def _bind_check(agent: Agent) -> _Body:
@@ -350,15 +343,25 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         critical=True,
     ),
     PLAN_TOOL: _Primitive(
-        reads=(ContextKeys.PLAN_BLUEPRINT,),
+        reads=(
+            ContextKeys.PLAN_BLUEPRINT,
+            ContextKeys.EVIDENCE,
+            ContextKeys.EVIDENCE_STATUS,
+            ContextKeys.REWOO_TRACE,
+            ContextKeys.ACT_RESULT,
+            "turn",
+        ),
         writes=(
             ContextKeys.EVIDENCE,
             ContextKeys.EVIDENCE_STATUS,
             ContextKeys.REWOO_TRACE,
+            ContextKeys.TOOL_NAME,
+            ContextKeys.TOOL_INPUT,
+            ContextKeys.PLAN_PENDING,
         ),
-        bind=_bind_plan,
-        description="Run every step of the plan.",
-        dispatches=True,
+        bind=lambda agent: partial(next_step, fit=partial(fitted_input, agent.tools)),
+        description="Write down the last step of the plan and prepare the next.",
+        beside_tools=True,
     ),
     DESCRIBE_TOOL: _Primitive(
         reads=(
@@ -555,6 +558,16 @@ def step_result_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
     )
 
 
+def applies_tools(envelope: ExecutableEnvelope) -> bool:
+    """True for a file whose own ``call`` or ``parallel`` states apply the agent's tools.
+
+    Such a file takes them as an option: ``tools`` or the closed list ``tool_targets``.
+    """
+    return bool(
+        {"tools", "tool_targets"} & set(envelope.body.options_schema.properties)
+    )
+
+
 def runs_tools(names: Sequence[str]) -> bool:
     """True when one of the private primitives *names* runs the agent's tools."""
     return any(_PRIMITIVES[name].runs_tools for name in names)
@@ -584,7 +597,7 @@ def primitive_registry(
     agent: Agent,
     *,
     timeout_seconds: float | None = None,
-    base: ToolRegistry | None = None,
+    base: Any = None,
 ) -> ToolRegistry:
     """A NEW registry of the private primitives and steps of *agent*'s file.
 

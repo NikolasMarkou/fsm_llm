@@ -138,6 +138,8 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
         out["tools"] = private = primitive_registry(
             agent,
             timeout_seconds=tool_timeout(agent._host.handler_timeout),
+            # a tool the graph applies beside them is recorded as text
+            base=None if agent.tools is None else ShownResults(agent.tools),
         )
         _serve_catalog(out, agent._host.roles, private)
     elif found := check_host_tools(agent.envelope, agent._options, agent.tools):

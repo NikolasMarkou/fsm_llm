@@ -64,6 +64,7 @@ from fsm_llm.agents.pattern_inputs import (
 from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
     applied_primitives,
+    applies_tools,
     last_reply,
     plan_step_ceiling,
     runs_tools,
@@ -459,7 +460,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             owned=run_owned_keys(graph_run_output_keys(envelope)),
         )
         # a private primitive calls `execute(call)` with no grant: nothing passes `gated=` then
-        if not primitives:
+        if not primitives or applies_tools(envelope):
             # an agent that reads `execute` needs the gated keyword (see `refuse_execute_without_gated`)
             refuse_execute_without_gated(self.tools)
         hidden = graph_run_output_keys(envelope)

@@ -8,11 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.agents.constants import ContextKeys, Defaults, ToolRunStatus
-from fsm_llm.agents.recording import call_label, record_tool_step
-from fsm_llm.core.codes import Reason
-from fsm_llm.tools import redact_secret_entries, smart_truncate
-from fsm_llm.tools.models import ToolObservationPrefix
+from fsm_llm.agents.constants import ContextKeys, ToolRunStatus
+from fsm_llm.agents.recording import call_label, call_observation, record_tool_step
+from fsm_llm.tools import redact_secret_entries
 
 __all__ = ["BATCH_STEPS", "record_batch"]
 
@@ -26,23 +24,10 @@ _CUT_NOTE = "[this result was cut: it was over its share of what a batch may ret
 
 def _shown(name: str, entry: Any) -> tuple[str, str]:
     """The observation text and the ``ToolRunStatus`` of one branch entry."""
-    if not isinstance(entry, dict):
-        return (
-            f"{ToolObservationPrefix.FAILED} Error: Tool {name!r} did not run",
-            ToolRunStatus.FAILED,
-        )
-    if entry.get("status") == "ok":
-        shown = smart_truncate(str(entry.get("value")), Defaults.MAX_OBSERVATION_LENGTH)
-        if (
-            entry.get("truncated") is True
-        ):  # the engine cut it: say so, then show the head
-            shown = f"{_CUT_NOTE} {shown}"
-        return shown, ToolRunStatus.SUCCESS
-    if entry.get("reason") == Reason.TOOL_TIMEOUT.value:
-        text = f"Error: Tool {name!r} stopped waiting; its outcome is unknown"
-        return f"{ToolObservationPrefix.OUTCOME_UNKNOWN} {text}", ToolRunStatus.UNKNOWN
-    text = f"Error: Tool {name!r} failed ({entry.get('reason')})"
-    return f"{ToolObservationPrefix.FAILED} {text}", ToolRunStatus.FAILED
+    text, status = call_observation(name, entry)
+    if isinstance(entry, dict) and entry.get("truncated") is True:
+        text = f"{_CUT_NOTE} {text}"  # the engine cut it: say so, then show the head
+    return text, status
 
 
 def record_batch(context: dict[str, Any]) -> dict[str, Any]:

@@ -292,13 +292,15 @@
  },
  "rewoo": {
   "default": {
+   "error undeclared-input": "next_step:act_result next_step:evidence",
    "error undeclared-read": "plan_all:_cut_off",
    "warning silent-state": "plan_all plan_cut",
-   "warning ungated-key": "plan_all"
+   "warning ungated-key": "plan_all",
+   "warning validator-warning": "act"
   },
   "document": {
-   "warning body": "plan_all",
-   "warning contract/undeclared-input": "plan_cut:agent_trace plan_cut:rewoo_trace solve:agent_trace",
+   "warning body": "act plan_all",
+   "warning contract/undeclared-input": "next_step:act_result next_step:evidence next_step:evidence_status next_step:rewoo_trace plan_cut:agent_trace plan_cut:rewoo_trace solve:agent_trace",
    "warning contract/undeclared-read": "plan_all:_cut_off"
   }
  },

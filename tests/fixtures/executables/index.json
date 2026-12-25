@@ -155,14 +155,14 @@
     "sha256": "fb2de18db29c038fd6d138013df43c2d1116783bfb950012c5f247d6b66f8dcc"
   },
   "agents/rewoo": {
-    "digest64": "fdd2c6b9a2b78f7baf55ac6bcdcd89cbd3790d2054d529b592f5db37ae64b0f9",
-    "fsm_id": "fsm_rewoo_agent_fdd2c6b9",
-    "sha256": "9a95298577bec5fa65b6ba11d8c7486c9e7ca0121a62ba5c4f47b2e3a0f2b745"
+    "digest64": "6293dae771c17cbd8a8c420f3f4762d8f72eeb87c947437136aae87bd277f7ff",
+    "fsm_id": "fsm_rewoo_agent_6293dae7",
+    "sha256": "6b206de950c199e3cd80bcc8207353d0edeac14adb109bb08599a6d43e038515"
   },
   "agents/rewoo_task_keys": {
-    "digest64": "0bf0cd17501bb755ad1027d2bde064b593b54cd036e0cbe1e67ca9ccb28f59ff",
-    "fsm_id": "fsm_rewoo_agent_0bf0cd17",
-    "sha256": "66ed5ff0f2e5c4391b9d843525416f1d955db39cb1bd89fd1bf6502f38db0a54"
+    "digest64": "d70f89c146b8c9117f560c7b613bd2bea9bf34c5cdb5474f96050e674594b1fb",
+    "fsm_id": "fsm_rewoo_agent_d70f89c1",
+    "sha256": "6570aecd030b5f618eeba1633c90358a41a1bcf419d42dfd3a27ca543bce5e46"
   },
   "agents/self_consistency": {
     "digest64": "221a448920965fbcff80d1fc7ca523ed79a9964a52fba2e2371715c40b27f4f0",

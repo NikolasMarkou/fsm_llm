@@ -16,15 +16,17 @@ from fsm_llm.agents.pattern_primitives import (
 )
 from fsm_llm.agents.rewoo_plan import (
     evidence_id,
-    execute_plans,
+    next_step,
     substitute_evidence_refs,
 )
+from fsm_llm.agents.tools import fitted_input
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.state_kinds import raw_conversation
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.tools import ToolCall, ToolRegistry
+from fsm_llm.testing import PathRecorder
+from fsm_llm.tools import ToolRegistry
 from fsm_llm.tools.models import handler_tool
 from tests import pattern_runs as runs
 from tests import rewoo_rows as rows
@@ -105,12 +107,12 @@ class TestTheFsmAndTheSeedOfARun:
             if raw_conversation(st).get("response_instructions")
         ] == ["solve"]
 
-    def test_no_handler_is_registered_and_only_the_primitive_is_a_named_tool(self):
+    def test_the_primitive_is_beside_the_tools_and_never_among_them(self):
         agent = _agent()
 
         kwargs = graph_api_kwargs(agent)
 
-        assert kwargs["tools"].tool_names == [PLAN_TOOL]
+        assert set(kwargs["tools"].tool_names) == {PLAN_TOOL, *agent.tools.tool_names}
         assert kwargs["tools"] is not graph_api_kwargs(agent)["tools"]
         assert PLAN_TOOL not in agent.tools.tool_names
 
@@ -118,35 +120,81 @@ class TestTheFsmAndTheSeedOfARun:
 _PLAN_STEP = {"plan_id": "#E1", "tool_name": "search", "tool_input": {"x": "1"}}
 
 
-class TestTheExecutor:
-    def test_it_runs_the_plan_with_the_tools_of_the_run(self):
-        done = execute_plans({ContextKeys.PLAN_BLUEPRINT: [_PLAN_STEP]}, runs._tools())
+def _next(plan: list[Any], turn: int, record: Any = None, **held: Any) -> dict:
+    tools = runs._tools()
+    return next_step(
+        {
+            ContextKeys.PLAN_BLUEPRINT: plan,
+            ContextKeys.ACT_RESULT: record,
+            "turn": turn,
+            **held,
+        },
+        fit=lambda name, raw: fitted_input(tools, name, raw),
+    )
 
-        assert done[ContextKeys.EVIDENCE] == {"E1": "result"}
-        assert done[ContextKeys.EVIDENCE_STATUS][0]["success"] is True
-        assert done[ContextKeys.REWOO_TRACE][0]["tool_name"] == "search"
-        assert substitute_evidence_refs("#E1!", {"E1": "r"}) == "r!"
 
-    def test_a_flagged_tool_stops_it_before_the_next_step(self):
-        ran: list[str] = []
-        tools = ToolRegistry()
+class TestTheStepBetweenTwoToolCalls:
+    def test_it_prepares_a_call_and_writes_down_the_one_before(self):
+        plan = [_PLAN_STEP, {"tool_name": "search", "tool_input": {"x": "got #E1"}}]
 
-        def first(params: dict[str, Any]) -> str:
-            ran.append("first")
-            tools.register_function(
-                lambda p: ran.append("pay"),
-                name="pay",
-                description="d",
-                requires_approval=True,
-            )
-            return "ok"
+        first = _next(plan, 1)
+        assert first[ContextKeys.PLAN_PENDING] is True
+        assert first[ContextKeys.TOOL_NAME] == "search"
+        assert first[ContextKeys.TOOL_INPUT] == {"x": "1"}
+        assert first[ContextKeys.EVIDENCE] == {}
 
-        tools.register_function(first, name="first", description="d")
-        plan = [{"tool_name": "first"}, {"tool_name": "pay"}]
+        second = _next(plan, 2, {"status": "ok", "value": "result"})
+        assert second[ContextKeys.EVIDENCE] == {"E1": "result"}
+        assert second[ContextKeys.EVIDENCE_STATUS][0]["success"] is True
+        assert second[ContextKeys.TOOL_INPUT] == {"x": "got result"}
 
-        with pytest.raises(AgentError, match="no human-in-the-loop approval"):
-            execute_plans({ContextKeys.PLAN_BLUEPRINT: plan}, tools)
-        assert ran == ["first"]
+        last = _next(
+            plan,
+            3,
+            {"status": "failed", "reason": "tool_timeout"},
+            **{
+                k: second[k]
+                for k in (
+                    ContextKeys.EVIDENCE,
+                    ContextKeys.EVIDENCE_STATUS,
+                    ContextKeys.REWOO_TRACE,
+                )
+            },
+        )
+        assert last[ContextKeys.PLAN_PENDING] is False
+        assert last[ContextKeys.TOOL_NAME] == "" and last[ContextKeys.TOOL_INPUT] == {}
+        assert [s["success"] for s in last[ContextKeys.EVIDENCE_STATUS]] == [
+            True,
+            False,
+        ]
+        assert "outcome is unknown" in last[ContextKeys.EVIDENCE]["E2"]
+
+    def test_every_tool_of_a_plan_is_a_call_the_graph_applied(self):
+        """One ``act`` record per step in the event log: no tool runs where no approver sees it."""
+        seen = PathRecorder()
+        result = Agent(
+            "rewoo",
+            runs._tools(),
+            llm_interface=rows.PlanModel([_PLAN_STEP] * 3),
+            event_log=seen.event_log,
+        ).run("go")
+
+        assert len(result.outputs[ContextKeys.EVIDENCE_STATUS]) == 3
+        assert list(seen.path(seen.frames[0]))[1:-1] == [
+            *("next_step", "act") * 3,
+            "next_step",
+        ]
+
+    def test_a_plan_of_ten_steps_fits_the_ceiling_of_one_iteration(self):
+        result = Agent(
+            "rewoo",
+            runs._tools(),
+            llm_interface=rows.PlanModel([_PLAN_STEP] * 12),
+            max_iterations=1,
+        ).run("go")
+
+        assert len(result.outputs[ContextKeys.EVIDENCE_STATUS]) == 10
+        assert result.detail["stop_reason"] == "max_iterations"
 
     def test_the_evidence_id_of_a_plan_step(self, subtests):
         for raw, want in [
@@ -195,19 +243,6 @@ class TestTheWrapper:
         assert seen == [{"here": "h"}]
         assert tool.parameter_schema["required"] == ["here", "gone"]
         assert tool.timeout_seconds == 2.0 and not tool.requires_approval
-
-    def test_the_registry_runs_the_primitive_as_one_tool(self):
-        registry = graph_api_kwargs(_agent())["tools"]
-
-        out = registry.execute(
-            ToolCall(
-                tool_name=PLAN_TOOL,
-                parameters={ContextKeys.PLAN_BLUEPRINT: {"v": [_PLAN_STEP]}},
-            )
-        )
-
-        assert out.success, out.error
-        assert out.result[ContextKeys.EVIDENCE] == {"E1": "result"}
 
 
 class TestTheRun:
@@ -259,14 +294,13 @@ class TestAgainstTheHandlerAgent:
         holders = [k for k, v in result.outputs.items() if "hunter2" in repr(v)]
         assert holders == [ContextKeys.PLAN_BLUEPRINT]
 
-    def test_a_shared_step_budget_is_charged_three_steps(self, subtests):
-        """The one difference: the handler agent took two core steps. A spent budget is the value
-        ``aborted`` (D-004 of plan f2de25c6), no longer a raised ``BudgetExhaustedError``.
-        """
+    def test_a_shared_step_budget_is_charged_four_steps_per_tool(self, subtests):
+        """Three steps for the plan, the last look at it and the answer, and four per tool. A
+        spent budget is the value ``aborted``."""
         for budget, calls, status in [
-            (1, 0, "aborted"),
-            (2, 1, "aborted"),
-            (3, 1, "ok"),
+            (3, 0, "aborted"),
+            (6, 1, "aborted"),
+            (7, 1, "ok"),
         ]:
             with subtests.test(budget=budget, calls=calls, status=status):
                 ran: list[Any] = []

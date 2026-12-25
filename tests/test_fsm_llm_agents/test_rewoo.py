@@ -62,7 +62,7 @@ class TestREWOOEvidenceSubstitution:
 
 
 class TestREWOOPlanExecution:
-    """Tests for the plan executor (the body of the primitive ``rewoo_execute``)."""
+    """A run over a plan that holds no step."""
 
     def test_execute_empty_plan(self):
         registry = _make_registry()
@@ -70,7 +70,6 @@ class TestREWOOPlanExecution:
         context = {ContextKeys.PLAN_BLUEPRINT: [], ContextKeys.AGENT_TRACE: []}
         result = execute_all_plans(agent, context)
         assert result[ContextKeys.EVIDENCE] == {}
-        assert ContextKeys.ITERATION_COUNT not in result
 
     def test_execute_non_list_plan_returns_empty(self):
         registry = _make_registry()

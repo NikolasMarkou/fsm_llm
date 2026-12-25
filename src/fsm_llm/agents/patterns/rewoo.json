@@ -81,23 +81,78 @@
               ]
             },
             {
-              "target_state": "execute_plans",
+              "target_state": "next_step",
               "description": "Plan is complete, proceed to execution",
               "priority": 100
             }
           ]
         },
-        "execute_plans": {
-          "id": "execute_plans",
-          "description": "Execute all planned tool calls sequentially",
+        "next_step": {
+          "id": "next_step",
+          "description": "Write down the last tool call and prepare the next one of the plan",
           "call": {
-            "target": "rewoo_execute",
+            "target": "rewoo_next",
             "inputs": {
               "plan_blueprint": {
                 "obj": [
                   "v",
                   {
-                    "var": "plan_blueprint"
+                    "var": [
+                      "plan_blueprint",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "evidence": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "evidence",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "evidence_status": {
+                "obj": [
+                  "v",
+                  {
+                    "var": [
+                      "evidence_status",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "rewoo_trace": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "rewoo_trace",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "act_result": {
+                "obj": [
+                  "secret",
+                  {
+                    "var": [
+                      "act_result",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "turn": {
+                "obj": [
+                  "v",
+                  {
+                    "var": "visits.next_step"
                   }
                 ]
               }
@@ -105,14 +160,46 @@
             "returns": {
               "evidence": "value.evidence",
               "evidence_status": "value.evidence_status",
-              "rewoo_trace": "value.rewoo_trace"
+              "rewoo_trace": "value.rewoo_trace",
+              "tool_name": "value.tool_name",
+              "tool_input": "value.tool_input",
+              "plan_pending": "value.plan_pending"
             },
             "on_failure": "solve"
           },
           "transitions": [
             {
+              "target_state": "act",
+              "description": "A step of the plan is left",
+              "priority": 10,
+              "conditions": [
+                {
+                  "description": "The call ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                },
+                {
+                  "description": "A step of the plan is left",
+                  "logic": {
+                    "===": [
+                      {
+                        "var": "plan_pending"
+                      },
+                      true
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "target_state": "solve",
-              "description": "All plans executed, or the executor failed: synthesize from what there is",
+              "description": "Every step ran, or the plan could not be read: synthesize from what there is",
               "priority": 100,
               "conditions": [
                 {
@@ -121,6 +208,47 @@
                     "in": [
                       {
                         "var": "call_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "act": {
+          "id": "act",
+          "description": "Run the tool of the plan step",
+          "call": {
+            "choose": {
+              "key": "tool_name",
+              "targets": {
+                "$": {
+                  "var": "options.tool_targets"
+                }
+              }
+            },
+            "inputs": "tool_input",
+            "on_failure": "next_step",
+            "result_key": "act_result"
+          },
+          "transitions": [
+            {
+              "target_state": "next_step",
+              "description": "The tool ran, or it could not",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call ended",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "act_result.status"
                       },
                       [
                         "ok",
@@ -210,57 +338,6 @@
             "response_instructions": "Present your final answer clearly, referencing the evidence gathered from the planned tool executions."
           },
           "transitions": [],
-          "set": {
-            "agent_trace": {
-              "merge": [
-                {
-                  "var": "agent_trace"
-                },
-                {
-                  "var": [
-                    "rewoo_trace",
-                    []
-                  ]
-                }
-              ]
-            },
-            "iteration_count": 2,
-            "max_iterations_reached": {
-              "$": {
-                "<=": [
-                  {
-                    "var": "options.max_iterations"
-                  },
-                  3
-                ]
-              }
-            },
-            "$each": {
-              "over": {
-                "if": [
-                  {
-                    "<=": [
-                      {
-                        "var": "options.max_iterations"
-                      },
-                      3
-                    ]
-                  },
-                  [
-                    "should_terminate"
-                  ],
-                  []
-                ]
-              },
-              "as": "flag",
-              "do": {
-                "$key": {
-                  "var": "flag"
-                },
-                "$value": true
-              }
-            }
-          },
           "context_scope": {
             "read_keys": {
               "$": {
@@ -325,6 +402,62 @@
                 "budget_spent"
               ]
             }
+          },
+          "clear": [
+            "tool_name",
+            "tool_input",
+            "plan_pending"
+          ],
+          "set": {
+            "agent_trace": {
+              "merge": [
+                {
+                  "var": "agent_trace"
+                },
+                {
+                  "var": [
+                    "rewoo_trace",
+                    []
+                  ]
+                }
+              ]
+            },
+            "iteration_count": 2,
+            "max_iterations_reached": {
+              "$": {
+                "<=": [
+                  {
+                    "var": "options.max_iterations"
+                  },
+                  3
+                ]
+              }
+            },
+            "$each": {
+              "over": {
+                "if": [
+                  {
+                    "<=": [
+                      {
+                        "var": "options.max_iterations"
+                      },
+                      3
+                    ]
+                  },
+                  [
+                    "should_terminate"
+                  ],
+                  []
+                ]
+              },
+              "as": "flag",
+              "do": {
+                "$key": {
+                  "var": "flag"
+                },
+                "$value": true
+              }
+            }
           }
         }
       },
@@ -352,18 +485,30 @@
           "type": "integer",
           "minimum": 1,
           "description": "At 3 or less the run ends as a spent iteration budget"
+        },
+        "tool_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 256,
+          "description": "The tool names of the run, the closed list a plan step is chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
         }
       }
     },
     "options": {
       "context_keys": [],
-      "max_iterations": 10
+      "max_iterations": 10,
+      "tool_targets": [
+        "example_tool"
+      ]
     },
     "agent": {
       "context_seed": {
         "evidence_status": [],
         "rewoo_trace": []
-      }
+      },
+      "step_budget": 30
     }
   }
 }

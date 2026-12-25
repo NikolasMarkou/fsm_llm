@@ -9,6 +9,7 @@ from .core import ContextKeys
 # Stash keys are prompt input, dropped from `RunResult.outputs` only; never internal-prefix them (the checker and refiner need the previous draft). Add new `previous_*` keys here.
 RESULT_DROPPED_CONTEXT_KEYS: frozenset[str] = frozenset(
     {
+        ContextKeys.ACT_RESULT,
         ContextKeys.PREVIOUS_DRAFT,
         ContextKeys.PREVIOUS_OUTPUT,
         ContextKeys.PREVIOUS_PLAN_STEPS,

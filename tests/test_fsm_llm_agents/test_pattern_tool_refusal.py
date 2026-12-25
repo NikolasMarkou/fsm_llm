@@ -11,7 +11,6 @@ import pytest
 from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_primitives as pp
-from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -59,13 +58,6 @@ class TestAFileThatListsToolsByName:
                 llm_interface=model,
             )
         assert model.log == []
-
-
-class TestTheFactoriesFailClosedThemselves:
-    def test_the_plan_executor_of_rewoo_refuses_a_flagged_tool(self):
-        plan = [{"tool_name": "danger"}]
-        with pytest.raises(AgentError, match="danger"):
-            execute_plans({"plan_blueprint": plan}, _danger_registry())
 
 
 class TestTheRewooGraphHasNoApprovalPath:
@@ -125,7 +117,6 @@ class TestTheUngatedRunnersAreKnown:
         assert callers == {
             "native_fc_turns",
             "plan_execute_steps",
-            "rewoo_plan",
         }
 
 

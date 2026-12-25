@@ -295,7 +295,7 @@ class TestRuns:
             max_iterations=3,
         )
         obs = result.outputs[ContextKeys.OBSERVATIONS]
-        assert obs and "[TOOL FAILED]" in obs[0] and "inputs_missing" in obs[0]
+        assert obs and "[TOOL FAILED]" in obs[0] and "do not fit" in obs[0]
 
 
 class TestConcludeNeedsEvidence:

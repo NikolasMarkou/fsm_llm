@@ -4241,7 +4241,12 @@
       "graph": {
         "nodes": [
           [
-            "execute_plans",
+            "act",
+            false,
+            false
+          ],
+          [
+            "next_step",
             false,
             false
           ],
@@ -4263,13 +4268,23 @@
         ],
         "edges": [
           [
-            "execute_plans",
+            "act",
+            "next_step",
+            100
+          ],
+          [
+            "next_step",
+            "act",
+            10
+          ],
+          [
+            "next_step",
             "solve",
             100
           ],
           [
             "plan_all",
-            "execute_plans",
+            "next_step",
             100
           ],
           [
@@ -4284,11 +4299,16 @@
         "tool_list"
       ],
       "real": {
-        "states": 4,
+        "states": 5,
         "graph": {
           "nodes": [
             [
-              "execute_plans",
+              "act",
+              false,
+              false
+            ],
+            [
+              "next_step",
               false,
               false
             ],
@@ -4310,13 +4330,23 @@
           ],
           "edges": [
             [
-              "execute_plans",
+              "act",
+              "next_step",
+              100
+            ],
+            [
+              "next_step",
+              "act",
+              10
+            ],
+            [
+              "next_step",
               "solve",
               100
             ],
             [
               "plan_all",
-              "execute_plans",
+              "next_step",
               100
             ],
             [
@@ -5295,7 +5325,7 @@
     "REWOOAgent": {
       "id": "rewoo",
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "f1eac6628d275763f2c1c5cd1ff16d574d385091ad2323b007f2d7550c00ce5e"
+      "fsm_digest": "6b1e22c5a771d240dcc0608aca75fcfd7a8e6c9453e05c6e038787fad2346004"
     },
     "ReactAgent": {
       "class": "fsm_llm.agents.agent.Agent",
