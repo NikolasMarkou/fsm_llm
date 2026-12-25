@@ -14,7 +14,7 @@ Purpose: A builder that writes a workflow as an FSM definition plus the tools it
 | Path | Holds |
 | --- | --- |
 | `__init__.py` | The import surface: `Workflow`, `END`, `FAILED`, the two exceptions, `__version__` |
-| `builder.py` | `Workflow` (`step`, `call`, `parallel`, `branch`, `switch`, `assign`, `wait`, `state`, `build`, `api`, `run`), the edge priorities, `STEP_TOOL_PREFIX`, `_NoModel`. Its module docstring is the interface contract |
+| `builder.py` | `Workflow` (`step`, `call`, `parallel`, `branch`, `switch`, `assign`, `wait`, `state`, `build`, `as_executable`, `api`, `run`), the edge priorities, `STEP_TOOL_PREFIX`, `_NoModel`. Its module docstring is the interface contract |
 | `exceptions.py` | `WorkflowError(FSMError)`, `WorkflowDefinitionError(WorkflowError)` |
 | `__version__.py` | Re-exports the package version |
 
@@ -32,6 +32,7 @@ Purpose: A builder that writes a workflow as an FSM definition plus the tools it
 - No default model, ever. `_NoModel` is installed only when the caller named no model or interface, none is configured, and no state of the flow asks a model. A flow that asks one gets the `ModelNotConfiguredError` of `API`.
 - `run` always closes its `API`, a run that ends `running` at a `wait` included. To notify such a flow, hold the `API` from `api()` instead.
 - `max_seconds` is read between steps and interrupts none: a step that blocks needs its own `timeout_seconds`.
+- `as_executable(id, takes=, gives=)` makes the flow a `call` target: the step tools go with it as its private tools (`GraphExecutable(tools=)`), never into the registry of the host. The same object runs alone and under the `Runner`.
 - `build` runs nothing; it only writes and validates the definition.
 - A `call` to a pattern that holds a tool is asked under the approver of its own agent: a flow with an approver cannot call it.
 

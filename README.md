@@ -296,6 +296,8 @@ result = flow.run()
 print(result.status.value, result.outputs["route"])
 ```
 
+A bot, an agent and a workflow are all graphs, so one can call another. Put them in one registry with `workflow.as_executable("refund", takes=["amount"], gives=["mailed"])` and `agent.as_executable("helper")`, and name them in a `call` state: see the [chat_agent_workflow](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/workflows/chat_agent_workflow) example.
+
 ### 6. A problem that needs thinking
 
 ```python
@@ -367,7 +369,7 @@ Every example is a folder with a `run.py` you can read and run. They live in the
 | Advanced | e_commerce, support_pipeline, concurrent_conversations |
 | Classification | intent_routing, smart_helpdesk, multi_intent |
 | Reasoning | math_tutor |
-| Workflows | order_processing, parallel_steps, conditional_branching |
+| Workflows | order_processing, parallel_steps, chat_agent_workflow |
 | Agents | react_search, hitl_approval, debate, team_blackboard |
 | Meta | build_fsm, meta_from_spec, meta_review_loop |
 

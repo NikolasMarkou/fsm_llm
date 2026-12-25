@@ -1237,6 +1237,7 @@ fsm_llm.workflows.FAILED = 'failed'
 fsm_llm.workflows.Workflow class
   def __init__(self, name: str, description: str = '') -> None
   def api(self, **api_kwargs: Any) -> API
+  def as_executable(self, id: str, *, takes: Sequence[str] = (), gives: Sequence[str] = ()) -> GraphExecutable
   def assign(self, id: str, values: Mapping[str, Any], *, next: str | None = None, after: Sequence[str] = ()) -> Workflow
   def branch(self, id: str, cases: Sequence[tuple[Any, str]], default: str | None = None, *, after: Sequence[str] = ()) -> Workflow
   def build(self) -> tuple[dict[str, Any], ToolRegistry]

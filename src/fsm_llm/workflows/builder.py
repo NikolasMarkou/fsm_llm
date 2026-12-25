@@ -17,7 +17,7 @@ to ``END``. ``after=`` switches the flow to dependency order: steps ready togeth
 from __future__ import annotations
 
 from collections.abc import Callable, Container, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm import API
 from fsm_llm.core.codes import Reason, Status
@@ -31,6 +31,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.call_chain import edge, silent_state, status_in
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
+from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.engine.api.suspension import run_suspension
 from fsm_llm.llm import LLMInterface, ModelNotConfiguredError, resolve_model
 from fsm_llm.llm.failures import reason_of_llm_error
@@ -38,6 +39,9 @@ from fsm_llm.runtime.filtering import visible_outputs
 from fsm_llm.tools import ToolRegistry
 
 from .exceptions import WorkflowDefinitionError
+
+if TYPE_CHECKING:
+    from fsm_llm.engine.executables.adapters import GraphExecutable
 
 __all__ = ["END", "FAILED", "Workflow"]
 
@@ -589,6 +593,57 @@ class Workflow:
         return form
 
     # -- running --------------------------------------------------------------------------
+
+    def as_executable(
+        self, id: str, *, takes: Sequence[str] = (), gives: Sequence[str] = ()
+    ) -> GraphExecutable:
+        """This flow as an executable under *id*: register it and a ``call`` state applies it.
+
+        *takes* are the context keys the caller hands over and *gives* the keys it may
+        read back; the flow sees nothing else of its caller. Its step functions go with
+        it, private to it. Raises ``WorkflowDefinitionError`` for what ``build`` refuses,
+        a step that takes a key neither *takes* nor a step gives, a *gives* no step
+        writes and an *id* or a key that is no name.
+        """
+        # lazy: a flow that is only run loads no executable module
+        from fsm_llm.core.definitions.executable import (
+            ExecutableError,
+            parse_executable,
+        )
+        from fsm_llm.engine.executables.adapters import GraphExecutable
+
+        definition, tools = self.build()
+        states = FSMDefinition.model_validate(definition).states.values()
+        own = frozenset(definition.get("handler_only_keys", ()))
+        written = own.union(
+            *(kind_of(state).produced_keys(state, frozenset()) for state in states)
+        )
+        needed = set().union(*(kind_of(state).read_keys(state) for state in states))
+        if missing := sorted(needed - written - set(takes)):
+            raise WorkflowDefinitionError(
+                f"workflow {self.name!r} takes {missing}, which no step gives: name "
+                "them in takes="
+            )
+        if absent := sorted(set(gives) - written):
+            raise WorkflowDefinitionError(
+                f"no step of workflow {self.name!r} gives {absent}"
+            )
+        document = {
+            "schema": "fsm-llm/executable",
+            "schema_version": "2.0",
+            "id": id,
+            "name": self.name,
+            "description": self.description,
+            "contract": {"inputs": list(takes), "outputs": list(gives)},
+            "body": {"fsm": definition},
+        }
+        try:
+            envelope = parse_executable(document)
+        except ExecutableError as error:
+            raise WorkflowDefinitionError(
+                f"workflow {self.name!r} is no executable {id!r}: {error}"
+            ) from error
+        return GraphExecutable(envelope, tools=tools.subset(tools.tool_names))
 
     def api(self, **api_kwargs: Any) -> API:
         """An ``API`` of the flow with its tools; *api_kwargs* are those of ``API``

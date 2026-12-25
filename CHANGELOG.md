@@ -47,6 +47,8 @@ Known limit: the test suite uses scripted models and says nothing about model qu
 - `EventCollector.add_source`, `remove_source`, `pull`, `add_listener` and `remove_listener`, and `LogFeed`, which turns an event log into dashboard events.
 - `FSMGraphNode.requires` and `FSMGraphEdge.requires`: the required context keys.
 - `MetaBuilderAgent.run_interactive(artifact_type=)`.
+- `Workflow.as_executable(id, takes=, gives=)`: a workflow is the target of a `call` state, as an agent is. Its step functions are private to it.
+- An executable keeps its private tools and its approver when a `call` state applies it (`GraphExecutable(tools=, approver=)`), also after a restart. Both were dropped in a call: the first step ended `unknown_target`, and the approver was never asked.
 
 ### Changed
 

@@ -246,3 +246,78 @@ def test_a_seeded_record_never_skips_a_step() -> None:
     flow = Workflow("f").step("load", lambda: ran.append(1) or {"x": 1}, gives=["x"])
     assert flow.run({"load_result": {"status": "ok"}}).outputs["x"] == 1
     assert ran == [1]
+
+
+# -- a workflow as the target of a call ---------------------------------------------------
+
+
+def _refund(ran: list[str]) -> Workflow:
+    def book(amount: int) -> dict[str, Any]:
+        ran.append("book")
+        return {"booked": amount}
+
+    def mail(booked: int) -> dict[str, Any]:
+        ran.append("mail")
+        return {"mailed": f"{booked} euros"}
+
+    return (
+        Workflow("refund")
+        .step("book", book, takes=["amount"], gives=["booked"])
+        .step("mail", mail, takes=["booked"], gives=["mailed"])
+    )
+
+
+class TestAWorkflowIsAnExecutable:
+    def test_another_graph_calls_it_by_name_and_sees_only_what_it_gives(self) -> None:
+        ran: list[str] = []
+        registry = ExecutableRegistry()
+        registry.register(
+            _refund(ran).as_executable("refund", takes=["amount"], gives=["mailed"])
+        )
+        flow = (
+            Workflow("host")
+            .assign("price", {"amount": 40, "margin": 12})
+            .call("pay", "refund", takes=["amount"], gives={"note": "mailed"})
+        )
+        result = flow.run(targets=registry)
+        assert (result.status, result.outputs["note"]) == (Status.OK, "40 euros")
+        assert ran == ["book", "mail"] and "booked" not in result.outputs
+
+    def test_the_same_object_runs_alone(self) -> None:
+        ran: list[str] = []
+        exe = _refund(ran).as_executable("refund", takes=["amount"], gives=["mailed"])
+        result = exe.run({"amount": 7})
+        assert (result.status, result.outputs) == (Status.OK, {"mailed": "7 euros"})
+
+    def test_a_step_added_later_does_not_reach_it(self) -> None:
+        flow = _refund([])
+        exe = flow.as_executable("refund", takes=["amount"], gives=["mailed"])
+        flow.step("late", lambda: {"x": 1}, gives=["x"])
+        assert "step_late" not in exe.tools
+
+    @pytest.mark.parametrize(
+        ("contract", "says"),
+        [
+            ({"gives": ["mailed"]}, r"takes \['amount'\], which no step gives"),
+            ({"takes": ["amount"], "gives": ["receipt"]}, r"gives \['receipt'\]"),
+        ],
+    )
+    def test_a_contract_the_flow_does_not_keep_is_refused(
+        self, contract: dict[str, Any], says: str
+    ) -> None:
+        with pytest.raises(WorkflowDefinitionError, match=says):
+            _refund([]).as_executable("refund", **contract)
+
+    def test_an_id_that_is_none_is_refused(self) -> None:
+        with pytest.raises(WorkflowDefinitionError, match="is no executable"):
+            _refund([]).as_executable("not an id", takes=["amount"])
+
+    def test_its_failure_is_a_value_of_the_caller(self) -> None:
+        def broken() -> dict[str, Any]:
+            raise ValueError("no")
+
+        registry = ExecutableRegistry()
+        registry.register(Workflow("b").step("s", broken).as_executable("b"))
+        flow = Workflow("host").call("pay", "b", on_error="note", next=END)
+        result = flow.assign("note", {"seen": "failure"}).run(targets=registry)
+        assert result.outputs["seen"] == "failure"
