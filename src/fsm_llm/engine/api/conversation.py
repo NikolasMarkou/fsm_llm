@@ -259,6 +259,8 @@ class API(
         self._pending_push_ids: Counter[str] = Counter()
         # What `settle` keeps in memory (the one-driver mark per root, refused child ends).
         self._call_marks = CallMarks()
+        #: The deadline of each bounded run in flight, by conversation (``parallel_run`` reads it).
+        self._run_deadlines: dict[str, float] = {}
 
         # Create custom FSM loader
         def custom_fsm_loader(fsm_id: str) -> FSMDefinition:

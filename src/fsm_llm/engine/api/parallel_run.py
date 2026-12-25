@@ -12,6 +12,7 @@ late result is dropped. The exception text of a tool never reaches the record.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
@@ -65,12 +66,30 @@ if TYPE_CHECKING:
 __all__ = ["conclude", "run_aggregate", "settle_parallel"]
 
 
+# Read between the branches of a fan-out, whose tools are the one work a step does after the loop looked at the clock.
+def _clock_spent(api: _ApiSurface, root_id: str, frame_id: str) -> bool:
+    """Whether a clock that bounds the frame *frame_id* is spent: that of the bounded run
+    over *root_id*, the frame's own, or the shared one of the run context."""
+    deadline = api._run_deadlines.get(root_id)
+    if deadline is not None and time.monotonic() >= deadline:
+        return True
+    context = api._context
+    return api.fsm_manager.turn_budget_spent(frame_id) == "seconds" or (
+        context is not None and context.budget_spent() == "seconds"
+    )
+
+
 def _entry(
-    branch: Branch, outcome: Any, limit: int, *, dropped: bool = False
+    branch: Branch,
+    outcome: Any,
+    limit: int,
+    *,
+    dropped: bool = False,
+    spent: bool = False,
 ) -> dict[str, Any]:
     """The ``{status, reason, value}`` entry of a branch; *outcome* is ``NOT_RUN`` for a branch
     that never started (``failed/cancelled``; ``aborted/cancelled`` when *dropped*: the join was
-    met first); its value fits *limit* characters of JSON (``fitted_value``) and, when
+    met first; ``failed/budget_spent`` when *spent*: the clock ran out first); its value fits *limit* characters of JSON (``fitted_value``) and, when
     that cut it, the entry also carries ``truncated: true`` (an entry that was not cut has no
     such key)."""
     cut = False
@@ -78,7 +97,8 @@ def _entry(
         status, reason, value = Status.FAILED, branch.reason, None
     elif outcome is NOT_RUN:
         status = Status.ABORTED if dropped else Status.FAILED
-        reason, value = Reason.CANCELLED, None
+        late = spent and not dropped
+        reason, value = Reason.BUDGET_SPENT if late else Reason.CANCELLED, None
     elif outcome.success:
         status, reason = Status.OK, None
         value, cut = fitted_value(outcome.result, limit)
@@ -90,10 +110,14 @@ def _entry(
 
 
 def _entries(
-    plan: Plan, outcomes: Sequence[Any], *, dropped: bool = False
+    plan: Plan,
+    outcomes: Sequence[Any],
+    *,
+    dropped: bool = False,
+    spent: bool = False,
 ) -> list[dict[str, Any]]:
     """One entry per branch of *plan* (*outcomes* holds one result per branch that could run, in
-    order; *dropped*: a branch that never started lost to the join). The whole list first; when it
+    order; *dropped*: a branch that never started lost to the join; *spent*: to the clock). The whole list first; when it
     is over the cap of a merged return, each value is cut to its equal share of the cap, so the
     list always fits and is always merged."""
     for limit in (MAX_PRIMITIVE_RETURN_CHARS, branch_value_limit(len(plan.branches))):
@@ -104,6 +128,7 @@ def _entries(
                 NOT_RUN if b.reason is not None else next(results),
                 limit,
                 dropped=dropped,
+                spent=spent,
             )
             for b in plan.branches
         ]
@@ -181,9 +206,9 @@ async def settle_parallel(
        cannot run is its own ``failed`` entry and the others run.
     5. A set cancel token ends the state ``failed/cancelled`` with no marker.
     6. The ``started`` marker, then the branches (``aoffload_all``), with no ``await`` in
-       between. The cancel token and a met join are read before each branch starts: one
-       that never started is ``failed/cancelled``, or ``aborted/cancelled`` once the join
-       was met. A branch that started runs to its end.
+       between. The cancel token, a met join and the clock are read before each branch
+       starts: one that never started is ``failed/cancelled``, ``aborted/cancelled`` once
+       the join was met, or ``failed/budget_spent`` once the clock was spent. A branch that started runs to its end.
     7. The ``aggregate`` tool runs once over the entries, under the same marker.
     8. ONE write of the final record and the ``returns`` (``conclude``), and none when the
        frame is no longer the idle top in this state.
@@ -246,6 +271,10 @@ async def settle_parallel(
         config.stops_early
     ):  # each branch reports its end, so a met join stops the launching
         calls = [_reporting(call, join) for call in calls]
+
+    def out_of_time() -> bool:
+        return _clock_spent(api, root_id, top.conversation_id)
+
     # the marker, then the branches: no await in between
     if not site.write_marker(record, **{STARTED: True}):
         return False
@@ -253,7 +282,7 @@ async def settle_parallel(
         outcomes = await aoffload_all(
             calls,
             limit=config.max_concurrency,
-            cancelled=lambda: cancelled(api) or join.met,
+            cancelled=lambda: cancelled(api) or join.met or out_of_time(),
         )
 
     def moved_on() -> bool:
@@ -268,7 +297,7 @@ async def settle_parallel(
     if moved_on():
         return False
 
-    entries = _entries(plan, outcomes, dropped=join.met)
+    entries = _entries(plan, outcomes, dropped=join.met, spent=out_of_time())
     for branch, entry in zip(plan.branches, entries, strict=True):
         if entry["status"] != Status.OK.value:
             logger.warning(

@@ -46,6 +46,7 @@ class _ApiSurface:
         _temp_fsm_definitions: dict[str, FSMDefinition]
         _pending_push_ids: Counter[str]
         _call_marks: CallMarks
+        _run_deadlines: dict[str, float]
         _stack_lock: threading.Lock
         conversation_stacks: dict[str, list[FSMStackFrame]]
         _last_accessed: dict[str, float]

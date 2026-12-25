@@ -115,35 +115,40 @@ async def _run_rounds(
             return
         raise RunBudgetExceededError("seconds", max_seconds, steps_done)
 
-    while True:
-        if api.has_conversation_ended(conversation_id):
-            if not await _settle_ended_call_child(api, conversation_id):
-                return
-            continue
-        # A top waiting on its own record is asked here, before both budgets, with one waiting-only settle: no hook, no step, no charge, never the general settle.
-        waiting = await settled_suspension(api, conversation_id)
-        if waiting is not None:
-            outcome.suspended = waiting
-            return
-        if stop_at_conversation and _at_conversation(api, conversation_id):
-            outcome.suspended = Reason.NEEDS_USER_INPUT
-            return
-        check_seconds()
-        if steps_done >= max_steps:
-            raise RunBudgetExceededError("steps", max_steps, steps_done)
-        # The dwell rule is asked once per round, after the budgets and before the hooks; another pending stop wins, and the visit counter counts only when the definition reads it.
-        if dwell is not None and dwell.stalled(api, conversation_id):
-            outcome.suspended = Reason.NEEDS_USER_INPUT
-            return
-        hooks = [h for h in (context_hook, before_step) if h is not None]
-        for hook in hooks:
-            await _call_hook(hook, steps_done + 1)
-        if hooks:
+    if max_seconds is not None:
+        api._run_deadlines[conversation_id] = started + max_seconds
+    try:
+        while True:
             if api.has_conversation_ended(conversation_id):
+                if not await _settle_ended_call_child(api, conversation_id):
+                    return
+                continue
+            # A top waiting on its own record is asked here, before both budgets, with one waiting-only settle: no hook, no step, no charge, never the general settle.
+            waiting = await settled_suspension(api, conversation_id)
+            if waiting is not None:
+                outcome.suspended = waiting
+                return
+            if stop_at_conversation and _at_conversation(api, conversation_id):
+                outcome.suspended = Reason.NEEDS_USER_INPUT
                 return
             check_seconds()
-        yield steps_done + 1
-        steps_done += 1
+            if steps_done >= max_steps:
+                raise RunBudgetExceededError("steps", max_steps, steps_done)
+            # The dwell rule is asked once per round, after the budgets and before the hooks; another pending stop wins, and the visit counter counts only when the definition reads it.
+            if dwell is not None and dwell.stalled(api, conversation_id):
+                outcome.suspended = Reason.NEEDS_USER_INPUT
+                return
+            hooks = [h for h in (context_hook, before_step) if h is not None]
+            for hook in hooks:
+                await _call_hook(hook, steps_done + 1)
+            if hooks:
+                if api.has_conversation_ended(conversation_id):
+                    return
+                check_seconds()
+            yield steps_done + 1
+            steps_done += 1
+    finally:
+        api._run_deadlines.pop(conversation_id, None)
 
 
 def _at_conversation(api: _ApiSurface, conversation_id: str) -> bool:
