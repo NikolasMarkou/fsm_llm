@@ -32,6 +32,7 @@ __all__ = [
     "describe_tool",
     "NoTargets",
     "narrow_scope",
+    "over_tools",
     "needs_approval",
     "primitive_input_problem",
     "primitive_of",
@@ -413,6 +414,12 @@ class _PrivateTools:
         return name in self._private or name in self._shared
 
 
+def over_tools(private: ToolSource, tools: ToolSource | None) -> ToolSource:
+    """The tool source of a frame whose executable owns *private*: a private name is answered
+    from *private*, also when the host serves one like it, and any other from *tools*."""
+    return private if tools is None else _PrivateTools(private, tools)
+
+
 def with_private_tools(
     private: ToolSource | None,
     resolver: TargetResolver | None,
@@ -437,4 +444,4 @@ def with_private_tools(
                 namespace="executables",
                 name=name,
             )
-    return private if tools is None else _PrivateTools(private, tools)
+    return over_tools(private, tools)

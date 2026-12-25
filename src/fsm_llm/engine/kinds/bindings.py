@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .frames import OpenFrame, admitted
-from .primitives import NoTargets, ToolSource, narrow_scope, with_private_tools
+from .primitives import NoTargets, ToolSource, narrow_scope, over_tools
 from .targets import EvalScope, PrivateScope, TargetResolver
 
 if TYPE_CHECKING:
@@ -74,8 +74,7 @@ class FrameBindings:
         """The resolver and the tool source of the states of *conversation_id*.
 
         A program frame's own tools and no other target, else *targets* and *tools* with the
-        private tools of the frame's executable beside them (``NameCollisionError`` for a name
-        on both sides); narrowed
+        private tools of the frame's executable before them; narrowed
         (never widened) to the tool names of the frame's ambient role and to the allow-list
         (tools AND executables) of the evaluated graph it runs under. Both bound the HOST
         tools: a program's own step stays when every host tool it runs is allowed.
@@ -83,8 +82,9 @@ class FrameBindings:
         frame = self.frames.get(conversation_id)
         private = self.private.get(conversation_id) if self.private else None
         if frame is None:
-            owned = None if private is None else private.tools
-            scope = targets, with_private_tools(owned, targets, tools)
+            if private is not None and private.tools is not None:
+                tools = over_tools(private.tools, tools)
+            scope = targets, tools
         else:
             scope = NoTargets(), frame.tools
         ambient = self.ambient.get(conversation_id) if self.ambient else None

@@ -6,7 +6,7 @@ removes the key), where ``agent_trace`` holds only the NEW entries.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from fsm_llm.agents.constants import (
@@ -19,6 +19,7 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.outcome import forced_stop_skip
 from fsm_llm.agents.recording import call_label, call_observation, record_tool_step
 from fsm_llm.agents.tools import fitted_input
+from fsm_llm.core.codes import Reason
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry, redact_secret_entries
 
@@ -97,6 +98,17 @@ def track_step(context: dict[str, Any]) -> dict[str, Any]:
     return updates
 
 
+def _refused(context: Mapping[str, Any]) -> bool:
+    """Whether the tool of this step was not run because an approval was not given."""
+    record = context.get(ContextKeys.ACT_RESULT)
+    return (
+        context.get(ContextKeys.PLAN_PENDING) is True
+        and isinstance(record, Mapping)
+        and record.get("reason")
+        in (Reason.APPROVAL_DENIED.value, Reason.APPROVAL_REQUIRED.value)
+    )
+
+
 def make_result_checker(max_replans: int, *, toolless: bool = False) -> _Body:
     """A body that records the step and decides ``step_failed`` from the tool status.
 
@@ -132,9 +144,11 @@ def make_result_checker(max_replans: int, *, toolless: bool = False) -> _Body:
         }
         # A timed-out step (outcome unknown) ends the plan and goes to synthesis: never treat it as failed (a replan repeats the side effect) or as done.
         # The plan was cut short, so record NO_RESULT (success=False): never leave it unrecorded, and never record MAX_ITERATIONS or STALLED (no budget ran out).
-        if status == ToolRunStatus.UNKNOWN:
+        # So does a refused one: a replan would ask the human the same thing again.
+        if status == ToolRunStatus.UNKNOWN or _refused(context):
+            updates[ContextKeys.STEP_FAILED] = False
             logger.warning(
-                f"Step {current_index + 1} timed out with an unknown "
+                f"Step {current_index + 1} was refused or timed out with an unknown "
                 "outcome: synthesizing the results so far"
             )
             updates[ContextKeys.ALL_STEPS_COMPLETE] = True

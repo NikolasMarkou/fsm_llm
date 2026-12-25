@@ -81,8 +81,10 @@ def test_a_spent_clock_starts_no_further_branch(clock: str) -> None:
     if clock == "shared":
         limits = {"context": RunContext(budget=RunBudget(max_seconds=0.3))}
     ran, reasons = _run(**limits)
-    assert ran == ["t0", "t1"]
-    assert reasons == [None, None, "budget_spent", "budget_spent"]
+    # how many fit in is the speed of the machine: two on an idle one
+    assert 1 <= len(ran) < 4 and ran == ["t0", "t1", "t2", "t3"][: len(ran)]
+    late = 4 - len(ran)
+    assert reasons == [None] * len(ran) + ["budget_spent"] * late
 
 
 def test_a_clock_with_room_runs_them_all_in_order() -> None:

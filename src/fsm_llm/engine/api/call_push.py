@@ -297,9 +297,6 @@ async def _push_plan(
         )
     pushed = False
     try:
-        if private is not None and child is not None:
-            # a private name the host serves too is refused here, before the child exists
-            api.fsm_manager._scope_for(child)
         greeting = await api._apush(
             root_id,
             plan.definition,

@@ -274,7 +274,7 @@ def _call(exe: GraphExecutable, **api_kwargs: Any) -> tuple[Any, Any]:
     return data, (data["called"]["status"], data["called"]["reason"])
 
 
-def _waiting(private: ToolRegistry) -> GraphExecutable:
+def _waiting(private: ToolRegistry, description: str = "") -> GraphExecutable:
     """``hold`` waits for a notice, then ``apply_0`` applies the private tool ``hidden``."""
     fsm = _applies("hidden")
     status = {"var": "wait_result.status"}
@@ -300,6 +300,7 @@ def _waiting(private: ToolRegistry) -> GraphExecutable:
     fsm = {**fsm, "initial_state": "hold", "states": {**fsm["states"], "hold": hold}}
     document = _envelope(fsm)
     document["contract"]["outputs"] = ["out_hidden"]
+    document["description"] = description
     return GraphExecutable(parse_executable(document), tools=private)
 
 
@@ -325,11 +326,12 @@ class TestACalledExecutableKeepsWhatItsCodeOwns:
         _data, called = _call(exe, tools=_registry_of("shared", seen=seen))
         assert (called, seen) == (("ok", None), ["hidden", "shared"])
 
-    def test_a_name_the_host_serves_too_is_refused_before_anything_runs(self) -> None:
-        seen: list[str] = []
-        exe = _applying("hidden", private=_registry_of("hidden", seen=seen))
-        _data, called = _call(exe, tools=_registry_of("hidden", seen=seen))
-        assert (called, seen) == (("failed", "push_failed"), [])
+    def test_its_own_tool_wins_over_one_of_the_host_with_that_name(self) -> None:
+        own: list[str] = []
+        host: list[str] = []
+        exe = _applying("hidden", private=_registry_of("hidden", seen=own))
+        _data, called = _call(exe, tools=_registry_of("hidden", seen=host))
+        assert (called, own, host) == (("ok", None), ["hidden"], [])
 
     @pytest.mark.parametrize("who", ["executable", "host"])
     def test_its_own_approver_and_the_hosts_must_both_agree(self, who: str) -> None:
@@ -353,17 +355,17 @@ class TestACalledExecutableKeepsWhatItsCodeOwns:
         assert seen == [] and "out" not in data
         assert asked == (["host"] if who == "host" else ["host", "executable"])
 
-    @pytest.mark.parametrize("registered", [True, False])
+    @pytest.mark.parametrize("registered", ["the same", "another", None])
     def test_a_restart_at_a_wait_finds_them_again_or_ends_the_call(
-        self, tmp_path: Any, registered: bool
+        self, tmp_path: Any, registered: str | None
     ) -> None:
         first: list[str] = []
         second: list[str] = []
 
-        def api_over(log: EventLog, seen: list[str], held: bool = True) -> API:
+        def api_over(log: EventLog, seen: list[str], held: str | None) -> API:
             registry = ExecutableRegistry()
-            if held:
-                registry.register(_waiting(_registry_of("hidden", seen=seen)))
+            if held is not None:
+                registry.register(_waiting(_registry_of("hidden", seen=seen), held))
             return API.from_definition(
                 _calling("seam"),
                 llm_interface=ScriptedLLM(),
@@ -372,7 +374,7 @@ class TestACalledExecutableKeepsWhatItsCodeOwns:
             )
 
         with EventLog(tmp_path) as log:
-            api = api_over(log, first)
+            api = api_over(log, first, "the same")
             conversation_id, _ = api.start_conversation({"topic": "tides"})
             api.run_until_terminal(conversation_id, max_steps=20)
             assert api.get_suspension(conversation_id) is not None
@@ -384,7 +386,7 @@ class TestACalledExecutableKeepsWhatItsCodeOwns:
             api.run_until_terminal(conversation_id, max_steps=20)
             data = api.get_data(conversation_id)
         assert first == []
-        if registered:
+        if registered == "the same":
             assert (data["out"], second) == ("hidden:tides", ["hidden"])
         else:
             assert data["called"]["reason"] == "run_lost" and second == []

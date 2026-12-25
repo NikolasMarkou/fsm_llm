@@ -9,6 +9,7 @@ conclude edge), held by ``test_parallel_react.py`` and ``test_preset_graphs.py``
 
 
 from fsm_llm.agents.constants import ContextKeys
+from fsm_llm.agents.tools import fitted_input
 from fsm_llm.tools import ToolRegistry, tool
 from tests.pattern_seams import apply_step
 
@@ -162,6 +163,57 @@ class TestEmptyInputListParamRecovery:
         assert received == []
         assert result[ContextKeys.TOOL_STATUS] == "failed"
         assert "do not fit its parameters" in result[ContextKeys.TOOL_RESULT]
+
+
+class TestFittedInput:
+    """What a model wrote as arguments, as the tool declares them."""
+
+    @staticmethod
+    def _registry() -> ToolRegistry:
+        registry = ToolRegistry()
+
+        def order(count: int, price: float, gift: bool, note: str = "") -> str:
+            """Order."""
+            return ""
+
+        def find(query: str) -> str:
+            """Find."""
+            return ""
+
+        registry.register_function(order, name="order", description="d")
+        registry.register_function(find, name="find", description="d")
+        registry.register_function(lambda params: "", name="free", description="d")
+        return registry
+
+    def test_text_becomes_the_declared_type_when_it_says_the_same(self, subtests):
+        for given, want in [
+            ({"count": "40"}, {"count": 40}),
+            ({"price": "2.5"}, {"price": 2.5}),
+            ({"gift": "True"}, {"gift": True}),
+            ({"note": 7}, {"note": "7"}),
+            # what does not say the same is left for the engine to refuse
+            ({"count": "forty"}, {"count": "forty"}),
+            ({"count": "2.5"}, {"count": "2.5"}),
+            ({"count": "true"}, {"count": "true"}),
+            ({"count": 3, "extra": 1}, {"count": 3}),
+        ]:
+            with subtests.test(given=given):
+                fitted = fitted_input(self._registry(), "order", given)
+                assert fitted == want
+                assert [type(v) for v in fitted.values()] == [
+                    type(v) for v in want.values()
+                ]
+
+    def test_a_lone_text_goes_to_the_only_parameter(self):
+        tools = self._registry()
+        assert fitted_input(tools, "find", "lamps") == {"query": "lamps"}
+        assert fitted_input(tools, "find", None, "the task") == {"query": "the task"}
+        assert fitted_input(tools, "order", "lamps") == {}
+
+    def test_a_tool_that_declares_nothing_gets_what_was_written(self):
+        given = {"a": "1", "b": [2]}
+        assert fitted_input(self._registry(), "free", given) == given
+        assert fitted_input(self._registry(), "missing", given) == given
 
 
 class TestTraceRecords:

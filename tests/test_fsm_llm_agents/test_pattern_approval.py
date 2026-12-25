@@ -129,6 +129,14 @@ class TestEveryPatternThatTakesTools:
         assert "look" in run.ran and "pay" not in run.ran
         assert "refused" in json.dumps(run.model.log)
 
+    def test_a_no_is_not_asked_again_by_the_pattern_itself(self, pattern: str) -> None:
+        """The model may ask for the tool again; no pattern does so on its own."""
+        asked: list[str] = []
+
+        _Run(pattern, _asker(False, asked)).go()
+
+        assert asked == ["pay"]
+
     def test_an_approved_call_runs_once_for_each_ask(self, pattern: str) -> None:
         asked: list[str] = []
         run = _Run(pattern, _asker(True, asked))
