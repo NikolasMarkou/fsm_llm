@@ -25,7 +25,7 @@ from fsm_llm.core.definitions.executable import (
 )
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.kinds.targets import ResolvedTarget
+from fsm_llm.engine.kinds.targets import PrivateScope, ResolvedTarget
 from fsm_llm.logging import logger
 
 from .namespaces import (
@@ -397,6 +397,9 @@ class ExecutableRegistry(ReadingMixin):
         envelope = getattr(executable, "envelope", None)
         decl = getattr(getattr(envelope, "body", None), "strategy", None)
         contract = getattr(executable, "contract", None)
+        owned = PrivateScope(
+            getattr(executable, "tools", None), getattr(executable, "approver", None)
+        )
         outputs = tuple(getattr(contract, "outputs", ()))
         answer_key = (
             ("answer" if "answer" in outputs else next(iter(outputs), None))
@@ -411,6 +414,7 @@ class ExecutableRegistry(ReadingMixin):
             inputs=tuple(getattr(contract, "inputs", ())),
             outputs=outputs,
             answer_key=answer_key,
+            private=None if owned == PrivateScope() else owned,
         )
 
     def non_frame_kind(self, target_id: str) -> str | None:

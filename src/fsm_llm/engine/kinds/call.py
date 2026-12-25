@@ -143,6 +143,8 @@ def write_call_request(
     # resolving its target again (`engine/api/frames.py`)
     if getattr(resolved, "program", None) is not None:
         record["program"] = True
+    if mode == TARGET_MODE_FRAME and getattr(resolved, "private", None) is not None:
+        record["private"] = True
     return record_response(result_key, record)
 
 

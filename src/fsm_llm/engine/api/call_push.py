@@ -184,7 +184,10 @@ async def _try_push(
         return site.refuse(Reason.UNKNOWN_TARGET, target)
     # the request was marked from the lookup of the turn: a frame the mark does not describe
     # (the registry changed in between) would be taken for another kind after a restart
-    if (record.get("program") is True) != (resolved.program is not None):
+    if (record.get("program") is True, record.get("private") is True) != (
+        resolved.program is not None,
+        resolved.private is not None,
+    ):
         return site.refuse(Reason.PUSH_FAILED, target, resolved)
     inputs = call_inputs(config, data, copy_values=True)
     if inputs is None:
@@ -284,13 +287,19 @@ async def _push_plan(
         declared_inputs=plan.declared_inputs,
     )
     child, handed = bind_frame(api, plan.frame, handed)
-    if ambient is not None or bound is not None:
+    private = None if resolved is None else resolved.private
+    if ambient is not None or bound is not None or private is not None:
         child = child or str(
             uuid.uuid4()
         )  # an id the bindings can hold before the child starts
-        api.fsm_manager._bindings.bind(child, ambient=ambient, scope=bound)
+        api.fsm_manager._bindings.bind(
+            child, ambient=ambient, scope=bound, private=private
+        )
     pushed = False
     try:
+        if private is not None and child is not None:
+            # a private name the host serves too is refused here, before the child exists
+            api.fsm_manager._scope_for(child)
         greeting = await api._apush(
             root_id,
             plan.definition,

@@ -47,6 +47,15 @@ TARGET_MODE_SPAWN = "spawn"
 
 
 @dataclass(frozen=True)
+class PrivateScope:
+    """What the CODE of a document target owns beside its document: the *tools* its states
+    apply and nobody else is offered, and an *approver* asked in addition to the ``API``'s."""
+
+    tools: Any = None
+    approver: Any = None
+
+
+@dataclass(frozen=True)
 class ResolvedTarget:
     """What a resolver answers for a target id: the definition to push and its identities.
 
@@ -62,6 +71,7 @@ class ResolvedTarget:
     - ``program``: what a code-bound target adds to its frame. With one, ``definition`` only
       names the target and the program builds what is pushed.
     - ``answer_key``: the child key the output ``answer`` of a ``returns`` reads.
+    - ``private``: the tools and the approver its code owns; ``None`` for a plain document.
     """
 
     definition: FSMDefinition
@@ -73,6 +83,7 @@ class ResolvedTarget:
     outputs: tuple[str, ...] = ()
     program: FrameProgram | None = None
     answer_key: str | None = None
+    private: PrivateScope | None = None
 
     def __post_init__(self) -> None:
         if self.mode != TARGET_MODE_FRAME:

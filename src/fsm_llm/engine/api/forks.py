@@ -38,6 +38,7 @@ from .budget import budget_kwargs
 from .eval_run import restore_scope
 from .events import event_scope, record_forked, record_restored_frame, record_resumed
 from .frame_stacks import frame_stacks
+from .frames import restore_private
 from .helpers import (
     _require_classifier_interface,
     _require_roles,
@@ -350,6 +351,7 @@ class ForkMixin(_ApiSurface):
         # an evaluated graph the same way, from the value below the frame
         restore_ambient(self, root_id, child_id)
         restore_scope(self, root_id, child_id)
+        restore_private(self, root_id, child_id)
         if keep_id:
             return
         record_restored_frame(

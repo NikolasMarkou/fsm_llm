@@ -11,7 +11,7 @@ adapter has to carry three things the handler path got from the code around it:
   ``RunResult``; a terminal state that declares none still reports ``ok``.
 - ``GraphExecutable(tools=)``: the PRIVATE primitives of the executable (what a handler did before),
   bound by code at registration and never by the document, served to the run's ``API`` beside the
-  tools of the context. A name that exists on both sides is a ``NameCollisionError``, and a tool
+  tools of the context, and to its frame when a ``call`` state names the executable. A name that exists on both sides is a ``NameCollisionError``, and a tool
   registered later under a private name never takes its place.
 """
 
@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm import API
 from fsm_llm.core.definitions.executable import (
     parse_executable,
 )
@@ -29,6 +30,8 @@ from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import GraphExecutable
 from fsm_llm.engine.executables.registry import ExecutableRegistry
+from fsm_llm.policy import HumanInTheLoop
+from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm import kind_corpus as kc
@@ -212,3 +215,176 @@ class TestPrivatePrimitives:
                 with pytest.raises(NameCollisionError, match="hidden"):
                     _run(exe, **other)
                 assert seen == []
+
+
+# --------------------------------------------------------------
+# The same executable as the target of a `call` state
+# --------------------------------------------------------------
+
+
+def _calling(target: str, *, inputs: Any = ("topic",)) -> dict[str, Any]:
+    """A graph whose one ``call`` state names *target* and takes its ``out``."""
+    status = {"var": "called.status"}
+    return kc._fsm(
+        "Caller",
+        "go",
+        kc._state(
+            "go",
+            response_instructions="",
+            call={
+                "target": target,
+                "inputs": list(inputs),
+                "returns": {"out": "out_hidden"},
+                "on_failure": "broken",
+                "result_key": "called",
+            },
+            transitions=[
+                kc._go(
+                    "done",
+                    priority=1,
+                    conditions=kc._when("called", {"==": [status, "ok"]}),
+                ),
+                kc._go(
+                    "broken",
+                    priority=2,
+                    conditions=kc._when(
+                        "called", {"in": [status, ["failed", "aborted"]]}
+                    ),
+                ),
+            ],
+        ),
+        kc._state("done", response_instructions=""),
+        kc._state("broken", response_instructions="", result={"status": "failed"}),
+    )
+
+
+def _call(exe: GraphExecutable, **api_kwargs: Any) -> tuple[Any, Any]:
+    """``(data, called)`` of one run of a graph that calls *exe*."""
+    registry = ExecutableRegistry()
+    registry.register(exe)
+    api = API.from_definition(
+        _calling(exe.id),
+        llm_interface=ScriptedLLM(),
+        targets=registry,
+        **api_kwargs,
+    )
+    conversation_id, _ = api.start_conversation({"topic": "tides"})
+    api.run_until_terminal(conversation_id, max_steps=20)
+    data = api.get_data(conversation_id)
+    return data, (data["called"]["status"], data["called"]["reason"])
+
+
+def _waiting(private: ToolRegistry) -> GraphExecutable:
+    """``hold`` waits for a notice, then ``apply_0`` applies the private tool ``hidden``."""
+    fsm = _applies("hidden")
+    status = {"var": "wait_result.status"}
+    hold = kc._state(
+        "hold",
+        response_instructions="",
+        wait={"notice": "go", "on_failure": "done"},
+        transitions=[
+            kc._go(
+                "apply_0",
+                priority=1,
+                conditions=kc._when("wait_result", {"==": [status, "ok"]}),
+            ),
+            kc._go(
+                "done",
+                priority=2,
+                conditions=kc._when(
+                    "wait_result", {"in": [status, ["failed", "aborted"]]}
+                ),
+            ),
+        ],
+    )
+    fsm = {**fsm, "initial_state": "hold", "states": {**fsm["states"], "hold": hold}}
+    document = _envelope(fsm)
+    document["contract"]["outputs"] = ["out_hidden"]
+    return GraphExecutable(parse_executable(document), tools=private)
+
+
+class TestACalledExecutableKeepsWhatItsCodeOwns:
+    def test_its_private_tool_runs_and_is_no_tool_of_the_caller(self) -> None:
+        seen: list[str] = []
+        exe = _applying("hidden", private=_registry_of("hidden", seen=seen))
+        data, called = _call(exe)
+        assert (called, data["out"], seen) == (("ok", None), "hidden:tides", ["hidden"])
+        # the caller names the private tool itself: it is nobody else's
+        registry = ExecutableRegistry()
+        registry.register(exe)
+        api = API.from_definition(
+            _calling("hidden"), llm_interface=ScriptedLLM(), targets=registry
+        )
+        conversation_id, _ = api.start_conversation({"topic": "tides"})
+        api.run_until_terminal(conversation_id, max_steps=20)
+        assert api.get_data(conversation_id)["called"]["reason"] == "unknown_target"
+
+    def test_the_tools_of_the_host_stay_beside_them(self) -> None:
+        seen: list[str] = []
+        exe = _applying("hidden", "shared", private=_registry_of("hidden", seen=seen))
+        _data, called = _call(exe, tools=_registry_of("shared", seen=seen))
+        assert (called, seen) == (("ok", None), ["hidden", "shared"])
+
+    def test_a_name_the_host_serves_too_is_refused_before_anything_runs(self) -> None:
+        seen: list[str] = []
+        exe = _applying("hidden", private=_registry_of("hidden", seen=seen))
+        _data, called = _call(exe, tools=_registry_of("hidden", seen=seen))
+        assert (called, seen) == (("failed", "push_failed"), [])
+
+    @pytest.mark.parametrize("who", ["executable", "host"])
+    def test_its_own_approver_and_the_hosts_must_both_agree(self, who: str) -> None:
+        asked: list[str] = []
+
+        def approver(name: str) -> HumanInTheLoop:
+            def ask(request: Any) -> bool:
+                asked.append(name)
+                return name != who
+
+            return HumanInTheLoop(
+                approval_policy=lambda call, context: True, approval_callback=ask
+            )
+
+        seen: list[str] = []
+        plain = _applying("hidden", private=_registry_of("hidden", seen=seen))
+        exe = GraphExecutable(
+            plain.envelope, tools=plain.tools, approver=approver("executable")
+        )
+        data, _called = _call(exe, approver=approver("host"))
+        assert seen == [] and "out" not in data
+        assert asked == (["host"] if who == "host" else ["host", "executable"])
+
+    @pytest.mark.parametrize("registered", [True, False])
+    def test_a_restart_at_a_wait_finds_them_again_or_ends_the_call(
+        self, tmp_path: Any, registered: bool
+    ) -> None:
+        first: list[str] = []
+        second: list[str] = []
+
+        def api_over(log: EventLog, seen: list[str], held: bool = True) -> API:
+            registry = ExecutableRegistry()
+            if held:
+                registry.register(_waiting(_registry_of("hidden", seen=seen)))
+            return API.from_definition(
+                _calling("seam"),
+                llm_interface=ScriptedLLM(),
+                targets=registry,
+                event_log=log,
+            )
+
+        with EventLog(tmp_path) as log:
+            api = api_over(log, first)
+            conversation_id, _ = api.start_conversation({"topic": "tides"})
+            api.run_until_terminal(conversation_id, max_steps=20)
+            assert api.get_suspension(conversation_id) is not None
+            api.detach(conversation_id)
+        with EventLog(tmp_path) as log:
+            api = api_over(log, second, registered)
+            api.resume(conversation_id)
+            api.notify(conversation_id, "go", None)
+            api.run_until_terminal(conversation_id, max_steps=20)
+            data = api.get_data(conversation_id)
+        assert first == []
+        if registered:
+            assert (data["out"], second) == ("hidden:tides", ["hidden"])
+        else:
+            assert data["called"]["reason"] == "run_lost" and second == []

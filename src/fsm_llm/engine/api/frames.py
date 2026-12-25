@@ -18,7 +18,12 @@ from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import CallStateConfig, FSMDefinition
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
-from fsm_llm.engine.kinds.call_records import bounded_value, final_record
+from fsm_llm.engine.kinds.call_records import (
+    bounded_value,
+    chosen_target,
+    final_record,
+    is_running_in_mode,
+)
 from fsm_llm.engine.kinds.frames import (
     ANSWER_OUTPUT,
     FrameEnd,
@@ -28,7 +33,11 @@ from fsm_llm.engine.kinds.frames import (
     PushPlan,
     private_steps_of,
 )
-from fsm_llm.engine.kinds.targets import ResolvedTarget, tighter
+from fsm_llm.engine.kinds.targets import (
+    TARGET_MODE_FRAME,
+    ResolvedTarget,
+    tighter,
+)
 from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
@@ -49,6 +58,7 @@ __all__ = [
     "plan_frame",
     "popped_context",
     "resolve_frame",
+    "restore_private",
     "ungrantable",
 ]
 
@@ -105,11 +115,14 @@ def approvers_of(
 ) -> tuple[Any, ...]:
     """Every approver that must grant a call of *target* in the frame *conversation_id*, in
     the order they are asked, each object once: the program's own for a program frame, else
-    the ``API``'s, then the ones the role frames around it name (not for a program's own step
-    that runs no host tool). Empty: nobody can decide."""
+    the ``API``'s and the one a called executable holds, then the ones the role frames around
+    it name (not for a program's own step that runs no host tool). Empty: nobody can decide."""
     opened = api.fsm_manager._bindings.frames.get(conversation_id)
     own = api._approver if opened is None else opened.approver
+    private = api.fsm_manager._bindings.private.get(conversation_id)
     roles = _role_approvers(api, conversation_id)
+    if private is not None:
+        roles = (private.approver, *roles)
     if target is not None and private_steps_of(opened).get(target) == frozenset():
         roles = ()  # the program's own step, which reaches no host tool: no role is asked
     found: list[Any] = []
@@ -282,7 +295,42 @@ def frame_status(
     if opened is not None:
         return True, opened.failed is not None, False
     # A frame whose program is gone is popped `run_lost` by the mark on the caller's record; never resolve the target again or rebuild the program.
-    return False, False, isinstance(record, dict) and record.get("program") is True
+    marked = record if isinstance(record, dict) else {}
+    private = top.conversation_id in api.fsm_manager._bindings.private
+    return (
+        False,
+        False,
+        marked.get("program") is True
+        or (marked.get("private") is True and not private),
+    )
+
+
+def restore_private(api: _ApiSurface, root_id: str, child_id: str) -> None:
+    """Bind the private tools of the rebuilt frame *child_id* again, from the registry.
+
+    The target is the one the running call state below names, and it must still be the
+    executable the call was made with; otherwise nothing is bound and the frame is lost
+    (``frame_status``): its states never run without the tools they were pushed with.
+    """
+    stack = frame_stacks(api).snapshot(root_id)
+    ids = [frame.conversation_id for frame in stack]
+    if child_id not in ids or ids.index(child_id) == 0:
+        return
+    parent = stack[ids.index(child_id) - 1]
+    peek = api.fsm_manager.peek_turn(parent.conversation_id)
+    state = None if peek is None else parent.fsm_definition.states.get(peek[0])
+    if state is None or state.call is None:
+        return
+    data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}
+    record = data.get(state.call.result_key)
+    if not is_running_in_mode(record, state.id, TARGET_MODE_FRAME) or (
+        record.get("private") is not True
+    ):
+        return
+    target = chosen_target(state.call, data)
+    found = target and resolve_frame(api, parent.conversation_id, target)
+    if found and found.template_identity == record.get("template_identity"):
+        api.fsm_manager._bindings.bind(child_id, private=found.private)
 
 
 def popped_context(
