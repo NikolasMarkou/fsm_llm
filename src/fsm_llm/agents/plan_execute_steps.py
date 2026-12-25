@@ -1,6 +1,6 @@
-"""The step bookkeeping of Plan-and-Execute: the bodies of its two private primitives.
+"""The step bookkeeping of Plan-and-Execute: the bodies of its three private primitives.
 
-Each returns ``{"plan_run": updates}``: context updates as a delta (``None``
+None runs a tool: the ``run_tool`` state of the graph does. Two of them return ``{"plan_run": updates}``: context updates as a delta (``None``
 removes the key), where ``agent_trace`` holds only the NEW entries.
 """
 
@@ -17,14 +17,10 @@ from fsm_llm.agents.constants import (
     ToolRunStatus,
 )
 from fsm_llm.agents.outcome import forced_stop_skip
-from fsm_llm.agents.recording import call_label, record_tool_step
-from fsm_llm.agents.tools import (
-    normalize_tool_input,
-    refuse_flagged_tools,
-    tool_call_from_context,
-)
+from fsm_llm.agents.recording import call_label, call_observation, record_tool_step
+from fsm_llm.agents.tools import fitted_input
 from fsm_llm.logging import logger
-from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
+from fsm_llm.tools import ToolRegistry, redact_secret_entries
 
 __all__ = [
     "PLAN_RUN",
@@ -35,6 +31,7 @@ __all__ = [
     "check_step",
     "describe_step",
     "make_result_checker",
+    "pick_tool",
     "track_step",
 ]
 
@@ -44,11 +41,10 @@ PLAN_RUN = "plan_run"
 TRACE_LENGTH = "trace_length"
 REPLANS = "replans"
 
-#: What ``StepTools.execute_tool`` writes for the checker of the same step only.
+#: What ``StepTools.record`` writes for the checker of the same step only.
 _STEP_ONLY = (
     ContextKeys.TOOL_RESULT,
     ContextKeys.TOOL_STATUS,
-    ContextKeys.TOOL_ERROR,
 )
 
 _Body = Callable[[dict[str, Any]], dict[str, Any]]
@@ -162,67 +158,65 @@ def make_result_checker(max_replans: int, *, toolless: bool = False) -> _Body:
     return check_result
 
 
-class StepTools:
-    """Runs the tool one plan step selected; one per run (it holds the stall count).
+def pick_tool(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any]:
+    """The call the current step selected, for the state that applies it.
 
-    It never raises for a tool and has NO approval path: ``check_step`` refuses a
-    ``requires_approval`` tool before it is called.
+    ``plan_pending`` is false for a step with no tool to run: none selected, an unknown
+    name (kept, so ``check_step`` can say so) or a run that is past its forced stop.
     """
+    name = str(context.get(ContextKeys.TOOL_NAME) or "")
+    task, raw = context.get(ContextKeys.TASK), context.get(ContextKeys.TOOL_INPUT)
+    stopped = context.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
+    pending = not stopped and name in tools
+    return {
+        ContextKeys.TOOL_INPUT: fitted_input(tools, name, raw, task) if pending else {},
+        ContextKeys.PLAN_PENDING: pending,
+    }
+
+
+class StepTools:
+    """Writes down what one plan step did; one per run (it holds the stall count)."""
 
     def __init__(self, registry: ToolRegistry) -> None:
         self.registry = registry
         self._consecutive_no_tool = 0
 
-    def execute_tool(self, context: dict[str, Any]) -> dict[str, Any]:
+    def record(self, context: dict[str, Any]) -> dict[str, Any]:
+        """The updates of the step: the tool the graph just ran for it, or no tool."""
         forced = forced_stop_skip(context)
         if forced is not None:
             return forced
         tool_name = context.get(ContextKeys.TOOL_NAME)
-        # An unknown tool name is a no-tool turn: never send it down the real-tool path, where its [TOOL FAILED] observation would satisfy the conclude guard.
-        unknown = bool(tool_name) and tool_name != ContextKeys.NO_TOOL
-        unknown = unknown and str(tool_name) not in self.registry
-        if not tool_name or tool_name == ContextKeys.NO_TOOL or unknown:
+        if context.get(ContextKeys.PLAN_PENDING) is not True:
+            # An unknown tool name is a no-tool turn: never record it as a failed call, whose [TOOL FAILED] observation would satisfy the conclude guard.
+            unknown = bool(tool_name) and tool_name != ContextKeys.NO_TOOL
             # A step the model answered itself is a step done: the prompt offers "none", so never count it as a stall.
             answered = not unknown and bool(context.get(ContextKeys.STEP_RESULT))
             return self._no_tool(tool_name if unknown else None, answered=answered)
 
-        # The input is recovered ONCE and the log, the trace and the run use this call.
-        tool_input = tool_call_from_context(context, self.registry).parameters
         self._consecutive_no_tool = 0
-        if tool_input != normalize_tool_input(context.get(ContextKeys.TOOL_INPUT)):
-            logger.info(f"Recovered empty tool_input for '{tool_name}' from the task")
-
-        # The tool gets `tool_input`; the log, observation, action and trace get this redacted copy.
+        # The tool got `tool_input`; the observation, the action and the trace get this redacted copy.
+        tool_input = context.get(ContextKeys.TOOL_INPUT)
         shown_input = redact_secret_entries(tool_input)
-        logger.info(LogMessages.TOOL_SELECTED.format(name=tool_name, input=shown_input))
-        reasoning = context.get(ContextKeys.REASONING, "")
-        result = self.registry.execute(
-            ToolCall(tool_name=tool_name, parameters=tool_input, reasoning=reasoning)
-        )
-        if result.success:
-            logger.info(LogMessages.TOOL_EXECUTED.format(name=tool_name))
-        else:
-            logger.warning(
-                LogMessages.TOOL_FAILED.format(name=tool_name, error=result.error)
-            )
         # a failure (or a timeout, outcome unknown) is prefixed so the model can tell
-        observation = result.observation
+        observation, status = call_observation(
+            str(tool_name), context.get(ContextKeys.ACT_RESULT)
+        )
         recorded = record_tool_step(
             context,
-            tool_name=tool_name,
+            tool_name=str(tool_name),
             shown_input=shown_input,
             observation=observation,
-            status=result.status,
-            thought=reasoning,
+            status=status,
+            thought=context.get(ContextKeys.REASONING, ""),
             action=call_label(tool_name, tool_input),
         )
-        # The status is `ToolResult.status` (`unknown` for a timed-out call): never write "failed" for a timeout, which the checker reads as safe to run again.
+        # The status is `unknown` for a timed-out call: never write "failed" for a timeout, which the checker reads as safe to run again.
         return {
             ContextKeys.TOOL_NAME: None,
             ContextKeys.TOOL_INPUT: None,
             ContextKeys.TOOL_RESULT: observation,
-            ContextKeys.TOOL_STATUS: result.status,
-            ContextKeys.TOOL_ERROR: result.error,
+            ContextKeys.TOOL_STATUS: status,
             **recorded,
             ContextKeys.SHOULD_TERMINATE: None,
         }
@@ -279,22 +273,19 @@ def describe_step(context: dict[str, Any]) -> dict[str, Any]:
 
 
 # step_failed is decided HERE from the status of the step's tool run, never extracted by the model; the max_replans check lives here too, so a failure past the cap goes to synthesize.
-# The step's tool runs inside this private primitive through a per-run `StepTools`: never a `call` state per tool, never `ShownResults`, and keep the flagged-tool refusal (no approval path).
+# The step's tool runs in the `run_tool` state, never here: a call the graph does not apply is one no approver, no role and no log line sees.
 def check_step(
     context: dict[str, Any], runner: StepTools | None, checker: _Body
 ) -> dict[str, Any]:
-    """The primitive of ``check_result``: run the step's tool and record the step.
+    """The primitive of ``check_result``: judge and record the step.
 
-    *runner* is ``None`` for a run with no tool. ``AgentError``, before anything runs,
-    when the registry holds a ``requires_approval`` tool. Never raises for a tool.
+    *runner* is ``None`` for a run with no tool. Never raises for a tool.
     """
-    if runner is not None:
-        refuse_flagged_tools(runner.registry, "the plan executor")
     done = context.pop(TRACE_LENGTH, 0)
     context[ContextKeys.REPLAN_COUNT] = context.pop(REPLANS, 0)
     # the executor numbers a step by the length of the trace and appends to it
     context[ContextKeys.AGENT_TRACE] = [None] * done
-    updates = runner.execute_tool(context) if runner is not None else {}
+    updates = runner.record(context) if runner is not None else {}
     updates.update(checker(_applied(context, updates)))
     if ContextKeys.CURRENT_STEP_INDEX in updates and not updates.get(
         ContextKeys.ALL_STEPS_COMPLETE
@@ -311,5 +302,5 @@ def check_step(
 
 
 # The seed `plan_steps: []` of patterns/plan_execute.json is the ONLY exit of the `plan` state for a model that cannot plan: never remove it.
-# The file runs the step's tool AFTER the execute_step turn, in `check_result`, because the tool selection is extracted during that turn: never on the way in.
+# `pick_tool` stands between the turn that selects the tool and the state that applies it: the input is fitted once, before an approver is asked about the call.
 # The run has NO iteration limiter (the bound is core's step ceiling): never add one without an edge that reads its flag.

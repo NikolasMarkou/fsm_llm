@@ -90,6 +90,14 @@
         "next_step": {
           "id": "next_step",
           "description": "Write down the last tool call and prepare the next one of the plan",
+          "set": {
+            "act_result": {
+              "var": [
+                "call_result",
+                null
+              ]
+            }
+          },
           "call": {
             "target": "rewoo_next",
             "inputs": {
@@ -234,8 +242,7 @@
               }
             },
             "inputs": "tool_input",
-            "on_failure": "next_step",
-            "result_key": "act_result"
+            "on_failure": "next_step"
           },
           "transitions": [
             {
@@ -248,7 +255,7 @@
                   "logic": {
                     "in": [
                       {
-                        "var": "act_result.status"
+                        "var": "call_result.status"
                       },
                       [
                         "ok",
@@ -406,7 +413,8 @@
           "clear": [
             "tool_name",
             "tool_input",
-            "plan_pending"
+            "plan_pending",
+            "act_result"
           ],
           "set": {
             "agent_trace": {

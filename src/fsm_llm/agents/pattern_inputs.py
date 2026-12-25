@@ -393,8 +393,9 @@ def pattern_fsm(
             tools, allow_empty=TOOLLESS_VARIANT in body.variants
         )
     if "tool_targets" in declared:
-        # the closed list a `parallel` state chooses its calls from (parallel_react)
-        values["tool_targets"] = tool_targets(tools)
+        # the closed list a state chooses its calls from; the toolless variant has no such state
+        toolless = TOOLLESS_VARIANT in variants
+        values["tool_targets"] = [] if toolless else tool_targets(tools)
     if "tool_intents" in declared and "classification" in variants:
         if tools is None:
             raise AgentError("the classification variant needs the run's tools")

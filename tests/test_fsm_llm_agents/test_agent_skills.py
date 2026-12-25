@@ -12,7 +12,6 @@ import pytest
 from fsm_llm.agents import ToolRegistry, create_agent, untrusted_reply
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
-from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.untrusted_reply import reply_budget
 from fsm_llm.frontmatter import split_frontmatter
 from fsm_llm.tools import ToolCall
@@ -29,6 +28,7 @@ from fsm_llm_skills.constants import (
     SKILL_UNTRUSTED_LABEL,
 )
 from tests.pattern_fsms import build_native_fc_fsm
+from tests.pattern_seams import apply_step
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
 _MARKERS = ("namepwn-1", "DESCPWN-2", "BODYPWN-3", "FILEPWN-4", "TEXTPWN-5")
@@ -52,7 +52,7 @@ def _observe(registry: ToolRegistry, tool: str, **params: Any) -> str:
         ContextKeys.OBSERVATIONS: [],
         ContextKeys.AGENT_TRACE: [{} for _ in range(100)],
     }
-    (entry,) = StepTools(registry).execute_tool(ctx)[ContextKeys.OBSERVATIONS]
+    (entry,) = apply_step(registry, ctx)[ContextKeys.OBSERVATIONS]
     return entry
 
 

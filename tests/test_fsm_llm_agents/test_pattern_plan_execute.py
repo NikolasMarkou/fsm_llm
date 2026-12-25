@@ -15,6 +15,7 @@ from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
     DESCRIBE_TOOL,
+    PICK_TOOL,
     applied_primitives,
     plan_step_ceiling,
     primitive_writes,
@@ -195,7 +196,11 @@ class TestPlanExecuteIsAPatternAgent:
         assert envelope.requires.tools == "none" and not envelope.capabilities
         assert envelope.body.options["max_replans"] == Defaults.MAX_REPLANS
         assert list(envelope.body.variants) == ["without_tools"]
-        assert applied_primitives(envelope) == (DESCRIBE_TOOL, CHECK_TOOL)
+        assert applied_primitives(envelope) == (
+            DESCRIBE_TOOL,
+            PICK_TOOL,
+            CHECK_TOOL,
+        )
 
 
 class TestTheFsmOfARun:
@@ -298,18 +303,21 @@ class TestTheRunsOfTheHandlerAgent:
 
 class TestTheBounds:
     def test_the_ceiling_formula(self):
-        assert plan_step_ceiling(1, 2)[0] == 8
-        assert plan_step_ceiling(10, 2)[0] == 66
-        assert plan_step_ceiling(10, 0)[0] == 62
+        assert plan_step_ceiling(1, 2)[0] == 12
+        assert plan_step_ceiling(10, 2)[0] == 110
+        assert plan_step_ceiling(10, 0)[0] == 102
 
-    def test_a_handler_timeout_ends_the_plan_without_running_the_step_again(self):
+    def test_a_tool_timeout_ends_the_plan_without_running_the_step_again(self):
         calls: list[str] = []
         tools = ToolRegistry()
         tools.register_function(
-            lambda p: calls.append("t") or time.sleep(0.5), name="t", description="d"
+            lambda p: calls.append("t") or time.sleep(0.5),
+            name="t",
+            description="d",
+            timeout_seconds=0.1,
         )
         model = _Model([_steps(3)], [("t", {})])
-        agent = Agent("plan_execute", tools, llm_interface=model, handler_timeout=0.1)
+        agent = Agent("plan_execute", tools, llm_interface=model)
 
         result = agent.run("do it")
 
@@ -358,7 +366,8 @@ class TestNoApprovalPath:
         assert "Unknown tool 'plan_execute_check'" in feedback
         agent = Agent("plan_execute", runs._tools())
         private = graph_api_kwargs(agent)["tools"]
-        assert [t.name for t in private.list_tools()] == [DESCRIBE_TOOL, CHECK_TOOL]
+        own = {DESCRIBE_TOOL, PICK_TOOL, CHECK_TOOL}
+        assert set(private.tool_names) - set(agent.tools.tool_names) == own
         assert CHECK_TOOL not in agent.tools
 
     def test_a_model_document_cannot_name_the_private_tools(self):
@@ -373,7 +382,11 @@ class TestNoApprovalPath:
 
     def test_a_caller_cannot_seed_what_the_graph_writes(self):
         envelope = pf.load_envelope("plan_execute")
-        assert primitive_writes(envelope) == {"plan_run"}
+        assert primitive_writes(envelope) == {
+            "plan_run",
+            "plan_pending",
+            "tool_input",
+        }
         assert {"plan_run", "step_results", "all_steps_complete", "call_result"} <= (
             graph_run_output_keys(envelope)
         )

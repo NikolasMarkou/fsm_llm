@@ -2311,7 +2311,60 @@
       }
     },
     "plan_execute": {
+      "route": "file",
       "graph": {
+        "nodes": [
+          [
+            "check_failed",
+            false,
+            false
+          ],
+          [
+            "check_result",
+            false,
+            false
+          ],
+          [
+            "describe_step",
+            false,
+            false
+          ],
+          [
+            "execute_step",
+            false,
+            false
+          ],
+          [
+            "pick_tool",
+            false,
+            false
+          ],
+          [
+            "plan",
+            true,
+            false
+          ],
+          [
+            "recorded",
+            false,
+            false
+          ],
+          [
+            "replan",
+            false,
+            false
+          ],
+          [
+            "run_tool",
+            false,
+            false
+          ],
+          [
+            "synthesize",
+            false,
+            true
+          ]
+        ],
         "edges": [
           [
             "check_failed",
@@ -2340,8 +2393,23 @@
           ],
           [
             "execute_step",
+            "pick_tool",
+            100
+          ],
+          [
+            "pick_tool",
+            "check_failed",
+            100
+          ],
+          [
+            "pick_tool",
             "check_result",
             100
+          ],
+          [
+            "pick_tool",
+            "run_tool",
+            10
           ],
           [
             "plan",
@@ -2367,48 +2435,11 @@
             "replan",
             "describe_step",
             100
-          ]
-        ],
-        "nodes": [
-          [
-            "check_failed",
-            false,
-            false
           ],
           [
+            "run_tool",
             "check_result",
-            false,
-            false
-          ],
-          [
-            "describe_step",
-            false,
-            false
-          ],
-          [
-            "execute_step",
-            false,
-            false
-          ],
-          [
-            "plan",
-            true,
-            false
-          ],
-          [
-            "recorded",
-            false,
-            false
-          ],
-          [
-            "replan",
-            false,
-            false
-          ],
-          [
-            "synthesize",
-            false,
-            true
+            100
           ]
         ]
       },
@@ -2417,7 +2448,60 @@
         "tool_section"
       ],
       "real": {
+        "states": 10,
         "graph": {
+          "nodes": [
+            [
+              "check_failed",
+              false,
+              false
+            ],
+            [
+              "check_result",
+              false,
+              false
+            ],
+            [
+              "describe_step",
+              false,
+              false
+            ],
+            [
+              "execute_step",
+              false,
+              false
+            ],
+            [
+              "pick_tool",
+              false,
+              false
+            ],
+            [
+              "plan",
+              true,
+              false
+            ],
+            [
+              "recorded",
+              false,
+              false
+            ],
+            [
+              "replan",
+              false,
+              false
+            ],
+            [
+              "run_tool",
+              false,
+              false
+            ],
+            [
+              "synthesize",
+              false,
+              true
+            ]
+          ],
           "edges": [
             [
               "check_failed",
@@ -2446,8 +2530,23 @@
             ],
             [
               "execute_step",
+              "pick_tool",
+              100
+            ],
+            [
+              "pick_tool",
+              "check_failed",
+              100
+            ],
+            [
+              "pick_tool",
               "check_result",
               100
+            ],
+            [
+              "pick_tool",
+              "run_tool",
+              10
             ],
             [
               "plan",
@@ -2473,54 +2572,15 @@
               "replan",
               "describe_step",
               100
-            ]
-          ],
-          "nodes": [
-            [
-              "check_failed",
-              false,
-              false
             ],
             [
+              "run_tool",
               "check_result",
-              false,
-              false
-            ],
-            [
-              "describe_step",
-              false,
-              false
-            ],
-            [
-              "execute_step",
-              false,
-              false
-            ],
-            [
-              "plan",
-              true,
-              false
-            ],
-            [
-              "recorded",
-              false,
-              false
-            ],
-            [
-              "replan",
-              false,
-              false
-            ],
-            [
-              "synthesize",
-              false,
-              true
+              100
             ]
           ]
-        },
-        "states": 8
-      },
-      "route": "file"
+        }
+      }
     },
     "prompt_chain": {
       "graph": {
@@ -5318,14 +5378,14 @@
       "id": "debate"
     },
     "PlanExecuteAgent": {
+      "id": "plan_execute",
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "da45402eb19c329bd2e21bfa7ce62a581ec3d23b9941d6a988a0dfdcb28c4b40",
-      "id": "plan_execute"
+      "fsm_digest": "068469ffb48226b1908b85341a8bd48a5459b2f7c420fd3cd9ff7185abf43e0d"
     },
     "REWOOAgent": {
       "id": "rewoo",
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "6b1e22c5a771d240dcc0608aca75fcfd7a8e6c9453e05c6e038787fad2346004"
+      "fsm_digest": "8a217d7e4b06542642f4593023facadbfef2461bfad7de300705fcbe0437838d"
     },
     "ReactAgent": {
       "class": "fsm_llm.agents.agent.Agent",

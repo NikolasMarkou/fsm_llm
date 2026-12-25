@@ -34,7 +34,8 @@ def trace_entry(
 
 #: What is said of a tool call that did not succeed, by its reason; any other reason is named.
 _WHY = {
-    Reason.TOOL_TIMEOUT.value: "stopped waiting; its outcome is unknown",
+    Reason.TOOL_TIMEOUT.value: "stopped waiting; its outcome is unknown: "
+    "it may still be running, so do not assume it did not run",
     Reason.APPROVAL_DENIED.value: "was refused by the human approver and was not "
     "performed",
     Reason.INPUTS_MISSING.value: "did not run: its arguments do not fit its parameters",

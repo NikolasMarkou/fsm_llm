@@ -10,7 +10,6 @@ import pytest
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.memory_tools import create_memory_tools
-from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
 from fsm_llm.logging import logger
@@ -21,7 +20,7 @@ from tests.agent_reads import tool_calls
 from tests.pattern_runs import (
     ScriptedModel,
 )
-from tests.pattern_seams import execute_all_plans
+from tests.pattern_seams import apply_step, execute_all_plans
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _SECRET = "sk-SECRET-abc123def456ghi789"
@@ -161,7 +160,6 @@ class TestToolInputIsRedacted:
 
     def test_no_secret_in_delta_or_logs_tool_gets_real_input(self):
         tool = _Tool()
-        handlers = StepTools(tool.registry)
         context = {
             ContextKeys.TOOL_NAME: "lookup",
             ContextKeys.TOOL_INPUT: dict(_INPUT),
@@ -169,7 +167,7 @@ class TestToolInputIsRedacted:
             ContextKeys.AGENT_TRACE: [],
         }
         with _Capture() as lines:
-            delta = handlers.execute_tool(context)
+            delta = apply_step(tool.registry, context)
         tool.assert_got_real_input()
         assert delta[ContextKeys.TOOL_STATUS] == "success"
         assert _SECRET not in _dump(delta)

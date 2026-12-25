@@ -9,8 +9,8 @@ conclude edge), held by ``test_parallel_react.py`` and ``test_preset_graphs.py``
 
 
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.tools import ToolRegistry, tool
+from tests.pattern_seams import apply_step
 
 
 def _echo(params):
@@ -31,29 +31,27 @@ def _make_registry() -> ToolRegistry:
 
 
 class TestStepTools:
-    """``StepTools.execute_tool``."""
+    """One step of a plan."""
 
     def test_execute_tool_none_selected(self):
         registry = _make_registry()
-        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "none",
             ContextKeys.OBSERVATIONS: [],
         }
-        result = handlers.execute_tool(context)
+        result = apply_step(registry, context)
         assert result[ContextKeys.TOOL_STATUS] == "skipped"
 
     def test_execute_tool_nonexistent(self):
         registry = _make_registry()
-        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "nonexistent",
             ContextKeys.TOOL_INPUT: {},
             ContextKeys.OBSERVATIONS: [],
         }
-        result = handlers.execute_tool(context)
+        result = apply_step(registry, context)
         # An unknown name is a no-tool turn: feedback only, no observation.
         assert result[ContextKeys.TOOL_STATUS] == "skipped"
         assert "nonexistent" in result[ContextKeys.AGENT_FEEDBACK]
@@ -61,7 +59,6 @@ class TestStepTools:
 
     def test_execute_tool_builds_trace(self):
         registry = _make_registry()
-        handlers = StepTools(registry)
 
         context = {
             ContextKeys.TOOL_NAME: "echo",
@@ -70,7 +67,7 @@ class TestStepTools:
             ContextKeys.OBSERVATIONS: [],
             ContextKeys.AGENT_TRACE: [],
         }
-        result = handlers.execute_tool(context)
+        result = apply_step(registry, context)
         trace = result[ContextKeys.AGENT_TRACE]
         assert len(trace) == 1
         assert trace[0]["action"] == "echo({'input': 'test'})"
@@ -84,14 +81,13 @@ class TestEmptyToolInputRecovery:
     def _run(self, fn, schema):
         registry = ToolRegistry()
         registry.register_function(fn, name="spy", parameter_schema=schema)
-        handlers = StepTools(registry)
         context = {
             ContextKeys.TOOL_NAME: "spy",
             ContextKeys.TOOL_INPUT: None,
             ContextKeys.TASK: self._TASK,
             ContextKeys.OBSERVATIONS: [],
         }
-        return handlers.execute_tool(context)
+        return apply_step(registry, context)
 
     def _recovered_query(self, param_schema) -> list[object]:
         received: list[object] = []
@@ -128,7 +124,7 @@ class TestEmptyInputListParamRecovery:
             ContextKeys.TASK: self._TASK,
             ContextKeys.OBSERVATIONS: [],
         }
-        return StepTools(registry).execute_tool(context)
+        return apply_step(registry, context)
 
     def test_nullable_array_param_runs_with_task_list(self):
         received: list[object] = []
@@ -149,7 +145,7 @@ class TestEmptyInputListParamRecovery:
             ContextKeys.TASK: self._TASK,
             ContextKeys.OBSERVATIONS: [],
         }
-        result = StepTools(registry).execute_tool(context)
+        result = apply_step(registry, context)
         assert result[ContextKeys.TOOL_STATUS] == "success"
         assert received == [[self._TASK]]
 
@@ -165,7 +161,7 @@ class TestEmptyInputListParamRecovery:
         result = self._run(lookup._tool_definition)
         assert received == []
         assert result[ContextKeys.TOOL_STATUS] == "failed"
-        assert "'count'" in result[ContextKeys.TOOL_RESULT]
+        assert "do not fit its parameters" in result[ContextKeys.TOOL_RESULT]
 
 
 class TestTraceRecords:

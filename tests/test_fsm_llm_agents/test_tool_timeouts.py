@@ -12,7 +12,6 @@ import pytest
 
 from fsm_llm.agents import Agent, ToolAnnotations
 from fsm_llm.agents.constants import ContextKeys, StopReason, ToolRunStatus
-from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.tool_registries import RetryingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
@@ -21,7 +20,11 @@ from fsm_llm.tools.timeouts import ToolTimedOut, call_abandoned, call_with_timeo
 from tests.pattern_runs import (
     ScriptedModel,
 )
-from tests.pattern_seams import execute_all_plans, result_checker
+from tests.pattern_seams import (
+    apply_step,
+    execute_all_plans,
+    result_checker,
+)
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 from tests.test_fsm_llm_agents.test_toolspec import _policy_gates_everything
 
@@ -116,7 +119,7 @@ class TestTimedOutCallIsUnknown:
     def test_success_and_failure_statuses_are_unchanged(self):
         registry = ToolRegistry()
         registry.register_function(lambda amount: "paid", name="pay", description="d")
-        delta = StepTools(registry).execute_tool(dict(_PAY_CONTEXT))
+        delta = apply_step(registry, dict(_PAY_CONTEXT))
         assert delta[ContextKeys.TOOL_STATUS] == "success"
 
         def broken(amount: str) -> str:
@@ -124,7 +127,7 @@ class TestTimedOutCallIsUnknown:
 
         failing = ToolRegistry()
         failing.register_function(broken, name="pay", description="d")
-        delta = StepTools(failing).execute_tool(dict(_PAY_CONTEXT))
+        delta = apply_step(failing, dict(_PAY_CONTEXT))
         assert delta[ContextKeys.TOOL_STATUS] == "failed"
 
     def test_parallel_batch_with_a_timeout_is_unknown(self, release):

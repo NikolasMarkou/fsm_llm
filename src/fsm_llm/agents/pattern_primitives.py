@@ -39,6 +39,7 @@ from fsm_llm.agents.plan_execute_steps import (
     check_step,
     describe_step,
     make_result_checker,
+    pick_tool,
 )
 from fsm_llm.agents.rewoo_plan import next_step
 from fsm_llm.agents.run_guards import RunScope, run_stopped, scope_of
@@ -74,6 +75,7 @@ __all__ = [
     "NATIVE_FORCED_TOOL",
     "NATIVE_REPAIR_TOOL",
     "NATIVE_TURN_TOOL",
+    "PICK_TOOL",
     "PLAN_TOOL",
     "RECORD_TOOL",
     "SAMPLE_TOOL",
@@ -95,8 +97,9 @@ __all__ = [
 
 #: The primitive ``patterns/rewoo.json`` applies between two tool calls of a plan.
 PLAN_TOOL = "rewoo_next"
-#: The primitives of ``patterns/plan_execute.json``: describe the step, run and check it.
+#: The primitives of ``patterns/plan_execute.json``: describe the step, ready its call, check it.
 DESCRIBE_TOOL = "plan_execute_describe"
+PICK_TOOL = "plan_execute_pick"
 CHECK_TOOL = "plan_execute_check"
 #: The primitive of ``patterns/orchestrator.json``: every subtask of a round, through the host's workers.
 DELEGATE_TOOL = "orchestrator_delegate"
@@ -372,6 +375,22 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(PLAN_RUN,),
         bind=lambda agent: describe_step,
         description="Describe the current step of the plan.",
+        beside_tools=True,
+    ),
+    PICK_TOOL: _Primitive(
+        reads=(
+            ContextKeys.TASK,
+            ContextKeys.TOOL_NAME,
+            ContextKeys.TOOL_INPUT,
+            ContextKeys.MAX_ITERATIONS_REACHED,
+        ),
+        writes=(ContextKeys.TOOL_INPUT, ContextKeys.PLAN_PENDING),
+        # a run with no tool takes the variant that has no state for this step
+        bind=lambda agent: partial(
+            pick_tool, tools=ToolRegistry() if agent.tools is None else agent.tools
+        ),
+        description="Ready the tool call of the current step.",
+        beside_tools=True,
     ),
     CHECK_TOOL: _Primitive(
         reads=(
@@ -387,13 +406,15 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
             ContextKeys.STEP_RESULT,
             ContextKeys.OBSERVATIONS,
             ContextKeys.ITERATION_COUNT,
+            ContextKeys.PLAN_PENDING,
+            ContextKeys.ACT_RESULT,
             TRACE_LENGTH,
             REPLANS,
         ),
         writes=(PLAN_RUN,),
         bind=_bind_check,
-        description="Run and check the current step of the plan.",
-        dispatches=True,
+        description="Check and record the current step of the plan.",
+        beside_tools=True,
     ),
     # A whole delegation round is ONE tool call with the worker loop in Python: never a state per worker, never marked as running the agent's tools, no error holder on the agent.
     DELEGATE_TOOL: _Primitive(
@@ -450,13 +471,13 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
 DISPATCHING_STEPS = frozenset(n for n, p in _PRIMITIVES.items() if p.dispatches)
 
 
-# Never replace this with an `agent.step_budget` of the file: a plan step and a replan are four graph steps each, and no per-iteration formula bounds both the run and its tool calls.
+# Never replace this with an `agent.step_budget` of the file: a plan step is eight graph steps and a replan four, and no per-iteration formula bounds both the run and its tool calls.
 def plan_step_ceiling(max_iterations: int, max_replans: int) -> tuple[int, str]:
     """The core step ceiling of a graph that applies ``CHECK_TOOL``, and its formula."""
     replans = max(0, min(max_replans, max_iterations - 1))
     return (
-        6 * max_iterations + 2 + 2 * replans,
-        f"6 x max_iterations {max_iterations} + 2 + 2 x {replans} replans",
+        10 * max_iterations + 2 + 4 * replans,
+        f"10 x max_iterations {max_iterations} + 2 + 4 x {replans} replans",
     )
 
 

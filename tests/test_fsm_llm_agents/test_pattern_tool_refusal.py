@@ -116,7 +116,6 @@ class TestTheUngatedRunnersAreKnown:
                 callers.add(path.stem)
         assert callers == {
             "native_fc_turns",
-            "plan_execute_steps",
         }
 
 

@@ -187,10 +187,10 @@
   "default": {
    "error undeclared-input": "recorded:agent_feedback recorded:current_step_description recorded:forced_stop_reason recorded:should_terminate recorded:tool_input recorded:tool_name",
    "warning silent-state": "execute_step plan replan",
-   "warning validator-warning": "check_result"
+   "warning validator-warning": "check_result pick_tool run_tool"
   },
   "document": {
-   "warning body": "check_result",
+   "warning body": "check_result pick_tool run_tool",
    "warning contract/undeclared-input": "describe_step:current_step_index describe_step:iteration_count recorded:agent_feedback recorded:agent_trace recorded:all_steps_complete recorded:current_step_description recorded:current_step_index recorded:forced_stop_reason recorded:iteration_count recorded:max_iterations_reached recorded:observation_count recorded:observations recorded:should_terminate recorded:step_failed recorded:step_results recorded:tool_input recorded:tool_name"
   },
   "without_tools": {
@@ -292,15 +292,15 @@
  },
  "rewoo": {
   "default": {
-   "error undeclared-input": "next_step:act_result next_step:evidence",
+   "error undeclared-input": "next_step:call_result next_step:evidence",
    "error undeclared-read": "plan_all:_cut_off",
    "warning silent-state": "plan_all plan_cut",
    "warning ungated-key": "plan_all",
-   "warning validator-warning": "act"
+   "warning validator-warning": "act act"
   },
   "document": {
-   "warning body": "act plan_all",
-   "warning contract/undeclared-input": "next_step:act_result next_step:evidence next_step:evidence_status next_step:rewoo_trace plan_cut:agent_trace plan_cut:rewoo_trace solve:agent_trace",
+   "warning body": "act act plan_all",
+   "warning contract/undeclared-input": "next_step:call_result next_step:evidence next_step:evidence_status next_step:rewoo_trace plan_cut:agent_trace plan_cut:rewoo_trace solve:agent_trace",
    "warning contract/undeclared-read": "plan_all:_cut_off"
   }
  },

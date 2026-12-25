@@ -21,7 +21,6 @@ from fsm_llm.__version__ import __version__
 from fsm_llm.agents import SemanticMemoryStore, ToolRegistry, create_agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
-from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
@@ -55,6 +54,7 @@ from fsm_llm_okf.constants import (
 )
 from fsm_llm_okf.errors import OKFError
 from tests.pattern_fsms import build_native_fc_fsm
+from tests.pattern_seams import apply_step
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
@@ -861,14 +861,14 @@ class TestExportSemanticMemorySurrogates:
 
 
 def _observe(registry: ToolRegistry, name: str, step: int = 101, **params: Any) -> str:
-    """The stored observation entry, built by the real ``StepTools``."""
+    """The stored observation entry, built by the real step of a plan."""
     ctx = {
         ContextKeys.TOOL_NAME: name,
         ContextKeys.TOOL_INPUT: dict(params),
         ContextKeys.OBSERVATIONS: [],
         ContextKeys.AGENT_TRACE: [{} for _ in range(step - 1)],
     }
-    delta = StepTools(registry).execute_tool(ctx)
+    delta = apply_step(registry, ctx)
     (entry,) = delta[ContextKeys.OBSERVATIONS]
     assert entry.startswith(f"[Step {step}] Tool: {name} | Input: ")
     return entry
@@ -942,7 +942,7 @@ def _walk_okf_read(cid: str, make_input: Any) -> tuple[list[str], list[str]]:
             ContextKeys.OBSERVATIONS: [],
             ContextKeys.AGENT_TRACE: [],
         }
-        (entry,) = StepTools(registry).execute_tool(ctx)[ContextKeys.OBSERVATIONS]
+        (entry,) = apply_step(registry, ctx)[ContextKeys.OBSERVATIONS]
         entries.append(entry)
         page = _reply_of(entry).partition("\n\n")[2]
         footer = re.search(r"\nnext offset: (\d+)\Z", page)
@@ -954,28 +954,16 @@ def _walk_okf_read(cid: str, make_input: Any) -> tuple[list[str], list[str]]:
 
 
 class TestEchoMargin:
-    def test_an_extra_value_beyond_the_margin_is_cut_visibly_not_silently(self):
+    def test_a_value_the_tool_does_not_declare_takes_no_room_from_the_page(self):
         cid = "d/" + "n" * 78
 
         def make_input(c: str, o: int) -> dict[str, Any]:
             return {"id": c, "offset": o, "reason": "r" * 1_000}
 
-        _pages, entries = _walk_okf_read(cid, make_input)
-        cut = [e for e in entries if "...[truncated" in e]
-        assert cut, "an echo past the margin must show the loop's marker"
-        registry = _long_registry(cid)
-        offset = 0
-        for entry in entries:
-            assert len(entry) <= Defaults.MAX_OBSERVATION_LENGTH
-            reply = _run(registry, "okf_read", id=cid, offset=offset)
-            footer = re.search(r"\nnext offset: (\d+)\Z", reply)
-            tail = re.search(r"\nnext offset: (\d+)\Z", entry)
-            # The tail the loop keeps carries the tool's own offset: the end of
-            # the page the tool produced, never past it.
-            assert (footer and footer.group(1)) == (tail and tail.group(1))
-            if footer:
-                assert int(footer.group(1)) > offset
-                offset = int(footer.group(1))
+        pages, entries = _walk_okf_read(cid, make_input)
+        plain, _entries = _walk_okf_read(cid, lambda c, o: {"id": c, "offset": o})
+        assert pages == plain
+        assert not [e for e in entries if "...[truncated" in e or "rrrr" in e]
 
     def test_the_floor_still_gives_a_progressing_page_for_a_huge_id(self):
         cid = "d/" + "n" * 1_200

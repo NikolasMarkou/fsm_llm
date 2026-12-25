@@ -6,6 +6,7 @@ from typing import Any
 
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_seams import apply_step
 
 
 def _add_numbers(params: dict[str, Any]) -> str:
@@ -33,13 +34,13 @@ class TestUnknownToolIsNotEvidence:
         handlers = StepTools(_make_registry())
         ctx = {"tool_name": "made_up", "tool_input": {}, "should_terminate": False}
 
-        first = handlers.execute_tool(ctx)
+        first = apply_step(handlers.registry, ctx, handlers)
         assert "made_up" in first["agent_feedback"]
         assert "add_numbers" in first["agent_feedback"]
         assert "observations" not in first
         assert "observation_count" not in first
-        handlers.execute_tool(ctx)
-        third = handlers.execute_tool(ctx)
+        apply_step(handlers.registry, ctx, handlers)
+        third = apply_step(handlers.registry, ctx, handlers)
         assert third["should_terminate"] is True
         assert third["max_iterations_reached"] is True
 
@@ -58,7 +59,7 @@ class TestUnknownToolThenRealTool:
             "should_terminate": False,
         }
 
-        delta = handlers.execute_tool(ctx)
+        delta = apply_step(handlers.registry, ctx, handlers)
         assert "tool_name" in delta and delta["tool_name"] is None
         assert "tool_input" in delta and delta["tool_input"] is None
         assert "should_terminate" in delta and delta["should_terminate"] is None

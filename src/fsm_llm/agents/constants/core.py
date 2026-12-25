@@ -101,8 +101,8 @@ class ContextKeys(_ToolContextKeys):
     # The trace entries the plan executor returns; `solve` merges them into `agent_trace`
     # (a `call` state may not write that name). A stash, see RESULT_DROPPED_CONTEXT_KEYS.
     REWOO_TRACE = "rewoo_trace"
-    # The record of the tool a step just ran (``rewoo`` and ``plan_execute``) and whether another step
-    # of the plan is to run. A stash, see RESULT_DROPPED_CONTEXT_KEYS.
+    # The record of the tool a plan step just ran (``rewoo`` and ``plan_execute``), and whether a call
+    # is ready to run. The graph drops both before its last reply.
     ACT_RESULT = "act_result"
     PLAN_PENDING = "plan_pending"
 

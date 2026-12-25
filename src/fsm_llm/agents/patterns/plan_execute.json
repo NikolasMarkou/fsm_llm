@@ -194,8 +194,8 @@
           },
           "transitions": [
             {
-              "target_state": "check_result",
-              "description": "Step executed, check the result",
+              "target_state": "pick_tool",
+              "description": "The step is worked out, ready its tool call",
               "priority": 100
             }
           ],
@@ -203,9 +203,185 @@
             "step_result"
           ]
         },
+        "pick_tool": {
+          "id": "pick_tool",
+          "description": "Ready the tool call the step selected",
+          "call": {
+            "target": "plan_execute_pick",
+            "inputs": {
+              "task": {
+                "obj": [
+                  "v",
+                  {
+                    "var": [
+                      "task",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "tool_name": {
+                "obj": [
+                  "v",
+                  {
+                    "var": [
+                      "tool_name",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "tool_input": {
+                "obj": [
+                  "v",
+                  {
+                    "var": [
+                      "tool_input",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "max_iterations_reached": {
+                "obj": [
+                  "v",
+                  {
+                    "var": [
+                      "max_iterations_reached",
+                      null
+                    ]
+                  }
+                ]
+              }
+            },
+            "returns": {
+              "tool_input": "value.tool_input",
+              "plan_pending": "value.plan_pending"
+            },
+            "on_failure": "check_failed"
+          },
+          "transitions": [
+            {
+              "target_state": "run_tool",
+              "description": "The step selected a tool of the run",
+              "priority": 10,
+              "conditions": [
+                {
+                  "description": "The call ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                },
+                {
+                  "description": "There is a tool to run",
+                  "logic": {
+                    "===": [
+                      {
+                        "var": "plan_pending"
+                      },
+                      true
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "check_result",
+              "description": "The step needs no tool",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call ran",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "check_failed",
+              "description": "The call did not run to its end",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call did not run to its end",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "run_tool": {
+          "id": "run_tool",
+          "description": "Run the tool of the step",
+          "call": {
+            "choose": {
+              "key": "tool_name",
+              "targets": {
+                "$": {
+                  "var": "options.tool_targets"
+                }
+              }
+            },
+            "inputs": "tool_input",
+            "on_failure": "check_result"
+          },
+          "transitions": [
+            {
+              "target_state": "check_result",
+              "description": "The tool ran, or it could not",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call ended",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
         "check_result": {
           "id": "check_result",
-          "description": "Run the step's tool and assess the result",
+          "description": "Assess the result of the step",
+          "set": {
+            "act_result": {
+              "var": [
+                "call_result",
+                null
+              ]
+            }
+          },
           "call": {
             "target": "plan_execute_check",
             "inputs": {
@@ -222,7 +398,9 @@
                   "step_results",
                   "step_result",
                   "observations",
-                  "iteration_count"
+                  "iteration_count",
+                  "plan_pending",
+                  "act_result"
                 ],
                 "as": "key",
                 "do": {
@@ -397,7 +575,9 @@
                 }
               }
             },
-            "plan_run": null
+            "plan_run": null,
+            "act_result": null,
+            "plan_pending": null
           },
           "transitions": [
             {
@@ -448,7 +628,9 @@
           "description": "The step could not be run or checked",
           "set": {
             "all_steps_complete": true,
-            "forced_stop_reason": "no_result"
+            "forced_stop_reason": "no_result",
+            "act_result": null,
+            "plan_pending": null
           },
           "transitions": [
             {
@@ -561,14 +743,38 @@
           "type": "integer",
           "minimum": 0,
           "description": "Replan cycles before a failed step ends the plan (0: no replans)"
+        },
+        "tool_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 256,
+          "description": "The tool names of the run, the closed list a plan step is chosen from (filled by the agent: agents.pattern_tools.tool_targets)"
         }
       }
     },
     "options": {
-      "max_replans": 2
+      "max_replans": 2,
+      "tool_targets": [
+        "example_tool"
+      ]
     },
     "variants": {
       "without_tools": [
+        {
+          "op": "remove",
+          "path": "/states/pick_tool"
+        },
+        {
+          "op": "remove",
+          "path": "/states/run_tool"
+        },
+        {
+          "op": "replace",
+          "path": "/states/execute_step/transitions/0/target_state",
+          "value": "check_result"
+        },
         {
           "op": "remove",
           "path": "/states/execute_step/conversation/field_extractions/1"
